@@ -151,27 +151,108 @@ function findBackMatterBoundary(patternText: string, searchFrom: number): number
 // the empty range stands: letting both sections share the text would stamp
 // each one's small numbers over the other's, and a wrong number on the page
 // is worse than an unchanged one.
+// Ligatures some PDF fonts can't decode: pdfjs gives U+FFFD for the whole
+// glyph ("Slip-s�tch" for "Slip-stitch"), or splits it with a space
+// ("o ff", "fi rst"). Longest first, so "ffi" wins over "ff".
+const LIGATURES = ["ffi", "ffl", "ff", "fi", "fl", "ft", "ti", "tt"];
+
+// Matches a section's heading in the pattern text even when the PDF mangled
+// it: any run of whitespace matches any other, a ligature matches its
+// letters (optionally split by a space) or U+FFFD, and case is ignored.
+// Returns null for a name with nothing to search for.
+function headingPattern(name: string): RegExp | null {
+    const trimmed = String(name ?? "").trim();
+    if (!trimmed) return null;
+    let source = "";
+    for (let i = 0; i < trimmed.length; ) {
+        if (/\s/.test(trimmed[i]!)) {
+            source += "\\s+";
+            while (i < trimmed.length && /\s/.test(trimmed[i]!)) i++;
+            continue;
+        }
+        const lig = LIGATURES.find(l => trimmed.slice(i, i + l.length).toLowerCase() === l);
+        if (lig) {
+            // PDFs insert the stray space on either side of the ligature
+            // ("Bind o ff", "fi rst", "Cu ff s").
+            source += `\\s?(?:${[...lig].join("\\s?")}|\\uFFFD)\\s?`;
+            i += lig.length;
+            continue;
+        }
+        source += trimmed[i]!.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
+        i++;
+    }
+    return new RegExp(source, "gi");
+}
+
+// Where a section's heading starts, searching only within [from, to): the
+// last match, since the heading sits closest above the section's own text.
+function findHeadingBefore(patternText: string, name: string, from: number, to: number): { start: number; end: number } | null {
+    const pattern = headingPattern(name);
+    if (!pattern || to <= from) return null;
+    let found: { start: number; end: number } | null = null;
+    pattern.lastIndex = from;
+    for (let m = pattern.exec(patternText); m && m.index + m[0].length <= to; m = pattern.exec(patternText)) {
+        found = { start: m.index, end: m.index + m[0].length };
+        pattern.lastIndex = m.index + 1;
+    }
+    return found;
+}
+
+// Each section's text range runs from its heading to the next section's
+// heading. The heading is found by name, searching back from the section's
+// source_quote: the quote is usually the checkpoint at the END of the
+// section ("You should still have 48 sts"), so starting the range at the
+// quote, as this used to, ran each section from its own last sentence into
+// the next section's instructions (52 of 148 answer-key sections), which
+// stamped numbers in the wrong section and missed numbers printed before
+// the checkpoint. When no heading is found before the quote, the quote is
+// the start, as before; with no usable quote, the first heading match after
+// the previous section is.
 export function computeSectionRanges(patternText: string, sections: any[]): Map<number, { start: number; end: number }> {
     let searchCursor = 0;
     const claimedStarts = new Set<number>();
     const sectionBoundaries = sections.map((section: any, index: number) => {
-        let anchor = section.source_quote && patternText.includes(section.source_quote) ? section.source_quote : section.name;
+        const anchor = section.source_quote && patternText.includes(section.source_quote) ? section.source_quote : section.name;
         let start = patternText.indexOf(anchor, searchCursor);
         if (start === -1) start = patternText.indexOf(anchor);
+        let anchorLength = anchor.length;
+        // How far the next section's search starts. When the heading moves
+        // the start back, this still goes past the quote, so a later section
+        // can't anchor on text this one already covers.
+        let cursorAfter = start === -1 ? -1 : start + anchor.length;
+        if (anchor === section.source_quote && start >= searchCursor) {
+            const heading = findHeadingBefore(patternText, section.name, searchCursor, start);
+            if (heading) {
+                start = heading.start;
+                anchorLength = heading.end - heading.start;
+            }
+        } else if (anchor === section.name) {
+            const pattern = headingPattern(section.name);
+            if (pattern) {
+                pattern.lastIndex = searchCursor;
+                const m = pattern.exec(patternText);
+                if (m) {
+                    start = m.index;
+                    anchorLength = m[0].length;
+                    cursorAfter = start + anchorLength;
+                }
+            }
+        }
         if (claimedStarts.has(start)) {
             const headingStart = patternText.indexOf(section.name, searchCursor);
             const nextQuote = sections[index + 1]?.source_quote;
             const nextQuoteStart = nextQuote ? patternText.indexOf(nextQuote, searchCursor) : -1;
             if (headingStart !== -1 && (nextQuoteStart === -1 || headingStart < nextQuoteStart)) {
-                anchor = section.name;
                 start = headingStart;
+                anchorLength = section.name.length;
+                cursorAfter = start + anchorLength;
             }
         }
         if (start !== -1) {
             claimedStarts.add(start);
-            searchCursor = start + anchor.length;
+            searchCursor = Math.max(searchCursor, cursorAfter);
         }
-        return { index, start, anchorEnd: start === -1 ? -1 : start + anchor.length };
+        return { index, start, anchorEnd: start === -1 ? -1 : start + anchorLength };
     });
     const sortedBoundaries = [...sectionBoundaries].sort((a, b) => a.start - b.start);
     const rangeByIndex = new Map<number, { start: number; end: number }>();
