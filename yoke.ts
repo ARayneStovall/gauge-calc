@@ -1,5 +1,7 @@
-import { isAcceptableMatch, type MatchContext } from "./matchRules.js";
+import type { MatchContext } from "./matchRules.js";
+import { Placements, plainRoundsToAdd, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
 import { rescaleCount } from "./rescale.js";
+import { readVNeckYoke } from "./vNeckYoke.js";
 
 // Top-down raglan yokes: cast on, increase eight stitches every second round,
 // then split the round into a body and two sleeves. All of it depends on the
@@ -11,11 +13,6 @@ import { rescaleCount } from "./rescale.js";
 // Covers Tin Can Knits' FLAX up to adult L, the Step by Step Sweater and the Oh
 // Baby! Cardigan. A yoke
 // whose printed numbers don't add up this way is left to the general rules.
-
-export interface Gauge {
-    sts: number;
-    rows: number;
-}
 
 export interface Yoke {
     // Stitches when the increases start, and how many increase rounds.
@@ -79,91 +76,6 @@ export function rescaleSleeve(arm: number, newArm: number, decreases: number, ev
     const newDecreases = Math.max(1, Math.ceil((newArm - idealCuff) / 2 - 0.5));
     const rounds = decreases * every * knitter.rows / pattern.rows;
     return { decreases: newDecreases, every: Math.max(2, Math.round(rounds / newDecreases)), cuff: newArm - 2 * newDecreases };
-}
-
-// A number at a known place on the page, and what replaces it.
-export interface PlacedCount {
-    offset: number;
-    from: number;
-    to: number;
-}
-
-interface Printed {
-    value: number;
-    offset: number;
-}
-
-const LIST = String.raw`(\d+(?:[\s,()]+\d+)+\)?)`;
-
-// Every match of a phrase, as the knitter's number from each of its size lists.
-// "#" stands for a list, and a space for any white space. Matches with a list
-// that doesn't cover the knitter's size are skipped.
-function readPhrase(context: MatchContext, phrase: string): Printed[][] {
-    const source = phrase.replaceAll(" ", String.raw`\s+`).replaceAll("#", String.raw`\s*${LIST}\s*`);
-    const matches: Printed[][] = [];
-    for (const match of context.patternText.matchAll(new RegExp(source, "dgi"))) {
-        const printed = match.indices!.slice(1).map(group => group && knittersNumber(context, group[0], group[1]));
-        if (printed.every(p => p)) matches.push(printed as Printed[]);
-    }
-    return matches;
-}
-
-function knittersNumber(context: MatchContext, start: number, end: number): Printed | null {
-    for (const m of context.patternText.slice(start, end).matchAll(/\d+/g)) {
-        if (isAcceptableMatch(context, start + m.index, m[0], "listed")) return { value: Number(m[0]), offset: start + m.index };
-    }
-    return null;
-}
-
-// Something to tell the knitter that no printed number can say, shown by the
-// number at `offset`.
-export interface YokeNote {
-    offset: number;
-    text: string;
-}
-
-// Fewer than this is too little depth to matter.
-const FEWEST_PLAIN_ROUNDS = 2;
-
-// The stitches decide how many increase rounds there are, so a knitter with
-// more rows to the inch finishes them before the yoke is deep enough. This is
-// how many plain rounds make up the difference, or 0.
-export function plainRoundsToAdd(rows: number, newRows: number, pattern: Gauge, knitter: Gauge): number {
-    const missing = Math.round(rows * knitter.rows / pattern.rows - newRows);
-    return missing >= FEWEST_PLAIN_ROUNDS ? missing : 0;
-}
-
-export interface YokeResult {
-    placed: PlacedCount[];
-    notes: YokeNote[];
-    // New counts for the sections that sit on one of the yoke's totals.
-    counts: Map<number, number>;
-    // Stretches of the text where every number has been dealt with, including
-    // the ones that stay as they are ("K3, P to the last 3 sts").
-    settled?: Array<{ start: number; end: number }>;
-}
-
-// Collects replacements, refusing the lot if a number isn't what the pattern's
-// own arithmetic says it should be.
-class Placements {
-    readonly placed: PlacedCount[] = [];
-    ok = true;
-    add(printed: Printed | undefined, expected: number, to: number): void {
-        if (!printed || printed.value !== expected || !(to > 0)) this.ok = false;
-        else this.placed.push({ offset: printed.offset, from: expected, to });
-    }
-}
-
-function result(placements: Placements, pairs: Array<[number, number]>, notes: YokeNote[] = []): YokeResult | null {
-    if (!placements.ok) return null;
-    const counts = new Map<number, number>();
-    const conflicting = new Set<number>();
-    for (const [from, to] of pairs) {
-        if (counts.has(from) && counts.get(from) !== to) conflicting.add(from);
-        counts.set(from, to);
-    }
-    conflicting.forEach(from => counts.delete(from));
-    return { placed: placements.placed, notes, counts };
 }
 
 // Step by Step: "k 11 (13, 15), place marker, k2, place marker, k 6 (4, 2), ..."
@@ -451,5 +363,5 @@ export function findYoke(context: MatchContext, counts: number[], pattern: Gauge
     const size = context.resolved ?? sizeFromCounts(context, counts);
     if (!size) return null;
     const sized = { ...context, resolved: { ...context.resolved, ...size } as MatchContext["resolved"] };
-    return readMarkedYoke(sized, pattern, knitter) ?? readPanelYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter);
+    return readMarkedYoke(sized, pattern, knitter) ?? readPanelYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter);
 }

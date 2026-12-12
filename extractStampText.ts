@@ -1,4 +1,5 @@
-import { findYoke, type PlacedCount, type YokeNote } from "./yoke.js";
+import type { PlacedCount, YokeNote } from "./placements.js";
+import { findYoke } from "./yoke.js";
 import { addsUp, knitBeforeFirstHole, knitToCenterHole, lastStitchesBeforeSecondHole, rescaleArmHoles } from "./armHoles.js";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
