@@ -1175,6 +1175,9 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
     // another size's.
     const takenLists = new Set(yoke?.placed.map(count => context.slots.get(count.offset)?.listStart));
     context.taken = new Set([...context.slots].filter(([, slot]) => takenLists.has(slot.listStart)).map(([offset]) => offset));
+    for (const { start, end } of yoke?.settled ?? []) {
+        for (const m of context.patternText.slice(start, end).matchAll(/\d+/g)) context.taken.add(start + m.index);
+    }
     const sections = patternResults.sections.sections.map((s: any) => {
         const count = yoke?.counts.get(Number(s.stitch_count));
         return count === undefined ? s : { ...s, new_stitch_count: count };
@@ -1272,7 +1275,7 @@ export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number
         const filteredGaugeInfo = gaugeInfoArray.filter((entry: any) =>
             entry.repeatMultiple !== 0 &&
             entry.numStsPtrn !== 0 &&
-            Math.abs(entry.numStsPtrn) > 1 &&
+            (Math.abs(entry.numStsPtrn) > 1 || entry.offset !== undefined) &&
             !Number.isNaN(entry.numStsPtrn) &&
             entry.sectionName
         );
@@ -1440,7 +1443,7 @@ export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts
         const filteredGaugeInfo = gaugeInfoArray.filter((entry: any) =>
             entry.repeatMultiple !== 0 &&
             entry.numStsPtrn !== 0 &&
-            Math.abs(entry.numStsPtrn) > 1 &&
+            (Math.abs(entry.numStsPtrn) > 1 || entry.offset !== undefined) &&
             !Number.isNaN(entry.numStsPtrn) &&
             entry.sectionName
         );
