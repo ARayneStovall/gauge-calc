@@ -25,6 +25,9 @@ export interface MatchContext {
     patternText: string;
     slots: Map<number, SizeListSlot>;
     resolved: ResolvedSize | null;
+    // Offsets in size lists already handled by position (see yoke.ts), which
+    // nothing else may match.
+    taken?: Set<number>;
 }
 
 // A number, a decimal, or an ordinal ("4th" in "every 4th (4th, 6th) round").
@@ -150,8 +153,8 @@ function isWholeNumberAt(text: string, offset: number, numberText: string): bool
 function isInRepeatContext(text: string, start: number, end: number, type: string): boolean {
     const before = text.slice(Math.max(0, start - 25), start);
     const after = text.slice(end, end + 30);
-    if (type === "shaping_event_count") {
-        return /^[\s)\]]*(?:more\s+|additional\s+|further\s+|extra\s+)?times\b/i.test(after)
+    if (type === "shaping_event_count" || type === "heel_repeat") {
+        return /^[\s)\]]*(?:more\s+|additional\s+|further\s+|extra\s+)?(?:ti|\uFFFD)mes\b/i.test(after)
             || /\btotal\s+of\s*$/i.test(before);
     }
     if (type === "shaping_interval") {
@@ -160,8 +163,59 @@ function isInRepeatContext(text: string, start: number, end: number, type: strin
     return true;
 }
 
+// A count followed directly by its unit says what it counts: "28 (32, 36)
+// rows" can't be a stitch count, even in a section that also has 28 stitches.
+// Without this both new numbers were drawn on top of each other. U+FFFD is a
+// ligature the PDF's font can't decode ("s\uFFFDtches"). A row label starting
+// the next instruction ("34 (38, 42) Rows:", "56 Round 1:") isn't a unit.
+const ROW_UNIT_REGEX = /^[\s)\]]*(?:rows?|rounds?|rnds?)\b(?!\s*[:\d])/i;
+const STITCH_UNIT_REGEX = /^[\s)\]]*(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\b/i;
+
+function hasOtherUnit(text: string, end: number, type: string): boolean {
+    const after = text.slice(end, end + 25);
+    if (type === "stitches" || type === "heel_stitches") return ROW_UNIT_REGEX.test(after);
+    if (type === "rows") return STITCH_UNIT_REGEX.test(after);
+    return false;
+}
+
+function isPickup(text: string, start: number, end: number): boolean {
+    return /\b(?:pick(?:ed)?\s+up(?:\s+and\s+knit)?|k\s?tbl(?:\s+the)?(?:\s+next)?)\s*$/i.test(text.slice(Math.max(0, start - 30), start))
+        || /^[\s)\]]*(?:more\s+)?(?:(?:sts|s(?:ti|\uFFFD)tches)\s+)?picked\s+up\b/i.test(text.slice(end, end + 35));
+}
+
+// "Shift beginning of round (BOR): remove marker, k15": the stitches knit to get
+// from the middle of a sock's sole to its side.
+function isRoundShift(text: string, start: number): boolean {
+    return /\b(?:shift|move)\s+(?:the\s+)?(?:beginning\s+of\s+(?:the\s+)?round|BOR)\b[^.]{0,40}\bk(?:nit)?\s*$/i.test(text.slice(Math.max(0, start - 90), start));
+}
+
+// Needle sizes and measurements are never counts: "4 mm [US6] needles", "US
+// size 8", "#8 needles", "18.5 (19) cm", "8” from the cuff", "8½". Changing one
+// would put the knitter on the wrong needles or the wrong length.
+const NEEDLE_SIZE_REGEX = /(?:\b(?:US|UK)|\bsize|\bno\.|#)\s*$/i;
+const FRACTION = String.raw`(?:[¼½¾⅓⅔⅛⅜⅝⅞]|[-\s]\d\/\d)`;
+const MEASUREMENT_REGEX = new RegExp(String.raw`^(?:${FRACTION}|[\s)\]]*(?:mm\b|cm\b|inch(?:es)?\b|in\.|["”″]|''|’’))`, "i");
+
+function isSizeOrMeasurement(text: string, start: number, end: number): boolean {
+    return NEEDLE_SIZE_REGEX.test(text.slice(Math.max(0, start - 8), start)) || MEASUREMENT_REGEX.test(text.slice(end, end + 12));
+}
+
+// "Round 5:", "Row 6- ", "back to row 4": which row it is, not how many. A
+// range ("Rounds 2-12") can set a section's length, so its end isn't a label,
+// and neither is the row a section is worked to ("through Round 36", "until you
+// have completed Row 78") unless that's part of a repeat.
+const WORKED_TO_REGEX = /\b(?:through|until|complet(?:e|ed|ing)|end(?:ing)?\s+(?:with|after|on))\s+(?:[a-z]+\s+){0,4}(?:row|round|rnd)\s*$/i;
+
+function isRowLabel(text: string, start: number, end: number): boolean {
+    const before = text.slice(Math.max(0, start - 60), start);
+    if (!/\b(?:row|round|rnd)\s*$/i.test(before)) return false;
+    const isWorkedTo = WORKED_TO_REGEX.test(before) && !/\brep(?:eat)?\b[^.]*$/i.test(before) && !/^\s*:/.test(text.slice(end, end + 3));
+    return !isWorkedTo;
+}
+
 export function isAcceptableMatch(context: MatchContext, offset: number, numberText: string, type: string): boolean {
     const { patternText, slots, resolved } = context;
+    if (context.taken?.has(offset)) return false;
     if (offset < 0 || !isWholeNumberAt(patternText, offset, numberText)) return false;
 
     const slot = slots.get(offset);
@@ -174,8 +228,26 @@ export function isAcceptableMatch(context: MatchContext, offset: number, numberT
         if (slot.length !== resolved.totalSizes || slot.slot !== resolved.position) return false;
     }
 
+    // A heel and its gusset have many small numbers, so they only count in the
+    // knitter's slot of a size list. Anywhere else they're too easily
+    // something different, like a row number or the 21 in a "2007-21" footer.
+    // Short rows are often the same for every size ("Sl1, p5, p2tog"), so those
+    // go by the "p" or "k" right before the number instead.
+    if (type === "heel_row") {
+        if (!/(?:^|[^A-Za-z])[pk]$/i.test(patternText.slice(Math.max(0, (slot?.listStart ?? offset) - 2), slot?.listStart ?? offset))) return false;
+    } else if ((type.startsWith("heel_") || type === "round_shift" || type === "arm_hole" || type === "listed") && !(slot && resolved)) return false;
+
+    if (!slot && isRowLabel(patternText, offset, offset + numberText.length)) return false;
     const start = slot ? slot.listStart : offset;
     const end = slot ? slot.listEnd : offset + numberText.length;
+    if (isSizeOrMeasurement(patternText, start, end) || hasOtherUnit(patternText, end, type)) return false;
+    // Picked-up stitches can match another count in one size and not the next
+    // (16 picked up beside a 16-stitch heel), so they're told apart by wording.
+    if (type === "heel_pickup" && !isPickup(patternText, start, end)) return false;
+    if (type === "heel_stitches" && isPickup(patternText, start, end)) return false;
+    if (type === "round_shift" && !isRoundShift(patternText, start)) return false;
+    if (type === "heel_stitches" && isRoundShift(patternText, start)) return false;
+    if (type === "heel_rows" && !ROW_UNIT_REGEX.test(patternText.slice(end, end + 25))) return false;
     return isInRepeatContext(patternText, start, end, type);
 }
 

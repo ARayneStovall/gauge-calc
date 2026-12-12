@@ -1,0 +1,140 @@
+// Works out where on the page a number sits and how its replacement fits in
+// the same space. Everything is in PDF points along the text's baseline.
+import { OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
+
+// Width of each character in each of a page's fonts, in thousandths of the
+// font size. Read from the glyphs the page draws, so it's the PDF's own font
+// rather than a stand-in: guessing from Helvetica's proportions put numbers
+// far enough off to leave half a digit showing beside the new one.
+export type GlyphWidths = Map<string, Map<string, number>>;
+
+export async function readGlyphWidths(page: any): Promise<GlyphWidths> {
+    const widths: GlyphWidths = new Map();
+    const operators = await page.getOperatorList();
+    let current: Map<string, number> | undefined;
+    operators.fnArray.forEach((fn: number, i: number) => {
+        const args = operators.argsArray[i];
+        if (fn === OPS.setFont) {
+            current = widths.get(args[0]);
+            if (!current) widths.set(args[0], current = new Map());
+        } else if (fn === OPS.showText && current) {
+            for (const glyph of args[0]) {
+                // Plain numbers in the list are kerning adjustments.
+                if (glyph && typeof glyph === "object" && !current.has(glyph.unicode)) current.set(glyph.unicode, glyph.width);
+            }
+        }
+    });
+    return widths;
+}
+
+// The x offset of every character boundary in a text run, from 0 to the run's
+// true width. Whatever the glyph widths leave over is spread across the
+// spaces when the run was stretched (justified text), and otherwise evenly
+// across the characters (letter spacing). `fallback` measures characters the
+// page's own font has no width for.
+export function characterEdges(str: string, runWidth: number, fontSize: number, glyphs: Map<string, number> | undefined, fallback: (char: string) => number): number[] {
+    const chars = [...str].flatMap(char => char.length === 1 ? [char] : char.split(""));
+    const widths = chars.map(char => {
+        const width = glyphs?.get(char) ?? (char === " " ? glyphs?.get(" ") : undefined);
+        return width !== undefined ? width * fontSize / 1000 : fallback(char);
+    });
+    const total = widths.reduce((sum, w) => sum + w, 0);
+    const spaces = chars.filter(char => char === " ").length;
+    const leftover = runWidth - total;
+    const intoSpaces = leftover > 0 && spaces > 0;
+
+    const edges = [0];
+    chars.forEach((char, i) => {
+        const share = intoSpaces ? (char === " " ? leftover / spaces : 0) : leftover / chars.length;
+        edges.push(edges[i]! + widths[i]! + share);
+    });
+    return edges;
+}
+
+export interface StampLayout {
+    // The box that hides the old number.
+    cover: { x: number; y: number; width: number; height: number };
+    textX: number;
+    fontSize: number;
+}
+
+// How far digits reach above and below the baseline, as a share of the font
+// size. The reach below is for old-style figures, whose 3, 4, 5, 7 and 9 drop
+// under the line. Together they come to less than one line, so the box stays
+// clear of the lines above and below.
+const ABOVE_BASELINE = 0.76;
+const BELOW_BASELINE = 0.22;
+// How far the box reaches into a space beside the number, as a share of the
+// font size, to catch digits drawn slightly outside their own width.
+const EDGE_PADDING = 0.06;
+// Share of a neighboring space the new number may spread into.
+const SPACE_USE = 0.7;
+// Below this the number gets hard to read, so it overlaps a little instead.
+const SMALLEST_SCALE = 0.75;
+
+// Lays out `newWidth` points of replacement text (measured at `fontSize`) over
+// the characters [from, to) of a run. The box covers those characters and at
+// most a sliver of blank space, so the commas, brackets and other sizes beside them survive.
+export function layoutStamp(str: string, from: number, to: number, edges: number[], runX: number, baselineY: number, fontSize: number, newWidth: number): StampLayout {
+    const left = runX + edges[from]!;
+    const right = runX + edges[to]!;
+    const leftRoom = str[from - 1] === " " ? (edges[from]! - edges[from - 1]!) * SPACE_USE : 0;
+    const rightRoom = str[to] === " " ? (edges[to + 1]! - edges[to]!) * SPACE_USE : 0;
+
+    const leftPad = Math.min(leftRoom, EDGE_PADDING * fontSize);
+    const rightPad = Math.min(rightRoom, EDGE_PADDING * fontSize);
+
+    const available = right - left + leftRoom + rightRoom;
+    const scale = Math.max(SMALLEST_SCALE, Math.min(1, available / newWidth));
+    const width = newWidth * scale;
+    let textX = (left + right) / 2 - width / 2;
+    // Centered on the old number, unless that runs past the room on one side
+    // while the other still has some.
+    if (width <= available) textX = Math.min(Math.max(textX, left - leftRoom), right + rightRoom - width);
+
+    return {
+        cover: { x: left - leftPad, y: baselineY - BELOW_BASELINE * fontSize, width: right - left + leftPad + rightPad, height: (ABOVE_BASELINE + BELOW_BASELINE) * fontSize },
+        textX,
+        fontSize: fontSize * scale,
+    };
+}
+
+// A run of text on the page: its left edge, baseline, width and font size.
+export interface TextBox {
+    x: number;
+    y: number;
+    width: number;
+    size: number;
+}
+
+const NOTE_GAP = 6;
+
+function overlaps(a: TextBox, b: TextBox): boolean {
+    const bottom = (box: TextBox) => box.y - 0.25 * box.size;
+    const top = (box: TextBox) => box.y + 0.8 * box.size;
+    return a.x < b.x + b.width && b.x < a.x + a.width && bottom(a) < top(b) && bottom(b) < top(a);
+}
+
+// Finds room for a note by the line `anchor` is on: after the end of it, or
+// just below, lined up with either end. It stays within the page's own text
+// margins and off every other run of text. Null if there's no room, since a
+// note over the instructions would be worse than none.
+export function placeNote(anchor: TextBox, boxes: TextBox[], width: number, size: number): { x: number; y: number } | null {
+    const texts = boxes.filter(box => box.width > 0);
+    const line = texts.filter(box => Math.abs(box.y - anchor.y) < 1).sort((a, b) => a.x - b.x);
+    let left = anchor.x;
+    let right = anchor.x + anchor.width;
+    // Runs close together are one line; a wide gap is another column.
+    const widestSpace = 2 * anchor.size;
+    for (const box of line) if (box.x >= left && box.x - right < widestSpace) right = Math.max(right, box.x + box.width);
+    for (const box of [...line].reverse()) if (box.x < left && left - (box.x + box.width) < widestSpace) left = box.x;
+
+    const marginLeft = Math.min(...texts.map(box => box.x));
+    const marginRight = Math.max(...texts.map(box => box.x + box.width));
+    const spots = [{ x: right + NOTE_GAP, y: anchor.y }];
+    for (let drop = 1; drop <= 2; drop += 0.1) {
+        const y = anchor.y - drop * anchor.size;
+        spots.push({ x: right - width, y }, { x: left, y });
+    }
+    return spots.find(({ x, y }) => x >= marginLeft && x + width <= marginRight && !texts.some(box => overlaps({ x, y, width, size }, box))) ?? null;
+}

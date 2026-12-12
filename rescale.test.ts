@@ -44,3 +44,9 @@ test("a count of 0 stays 0 (it means not stated)", () => {
 test("a multiple of 1 is plain rounding to the nearest whole number", () => {
     assert.equal(rescaleCount(20, 22, 92, 1, "", "stitches"), 101); // 101.2
 });
+
+test("a gauge that's missing gives 0, not Infinity", () => {
+    assert.equal(rescaleCount(0, 28, 24, 1, "", "rows"), 0);
+    assert.equal(rescaleCount(20, 0, 24, 1, "", "rows"), 0);
+    assert.equal(rescaleCount(NaN, 28, 24, 1, "", "rows"), 0);
+});
