@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots, type MatchContext } from "./matchRules.js";
-import { findYoke, plainRoundsToAdd, rescaleCardigan, rescaleSleeve, rescaleYoke, type Cardigan, type Gauge, type Yoke } from "./yoke.js";
+import { plainRoundsToAdd, type Gauge } from "./placements.js";
+import { findYoke, rescaleCardigan, rescaleSleeve, rescaleYoke, type Cardigan, type Yoke } from "./yoke.js";
 
 // Step by Step Sweater, shortened: sizes A (B, C, D) (E, F, G).
 const gap = "place marker, k2, place marker,";

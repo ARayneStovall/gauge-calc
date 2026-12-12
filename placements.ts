@@ -1,0 +1,102 @@
+import { isAcceptableMatch, type MatchContext } from "./matchRules.js";
+
+// Reading a pattern's numbers by the wording around them, and collecting their
+// replacements, for the parts of a pattern that are rescaled as a whole (see
+// yoke.ts and vNeckYoke.ts).
+
+export interface Gauge {
+    sts: number;
+    rows: number;
+}
+
+// A number at a known place on the page, and what replaces it.
+export interface PlacedCount {
+    offset: number;
+    from: number;
+    to: number;
+}
+
+export interface Printed {
+    value: number;
+    offset: number;
+}
+
+const LIST = String.raw`(\d+(?:[\s,()]+\d+)+\)?)`;
+
+// Every match of a phrase, as the knitter's number from each of its size lists.
+// "#" stands for a list, and a space for any white space. Matches with a list
+// that doesn't cover the knitter's size are skipped.
+export function readPhrase(context: MatchContext, phrase: string): Printed[][] {
+    const source = phrase.replaceAll(" ", String.raw`\s+`).replaceAll("#", String.raw`\s*${LIST}\s*`);
+    const matches: Printed[][] = [];
+    for (const match of context.patternText.matchAll(new RegExp(source, "dgi"))) {
+        const printed = match.indices!.slice(1).map(group => group && knittersNumber(context, group[0], group[1]));
+        if (printed.every(p => p)) matches.push(printed as Printed[]);
+    }
+    return matches;
+}
+
+function knittersNumber(context: MatchContext, start: number, end: number): Printed | null {
+    for (const m of context.patternText.slice(start, end).matchAll(/\d+/g)) {
+        if (isAcceptableMatch(context, start + m.index, m[0], "listed")) return { value: Number(m[0]), offset: start + m.index };
+    }
+    return null;
+}
+
+// Something to tell the knitter that no printed number can say, shown by the
+// number at `offset`.
+export interface YokeNote {
+    offset: number;
+    text: string;
+}
+
+// Fewer than this is too little depth to matter.
+const FEWEST_PLAIN_ROUNDS = 2;
+
+// The stitches decide how many increase rounds there are, so a knitter with
+// more rows to the inch finishes them before the yoke is deep enough. This is
+// how many plain rounds make up the difference, or 0.
+export function plainRoundsToAdd(rows: number, newRows: number, pattern: Gauge, knitter: Gauge): number {
+    const missing = Math.round(rows * knitter.rows / pattern.rows - newRows);
+    return missing >= FEWEST_PLAIN_ROUNDS ? missing : 0;
+}
+
+export interface YokeResult {
+    placed: PlacedCount[];
+    notes: YokeNote[];
+    // New counts for the sections that sit on one of the yoke's totals.
+    counts: Map<number, number>;
+    // Stretches of the text where every number has been dealt with, including
+    // the ones that stay as they are ("K3, P to the last 3 sts").
+    settled?: Array<{ start: number; end: number }>;
+}
+
+// Collects replacements, refusing the lot if a number isn't what the pattern's
+// own arithmetic says it should be.
+export class Placements {
+    readonly placed: PlacedCount[] = [];
+    ok = true;
+    add(printed: Printed | undefined, expected: number, to: number): void {
+        if (!printed || printed.value !== expected || !(to > 0)) this.ok = false;
+        else this.placed.push({ offset: printed.offset, from: expected, to });
+    }
+}
+
+export function result(placements: Placements, pairs: Array<[number, number]>, notes: YokeNote[] = []): YokeResult | null {
+    if (!placements.ok) return null;
+    const counts = new Map<number, number>();
+    const conflicting = new Set<number>();
+    for (const [from, to] of pairs) {
+        if (counts.has(from) && counts.get(from) !== to) conflicting.add(from);
+        counts.set(from, to);
+    }
+    conflicting.forEach(from => counts.delete(from));
+    return { placed: placements.placed, notes, counts };
+}
+
+// The number in a phrase that prints the same one for every size.
+export function readNumber(context: MatchContext, phrase: string): Printed | null {
+    const match = new RegExp(phrase.replaceAll(" ", String.raw`\s+`), "di").exec(context.patternText);
+    const group = match?.indices?.[1];
+    return group ? { value: Number(match![1]), offset: group[0] } : null;
+}
