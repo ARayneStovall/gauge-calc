@@ -7,7 +7,7 @@ import path from "path";
 import { rescaleCount, rescaleShaping } from "./rescale.js";
 import { extraTurnCenter, extraTurnHeel, flapRows, gussetFromHeel, rescaleHeelTurn, turnRepeats, turnStyle, unworkedStitches, type Gauge, type HeelTurn } from "./heelTurn.js";
 import { rescaleToeEnd, toeRounds } from "./toe.js";
-import { findAcceptableNumberIndex, findSizeListSlots, isAcceptableMatch, type MatchContext } from "./matchRules.js";
+import { findAcceptableNumberIndex, findSizeListSlots, isAcceptableMatch, isMoreTimes, type MatchContext } from "./matchRules.js";
 import { resolveSizePosition, sizesToChooseFrom } from "./resolveSize.js";
 import { characterEdges, layoutStamp, placeNote, readGlyphWidths } from "./stampLayout.js";
 const DEBUG = process.env.DEBUG === "1";
@@ -387,16 +387,53 @@ export function alignShaping(sections: any[], stsCnt: number, knitterGaugeSts: n
         if (start !== before && start !== before + change) continue;
         if (!isPrintedInRange(before + change, "listed", ranges.get(i), context)) continue;
 
-        const newBefore = rescaled(aligned[i - 1]);
-        const newEvents = Math.round((rescaled(section) - newBefore) / change);
-        if (newEvents < 1) continue;
-        const newEnd = newBefore + change * newEvents;
+        // Every section on the count this one starts from, and on the one it
+        // ends on. A k1, p1 rib after the increases still needs an even count.
+        let first = i - 1;
+        while (first > 0 && Number(aligned[first - 1].stitch_count) === before) first--;
+        const starting = aligned.slice(first, i);
+        let last = i;
+        while (last + 1 < aligned.length && Number(aligned[last + 1].stitch_count) === end) last++;
+        const ending = aligned.slice(i, last + 1);
+
+        const linked = linkCounts(before, end, change, rescaled(aligned[i - 1]), rescaled(section), starting, ending);
+        if (!linked) continue;
+        const { newBefore, newEnd } = linked;
+        if (newBefore !== rescaled(aligned[i - 1])) starting.forEach((s: any) => { s.new_stitch_count = newBefore; });
         section.shaping_phases = [{ ...phase, start_stitch_count: before }];
         section.new_start_count = newBefore;
         section.first_event_count = { from: before + change, to: newBefore + change };
-        for (let j = i; j < aligned.length && Number(aligned[j].stitch_count) === end; j++) aligned[j].new_stitch_count = newEnd;
+        ending.forEach((s: any) => { s.new_stitch_count = newEnd; });
     }
     return aligned;
+}
+
+// The new counts on either side of evenly repeated shaping: a whole number of
+// shaping rounds apart, with the end fitting every section worked on it. The
+// start only moves when no number of rounds gets from it to such an end (two
+// stitches at a time never takes an odd neck to an even chest), and never when
+// another part of the pattern already settled it.
+function linkCounts(before: number, end: number, change: number, idealBefore: number, idealEnd: number, starting: any[], ending: any[]): { newBefore: number; newEnd: number } | null {
+    const multipleOf = (s: any) => Number(s.repeat_multiple ?? 1) || 1;
+    const fits = (count: number, original: number, sections: any[]) => count > 0 && sections.every(s => (count - original) % multipleOf(s) === 0);
+    const reach = Math.max(...ending.map(multipleOf));
+    const isSettled = starting.some(s => s.new_stitch_count !== undefined);
+
+    for (let shift = 0; shift <= (isSettled ? 0 : reach); shift++) {
+        for (const newBefore of shift === 0 ? [idealBefore] : [idealBefore + shift, idealBefore - shift]) {
+            if (shift > 0 && !fits(newBefore, before, starting)) continue;
+            const nearest = Math.round((idealEnd - newBefore) / change);
+            for (let extra = 0; extra <= reach; extra++) {
+                // The closer side first; on a tie, the extra round.
+                const isRoundedUp = nearest > (idealEnd - newBefore) / change;
+                for (const events of isRoundedUp ? [nearest - extra, nearest + extra] : [nearest + extra, nearest - extra]) {
+                    const newEnd = newBefore + change * events;
+                    if (events >= 1 && fits(newEnd, end, ending)) return { newBefore, newEnd };
+                }
+            }
+        }
+    }
+    return null;
 }
 
 // Builds the shaping-cadence stamp targets (event count + row/round interval
@@ -485,7 +522,9 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
                 sectionName,
                 sectionIndex: index,
                 type: "shaping_event_count",
-                precomputedRescaled: newStatedCount
+                precomputedRescaled: newStatedCount,
+                // The one round written out is all the shaping there is.
+                canBeZero: eventCount > 0
             },
             {
                 ptrnCnt: 0,
@@ -499,7 +538,7 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
             }
         );
     });
-    return targets.filter((target) => !(target.precomputedRescaled === 0 && target.numStsPtrn !== 0));
+    return targets.filter((target) => !(target.precomputedRescaled === 0 && target.numStsPtrn !== 0 && !target.canBeZero));
 }
 
 // Whether a number is printed somewhere in a section's range, in a spot the
@@ -674,7 +713,7 @@ export function buildHeelTargets(sections: any[], index: number, pattern: Gauge,
             const more = Number(m[3] ?? m[4]);
             if (blockRounds < 1) continue;
             const newMore = Math.round((more + 1) * knitter.rows / pattern.rows) - 1;
-            if (newMore > 0) targets.push(fixedTarget(sections, i, more, newMore, "shaping_event_count"));
+            if (newMore >= 0) targets.push({ ...fixedTarget(sections, i, more, newMore, "shaping_event_count"), canBeZero: true });
         }
     });
 
@@ -1117,8 +1156,10 @@ export function findItemStamps(targets: any[], str: string, itemOffset: number, 
         const rescaled = target.precomputedRescaled !== undefined
             ? target.precomputedRescaled
             : rescaleCount(target.ptrnCnt, target.knitterCnt, target.numStsPtrn, target.repeatMultiple, target.sectionName, target.type);
-        // 0 means it couldn't be worked out, e.g. with no row gauge.
-        if (!(rescaled > 0 && Number.isFinite(rescaled))) continue;
+        // 0 means it couldn't be worked out, e.g. with no row gauge, unless
+        // it's how many more times to repeat a round already worked once.
+        const isZeroMore = rescaled === 0 && target.canBeZero && isMoreTimes(context, itemOffset + index, String(target.numStsPtrn));
+        if (!(rescaled > 0 && Number.isFinite(rescaled)) && !isZeroMore) continue;
         stamps.set(index, { target, index, rescaled });
     }
     return [...stamps.values()];
