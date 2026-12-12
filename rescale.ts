@@ -8,24 +8,33 @@ export function rescaleCount(ptrnCnt: number, knitterCnt: number, numStsPtrn: nu
     var ptrnIn = numStsPtrn / ptrnStsPerIn;
     var numStsToKnitUnrounded = knitterStsPerIn * ptrnIn;
 
-    return roundToNearestMultiple(numStsToKnitUnrounded, repeatMultiple, sectionName, type);
+    // 0 means "not stated" (e.g. rescaleShaping reads a 0 row span as an
+    // unknown length), so it stays 0 instead of rounding up to a real count.
+    if (!(numStsToKnitUnrounded > 0)) return 0;
+    return roundToValidCount(numStsToKnitUnrounded, repeatMultiple, numStsPtrn % repeatMultiple, sectionName, type);
 }
 
 // Gauge conversion rarely lands on a whole number, and a whole number isn't
-// even enough on its own — most stitch patterns (cables, lace, ribbing...)
-// only work in multiples of some repeat, so the rescaled count is rounded up
-// to the nearest value that's both a whole number and a multiple of
-// repeatMultiple (never down, so the section doesn't end up smaller than the
-// gauge conversion called for).
-export function roundToNearestMultiple(numStsToKnitUnrounded: number, repeatMultiple: number, sectionName: string, type: string) {
-    var numStsToKnitRounded = Math.ceil(numStsToKnitUnrounded);
-    var remainderSts = numStsToKnitRounded % repeatMultiple;
-    var numStsToKnit = numStsToKnitRounded;
-
-    while (remainderSts != 0) {
-        numStsToKnit += 1;
-        remainderSts = numStsToKnit % repeatMultiple;
-    }
+// enough on its own: most stitch patterns (ribbing, cables, lace) only work
+// on counts that fit their repeat. The valid counts are
+// `leftover + n * repeatMultiple`, where `leftover` is what the pattern's own
+// count has beyond whole repeats (rescaleCount passes numStsPtrn %
+// repeatMultiple). That keeps the stitch pattern exactly as the pattern
+// wrote it: a flat 2x2 rib written for 90 sts (4 x 22 + 2 edge stitches)
+// stays 4n + 2, and an odd row count stays odd, so the section still ends on
+// the same side. The pattern's count is valid by definition, so this needs
+// no separate "plus N" field from the parser.
+//
+// Of the valid counts, the one nearest the gauge conversion wins, so the
+// piece comes out closest to the size the pattern intends (an exact tie goes
+// to the larger count). The result is never below the smallest positive
+// valid count, so a tiny section can't round away to nothing.
+export function roundToValidCount(numStsToKnitUnrounded: number, repeatMultiple: number, leftover: number, sectionName: string, type: string) {
+    const multiple = repeatMultiple > 0 ? repeatMultiple : 1;
+    const base = ((leftover % multiple) + multiple) % multiple;
+    const repeats = Math.floor((numStsToKnitUnrounded - base) / multiple + 0.5);
+    const smallest = base > 0 ? base : multiple;
+    const numStsToKnit = Math.max(smallest, base + repeats * multiple);
 
     if (process.env.DEBUG === "1") {
         console.log(sectionName, numStsToKnit, type);
