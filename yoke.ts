@@ -8,7 +8,8 @@ import { rescaleCount } from "./rescale.js";
 //
 // The numbers are small, close together and often the same as each other, so
 // they're read and stamped by position rather than searched for by value.
-// Covers Tin Can Knits' FLAX up to adult L and the Step by Step Sweater. A yoke
+// Covers Tin Can Knits' FLAX up to adult L, the Step by Step Sweater and the Oh
+// Baby! Cardigan. A yoke
 // whose printed numbers don't add up this way is left to the general rules.
 
 export interface Gauge {
@@ -137,6 +138,9 @@ export interface YokeResult {
     notes: YokeNote[];
     // New counts for the sections that sit on one of the yoke's totals.
     counts: Map<number, number>;
+    // Stretches of the text where every number has been dealt with, including
+    // the ones that stay as they are ("K3, P to the last 3 sts").
+    settled?: Array<{ start: number; end: number }>;
 }
 
 // Collects replacements, refusing the lot if a number isn't what the pattern's
@@ -278,6 +282,147 @@ function placeBackNeck(context: MatchContext, yoke: Yoke, fresh: Yoke, pattern: 
     p.add(repeats[1], 2 * repeats[0]!.value, 2 * newTimes);
 }
 
+// A cardigan's yoke, with a front on either side of the opening.
+export interface Cardigan {
+    castOn: number;
+    // Row 5 between the bands: a front, sleeve, back, sleeve and front.
+    setup: [number, number, number, number, number];
+    // How many times the increase rows are worked. Half a time is the first
+    // increase row and the wrong-side row after it.
+    repeats: number;
+    total: number;
+    front: number;
+    sleeve: number;
+    back: number;
+    body: number;
+    cuff: number;
+}
+
+const BAND = 3;
+const FIRST_INCREASE = 8;
+const BOTH_INCREASES = 18;
+const ROWS_PER_REPEAT = 4;
+const UNDERARM_PICKUP = 2;
+
+// The bands stay as wide as they are. The cast-on, sleeves and cuff stay even,
+// for the k1, p1 rib and for sleeves decreased two at a time, which leaves the
+// body even too. Where the parts can't all be ideal, the body comes first,
+// since that sets the chest.
+export function rescaleCardigan(old: Cardigan, pattern: Gauge, knitter: Gauge): Cardigan | null {
+    if (!(pattern.sts > 0 && knitter.sts > 0)) return null;
+    const ratio = knitter.sts / pattern.sts;
+    const even = (count: number) => rescaleCount(pattern.sts, knitter.sts, count, 2, "yoke", "stitches");
+    const castOn = even(old.castOn);
+    const start = castOn + 2 * BAND;
+
+    const idealTotal = old.total * ratio;
+    let repeats = 0;
+    let total = start;
+    for (let halves = 1; total < idealTotal; halves++) {
+        const next = start + BOTH_INCREASES * Math.floor(halves / 2) + (halves % 2 ? FIRST_INCREASE : 0);
+        if (Math.abs(next - idealTotal) > Math.abs(total - idealTotal)) break;
+        [repeats, total] = [halves / 2, next];
+    }
+    if (repeats < 1) return null;
+
+    let setup: Cardigan["setup"] | null = null;
+    let setupError = Infinity;
+    for (let sleeve = 1; 2 * sleeve < castOn; sleeve++) {
+        for (let right = 1; 2 * right + 2 * sleeve < castOn; right++) {
+            // The two fronts are never more than a stitch apart.
+            for (const left of [right, right + 1]) {
+                const option: Cardigan["setup"] = [left, sleeve, castOn - left - right - 2 * sleeve, sleeve, right];
+                const error = option.reduce((sum, count, i) => sum + (count - old.setup[i]! * ratio) ** 2, 0);
+                if (option[2] > 0 && error < setupError) [setup, setupError] = [option, error];
+            }
+        }
+    }
+    if (!setup) return null;
+
+    let best: Cardigan | null = null;
+    let bestError = Infinity;
+    for (let sleeve = 2; 2 * sleeve < total; sleeve += 2) {
+        const body = total - 2 * sleeve;
+        // The front and back share out the body in the pattern's proportions.
+        const front = Math.round(old.front * body / old.body);
+        const error = (body - old.body * ratio) ** 2 + 2 * (sleeve - old.sleeve * ratio) ** 2;
+        if (front > BAND && body > 2 * front && error < bestError) {
+            [best, bestError] = [{ castOn, setup, repeats, total, front, sleeve, back: body - 2 * front, body, cuff: even(old.cuff) }, error];
+        }
+    }
+    return best && best.cuff < best.sleeve + UNDERARM_PICKUP ? best : null;
+}
+
+// Oh Baby!: "K19(22, 25), place 32(36, 40) on holder, K40(44, 48), ...", with
+// the cast-on and neckline the same for every size.
+function readCardigan(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
+    const { position, totalSizes } = context.resolved!;
+    // The first match of a phrase, as one number from each group: the only one,
+    // or the knitter's from a list. "#" stands for a list.
+    const read = (phrase: string): { numbers: Printed[]; start: number; end: number } | null => {
+        const source = phrase.replaceAll(" ", String.raw`\s+`).replaceAll("#", String.raw`\s*(\d+\s*\(\s*\d+(?:\s*,\s*\d+)*\s*\))\s*`);
+        const match = new RegExp(source, "di").exec(context.patternText);
+        if (!match) return null;
+        const numbers = match.indices!.slice(1).map(group => {
+            const [start, end] = group!;
+            const found = [...context.patternText.slice(start, end).matchAll(/\d+/g)].map(m => ({ value: Number(m[0]), offset: start + m.index }));
+            return found.length === 1 ? found[0] : found.length === totalSizes ? found[position - 1] : undefined;
+        });
+        return numbers.every(n => n) ? { numbers: numbers as Printed[], start: match.index, end: match.index + match[0].length } : null;
+    };
+
+    const castOn = read(String.raw`cast on: (\d+) sts`);
+    const firstBand = read(String.raw`pick up and knit 3 sts from side of work \((\d+) sts\)`);
+    const setup = read(String.raw`K3, P(\d+), pm, P(\d+), pm, P(\d+), pm, P(\d+), pm, P(\d+), pick up and knit 3 sts from side of work \((\d+) sts\)`);
+    const increases = read(String.raw`\(8 sts added\).*?\(10 sts added\).*?repeat rows 6-9 until#sts`);
+    const boy = read("K1, K2 tog, YO, K#, place#(?:sts )?on holder, K#, place#(?:sts )?on holder, K#girl:");
+    const girl = read("girl: K#, place#(?:sts )?on holder, K#, place#(?:sts )?on holder, K#, YO, K2 tog, K1#sts");
+    const buttonholes = read(String.raw`buttonholes every ((?:[\s,()]*\d+\s*th)+)`);
+    const held = read("distribute the#sleeve sts and pick up 2 sts");
+    const arm = read("center of the underarm#");
+    const armAgain = read(String.raw`ssk after the marker\)#`);
+    const cuff = read("repeat: rows 1-4 until#");
+    if (!castOn || !firstBand || !setup || !increases || !boy || !girl || !buttonholes || !held || !arm || !armAgain || !cuff) return null;
+
+    const values = setup.numbers.slice(0, 5).map(n => n.value) as Cardigan["setup"];
+    const [total] = increases.numbers;
+    const [, , back, , front] = boy.numbers;
+    const start = castOn.numbers[0]!.value + 2 * BAND;
+    const old: Cardigan = {
+        castOn: castOn.numbers[0]!.value, setup: values, repeats: (total!.value - start) / BOTH_INCREASES, total: total!.value,
+        front: front!.value, sleeve: held.numbers[0]!.value, back: back!.value, body: 2 * front!.value + back!.value, cuff: cuff.numbers[0]!.value,
+    };
+    const addsUp = values.reduce((sum, n) => sum + n, 0) === old.castOn && Number.isInteger(old.repeats) && old.body + 2 * old.sleeve === old.total;
+    const fresh = addsUp ? rescaleCardigan(old, pattern, knitter) : null;
+    if (!fresh) return null;
+
+    const p = new Placements();
+    const all = (found: { numbers: Printed[] }, counts: (c: Cardigan) => number[]) => found.numbers.forEach((n, i) => p.add(n, counts(old)[i]!, counts(fresh)[i]!));
+    all(castOn, c => [c.castOn]);
+    all(firstBand, c => [c.castOn + BAND]);
+    all(setup, c => [...c.setup, c.castOn + 2 * BAND]);
+    all(increases, c => [c.total]);
+    // The buttonhole takes up the first three stitches of its front.
+    all(boy, c => [c.front - BAND, c.sleeve, c.back, c.sleeve, c.front]);
+    all(girl, c => [c.front, c.sleeve, c.back, c.sleeve, c.front - BAND, c.body]);
+    all(held, c => [c.sleeve]);
+    for (const found of [arm, armAgain]) all(found, c => [c.sleeve + UNDERARM_PICKUP]);
+    all(cuff, c => [c.cuff]);
+    // Buttonholes go on the right side, so they're an even number of rows apart.
+    const [every] = buttonholes.numbers;
+    p.add(every, every!.value, rescaleCount(pattern.rows, knitter.rows, every!.value, 2, "body", "rows"));
+
+    const rows = ROWS_PER_REPEAT * old.repeats;
+    const newRows = ROWS_PER_REPEAT * fresh.repeats;
+    const plainRows = 2 * Math.round(plainRoundsToAdd(rows, newRows, pattern, knitter) / 2);
+    const steps = [...(Number.isInteger(fresh.repeats) ? [] : ["stop after row 7"]), ...(plainRows ? [`+ ${plainRows} plain rows before dividing`] : [])];
+    const found = result(p, [
+        [old.castOn, fresh.castOn], [old.total, fresh.total], [old.body, fresh.body],
+        [old.sleeve + UNDERARM_PICKUP, fresh.sleeve + UNDERARM_PICKUP], [old.cuff, fresh.cuff],
+    ], steps.length ? [{ offset: total!.offset, text: steps.join(", ") }] : []);
+    return found && { ...found, settled: [{ start: castOn.start, end: girl.end }, { start: held.start, end: cuff.end }] };
+}
+
 // Counts that have to agree before a size is read off them.
 const FEWEST_AGREEING = 3;
 
@@ -306,5 +451,5 @@ export function findYoke(context: MatchContext, counts: number[], pattern: Gauge
     const size = context.resolved ?? sizeFromCounts(context, counts);
     if (!size) return null;
     const sized = { ...context, resolved: { ...context.resolved, ...size } as MatchContext["resolved"] };
-    return readMarkedYoke(sized, pattern, knitter) ?? readPanelYoke(sized, pattern, knitter);
+    return readMarkedYoke(sized, pattern, knitter) ?? readPanelYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter);
 }

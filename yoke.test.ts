@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots, type MatchContext } from "./matchRules.js";
-import { findYoke, plainRoundsToAdd, rescaleSleeve, rescaleYoke, type Gauge, type Yoke } from "./yoke.js";
+import { findYoke, plainRoundsToAdd, rescaleCardigan, rescaleSleeve, rescaleYoke, type Cardigan, type Gauge, type Yoke } from "./yoke.js";
 
 // Step by Step Sweater, shortened: sizes A (B, C, D) (E, F, G).
 const gap = "place marker, k2, place marker,";
@@ -87,4 +87,62 @@ test("no note at the pattern's own gauge, for FLAX, or when the yoke is deep eno
     assert.deepEqual(find(FLAX, 3, 4, FLAX_GAUGE, KNITTER)!.notes, []);
     assert.equal(plainRoundsToAdd(50, 62, STEP_GAUGE, { sts: 20, rows: 24 }), 0);
     assert.equal(plainRoundsToAdd(50, 59, STEP_GAUGE, { sts: 20, rows: 24 }), 0);
+});
+
+// Oh Baby! Cardigan, as its text comes out of the PDF.
+const CARDIGAN =
+    "Cast On:  34 sts - all sizes Rows 1-3  Neck ribbing:  (K1, P1)* across 4  (k1, P1)* across, then pick up and knit 3 sts from side of work (37 sts) The 3 extra sts become the front band " +
+    "5  K3, P2, pm, P7, pm, P17, pm, P7, pm, P1, pick up and knit 3 sts from side of work (40 sts) 6  Increase Row A: K across (8 sts added) 7  K3, P to the last 3 sts, K3 " +
+    "8  Increase Row B: K2, Kfb in next st, until the last 4 sts, Kfb, K3 (10 sts added) 9  K3, P to last 3 sts, K3 Repeat rows 6-9 until 148(166, 184) sts Remove all markers " +
+    "Boy:  K1, K2 tog, YO, K19(22, 25), place 32(36, 40) on holder, K40(44, 48), place 32(36, 40)sts on holder, K22(25, 28) " +
+    "Girl:  K22(25, 28), place 32(36, 40) on holder, K40(44, 48), place 32(36, 40) on holder, K19(22,25), YO, K2 tog, K1 84(94,104) sts Wrong side:  K3, P to the last 3 sts, K3 " +
+    "making a two more buttonholes every 8 th  (10 th , 12 th)  row. SLEEVES distribute the 32(36, 40) sleeve sts and pick up 2 sts from the body - place marker at the center of the underarm 34(38, 42) " +
+    "Rows: 1  Knit, decreasing 2 sts at underarm (K2 tog before the marker and ssk after the marker) 34(38, 42) 2-4  K around Repeat: rows 1-4 until 24(26, 28). K 3 rows";
+const CARDIGAN_GAUGE = { sts: 19, rows: 27 };
+const CARDIGANS: Cardigan[] = [[148, 6, 22, 32, 40, 84, 24], [166, 7, 25, 36, 44, 94, 26], [184, 8, 28, 40, 48, 104, 28]]
+    .map(([total, repeats, front, sleeve, back, body, cuff]) => ({ castOn: 34, setup: [2, 7, 17, 7, 1], total, repeats, front, sleeve, back, body, cuff }) as Cardigan);
+
+test("Oh Baby 12 month matches the approved table", () => {
+    const found = find(CARDIGAN, 3, 3, CARDIGAN_GAUGE, { sts: 22, rows: 31 })!;
+    assert.deepEqual(values(found), [
+        40, 43, 2, 8, 20, 8, 2, 46, 216,
+        29, 48, 56, 48, 32, 32, 48, 56, 48, 29, 120,
+        14, 48, 50, 50, 32,
+    ]);
+    assert.deepEqual(found.notes.map(n => n.text), ["stop after row 7"]);
+});
+
+test("the cardigan doesn't change at its own gauge, or if its parts don't add up", () => {
+    for (const size of [1, 2, 3]) {
+        const found = find(CARDIGAN, size, 3, CARDIGAN_GAUGE, CARDIGAN_GAUGE)!;
+        for (const { from, to } of found.placed) assert.equal(to, from);
+        assert.deepEqual(found.notes, []);
+    }
+    assert.equal(find(CARDIGAN.replaceAll("(44, 48)", "(44, 50)"), 3, 3, CARDIGAN_GAUGE, KNITTER), null);
+    assert.equal(find(CARDIGAN.replace("P17", "P19"), 3, 3, CARDIGAN_GAUGE, KNITTER), null);
+});
+
+test("every part of the cardigan adds up at any gauge", () => {
+    for (const old of CARDIGANS) {
+        for (let sts = 12; sts <= 32; sts++) {
+            const c = rescaleCardigan(old, CARDIGAN_GAUGE, { sts, rows: 28 })!;
+            const label = `${old.total} at ${sts}`;
+            const ideal = (count: number) => count * sts / 19;
+            assert.equal(2 * c.front + 2 * c.sleeve + c.back, c.total, label);
+            assert.equal(2 * c.front + c.back, c.body, label);
+            assert.equal(c.setup.reduce((a, b) => a + b, 0), c.castOn, label);
+            assert.equal(c.castOn + 6 + 18 * Math.floor(c.repeats) + (c.repeats % 1 ? 8 : 0), c.total, label);
+            for (const n of [c.castOn, c.sleeve, c.body, c.cuff]) assert.equal(n % 2, 0, label);
+            assert.ok(Math.abs(c.total - ideal(old.total)) <= 5, `${label}: yoke ${c.total}`);
+            assert.ok(Math.abs(c.body - ideal(old.body)) <= 4, `${label}: body ${c.body}`);
+            // Where the sleeves are split off, against the raglan lines.
+            assert.ok(Math.abs(c.setup[1] + 4 * c.repeats - c.sleeve) <= 4, `${label}: sleeve ${c.sleeve}`);
+        }
+    }
+});
+
+test("a cardigan yoke that finishes too shallow says how many plain rows to add", () => {
+    const found = find(CARDIGAN, 3, 3, CARDIGAN_GAUGE, { sts: 22, rows: 37 })!;
+    // 32 rows at 27 are 44 at 37, and the increases take 38.
+    assert.deepEqual(found.notes.map(n => n.text), ["stop after row 7, + 6 plain rows before dividing"]);
 });

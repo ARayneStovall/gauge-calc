@@ -25,7 +25,7 @@ export interface MatchContext {
     patternText: string;
     slots: Map<number, SizeListSlot>;
     resolved: ResolvedSize | null;
-    // Offsets in size lists already handled by position (see yoke.ts), which
+    // Offsets of numbers already handled by position (see yoke.ts), which
     // nothing else may match.
     taken?: Set<number>;
 }
