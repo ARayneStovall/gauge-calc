@@ -174,3 +174,15 @@ test("stitches being worked are never a row count", () => {
     }
     assert.equal(find("Cast on 48 (52)", "48", "stitches"), 8);
 });
+
+test("an ordinal is never a row or stitch count, but can be a shaping interval", () => {
+    const find = (text: string, number: string, type: string) => findAcceptableNumberIndex(text, 0, number, type, { patternText: text, slots: findSizeListSlots(text), resolved: { position: 1, totalSizes: 2, labels: [], matchedLabel: null } });
+    for (const text of ["End just before the 4 th  buttonhole", "End just before the 4th buttonhole", "every 4th (6th) row"]) {
+        assert.equal(find(text, "4", "rows"), -1, text);
+        assert.equal(find(text, "4", "stitches"), -1, text);
+    }
+    assert.equal(find("the 2 nd marker", "2", "stitches"), -1);
+    assert.equal(find("Decrease every 4th (6th) round", "4", "shaping_interval"), 15);
+    assert.equal(find("Work 4 rows", "4", "rows"), 5);
+    assert.equal(find("Leave 4 st on hold", "4", "stitches"), 6);
+});
