@@ -1,3 +1,4 @@
+import "./loadEnv.js";
 import { ApiError, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { GaugeSchema, buildSystemPrompt } from "./promptShared.js";

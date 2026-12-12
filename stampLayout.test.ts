@@ -1,0 +1,76 @@
+// Placing a new number over an old one. Run with `npm test`.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { characterEdges, layoutStamp, placeNote } from "./stampLayout.js";
+
+// A font whose digits are 600 wide, with narrow punctuation.
+const FONT = new Map<string, number>([..."0123456789"].map(d => [d, 600] as [string, number]));
+for (const c of "(),") FONT.set(c, 300);
+FONT.set(" ", 250);
+const noFallback = (char: string): number => { throw new Error(`no width for ${JSON.stringify(char)}`); };
+const widthOf = (str: string) => [...str].reduce((sum, c) => sum + FONT.get(c)!, 0) / 100;
+
+function layout(str: string, number: string, newWidth: number) {
+    const edges = characterEdges(str, widthOf(str), 10, FONT, noFallback);
+    const from = str.indexOf(number);
+    return { edges, from, to: from + number.length, result: layoutStamp(str, from, from + number.length, edges, 100, 500, 10, newWidth) };
+}
+
+test("edges add up to the run's real width", () => {
+    const edges = characterEdges("9 (9, 11)", 60, 10, FONT, noFallback);
+    assert.equal(edges.length, 10);
+    assert.ok(Math.abs(edges[9]! - 60) < 1e-9);
+});
+
+test("a justified run puts its extra width in the spaces", () => {
+    const edges = characterEdges("11 11", widthOf("11 11") + 5, 10, FONT, noFallback);
+    assert.ok(Math.abs(edges[2]! - 12) < 1e-9);
+    assert.ok(Math.abs(edges[3]! - (12 + 2.5 + 5)) < 1e-9);
+});
+
+test("a character the font has no width for uses the fallback", () => {
+    assert.deepEqual(characterEdges("1x", 10, 10, FONT, () => 4), [0, 6, 10]);
+});
+
+test("the box covers the old number and nothing beside it", () => {
+    const { edges, from, to, result } = layout("9 (9, 11, 13)", "11", 11);
+    // It may reach a little into the space on the left, but not the comma.
+    const left = 100 + edges[from]!;
+    assert.ok(result.cover.x < left && result.cover.x > 100 + edges[from - 1]!);
+    assert.ok(Math.abs(result.cover.x + result.cover.width - (100 + edges[to]!)) < 1e-9);
+    // Shorter than a line, so the lines above and below aren't touched.
+    assert.ok(result.cover.height < 10);
+});
+
+test("a narrower number is centered at full size", () => {
+    const { edges, from, to, result } = layout("9 (9, 11, 13)", "11", 5);
+    assert.equal(result.fontSize, 10);
+    assert.ok(Math.abs(result.textX + 2.5 - (100 + (edges[from]! + edges[to]!) / 2)) < 1e-9);
+});
+
+test("a wider number uses the space beside it, then shrinks, down to a limit", () => {
+    // "8" is 6 wide with a 2.5 space before it.
+    const fits = layout("(7, 8, 9)", "8", 7.5).result;
+    assert.equal(fits.fontSize, 10);
+    assert.ok(fits.textX + 7.5 <= fits.cover.x + fits.cover.width + 1e-9);
+    const shrunk = layout("(7, 8, 9)", "8", 9).result;
+    assert.ok(shrunk.fontSize < 10 && shrunk.fontSize > 7.5);
+    assert.equal(layout("(7,8,9)", "8", 20).result.fontSize, 7.5);
+});
+
+test("a note goes beside its line if it fits, or just below", () => {
+    const line = { x: 72, y: 524, width: 200, size: 11 };
+    const heading = { x: 72, y: 504.5, width: 23, size: 11 };
+    const paragraph = { x: 72, y: 485, width: 450, size: 11 };
+    assert.deepEqual(placeNote(line, [line, heading, paragraph], 140, 10), { x: 278, y: 524 });
+    // Step by Step: the line nearly reaches the margin, over a short heading.
+    const long = { ...line, width: 413 };
+    const below = placeNote(long, [long, heading, paragraph], 140, 10)!;
+    assert.equal(below.x, 345);
+    assert.ok(below.y < 524 - 10 && below.y > 485 + 10);
+});
+
+test("a note with no clear space is left out", () => {
+    const lines = [0, 1, 2, 3].map(i => ({ x: 72, y: 524 - 13 * i, width: 450, size: 11 }));
+    assert.equal(placeNote(lines[0]!, lines, 140, 10), null);
+});

@@ -122,3 +122,44 @@ test("findAcceptableNumberIndex returns the first acceptable occurrence in an it
     assert.equal(findAcceptableNumberIndex(item, itemStart, "33", "stitches", ctx), item.indexOf("33", item.indexOf("33") + 1));
     assert.equal(findAcceptableNumberIndex(item, -1, "33", "stitches", ctx), -1);
 });
+
+test("a count's own unit decides between stitches and rows", () => {
+    // Broken Record's heel flap has 28 stitches and 28 rows.
+    const rows = "for a total of 28 (32, 36) rows worked";
+    assert.deepEqual(accepted(rows, "28", "rows", sizes(1, 3)), [rows.indexOf("28")]);
+    assert.deepEqual(accepted(rows, "28", "stitches", sizes(1, 3)), []);
+    const stitches = "only across 28 (32, 36) s\uFFFDtches";
+    assert.deepEqual(accepted(stitches, "28", "stitches", sizes(1, 3)), [stitches.indexOf("28")]);
+    assert.deepEqual(accepted(stitches, "28", "rows", sizes(1, 3)), []);
+});
+
+test("a row label after a count isn't its unit", () => {
+    for (const text of ["underarm 34 (38, 42) Rows: K2", "cast on 34 (38, 42) Round 1: knit"]) {
+        assert.deepEqual(accepted(text, "38", "stitches", sizes(2, 3)), [text.indexOf("38")]);
+    }
+});
+
+test("needle sizes and measurements aren't counts", () => {
+    // Edinburgh: its 6-row ribbing turned a US6 needle into a US8.
+    const text = "Change to 4 mm [US6] needles. Work 6 rows.";
+    assert.deepEqual(accepted(text, "6", "rows", null), [text.lastIndexOf("6")]);
+    assert.deepEqual(accepted("With 4mm needles", "4", "rows", null), []);
+    assert.deepEqual(accepted("until it measures 15 (17, 18) cm", "17", "stitches", sizes(2, 3)), []);
+});
+
+test("inches, fractions and every way of writing a needle size aren't counts", () => {
+    for (const text of ["measures 8” from", 'measures 8" from', "for 8 in. from", "for 8½” from", "for 8 1/2” from", "US #8 needles", "US size 8 needles", "#8 needles", "size 8 needles", "UK no. 8 needles"]) {
+        const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null };
+        assert.equal(isAcceptableMatch(context, text.indexOf("8"), "8", "stitches"), false, text);
+    }
+    for (const text of ["cast on 8 sts", "work 8 in pattern", "k8, p2", "8 (10, 12) sts"]) {
+        const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null };
+        assert.equal(isAcceptableMatch(context, text.indexOf("8"), "8", "stitches"), true, text);
+    }
+});
+
+test("the row a section is worked to is a length, not a label", () => {
+    const accepts = (text: string) => isAcceptableMatch({ patternText: text, slots: findSizeListSlots(text), resolved: null }, text.indexOf("36"), "36", "rows");
+    for (const text of ["Continue in pattern through Round 36.", "Work until you have completed Row 36.", "ending with Row 36."]) assert.equal(accepts(text), true, text);
+    for (const text of ["Round 36: knit", "Row 36 (WS): purl", "go back to row 36.", "Repeat from Row 1 through Row 36.", "Work until Round 36: knit"]) assert.equal(accepts(text), false, text);
+});

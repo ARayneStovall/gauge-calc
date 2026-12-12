@@ -3,6 +3,8 @@
 // up to. ptrnCnt/knitterCnt are stitches (or rows) per 4in; numStsPtrn is the
 // count as printed in the pattern for this section.
 export function rescaleCount(ptrnCnt: number, knitterCnt: number, numStsPtrn: number, repeatMultiple: number, sectionName: string, type: string) {
+    // A gauge the pattern or the knitter didn't give can't be converted.
+    if (!(ptrnCnt > 0 && knitterCnt > 0)) return 0;
     var ptrnStsPerIn = ptrnCnt / 4;
     var knitterStsPerIn = knitterCnt / 4;
     var ptrnIn = numStsPtrn / ptrnStsPerIn;
