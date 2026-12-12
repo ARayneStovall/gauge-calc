@@ -189,17 +189,28 @@ function isRoundShift(text: string, start: number): boolean {
     return /\b(?:shift|move)\s+(?:the\s+)?(?:beginning\s+of\s+(?:the\s+)?round|BOR)\b[^.]{0,40}\bk(?:nit)?\s*$/i.test(text.slice(Math.max(0, start - 90), start));
 }
 
-// Needle sizes and measurements are never counts: "4 mm [US6] needles", "18.5
-// (19) cm". Changing one would put the knitter on the wrong needles.
+// Needle sizes and measurements are never counts: "4 mm [US6] needles", "US
+// size 8", "#8 needles", "18.5 (19) cm", "8” from the cuff", "8½". Changing one
+// would put the knitter on the wrong needles or the wrong length.
+const NEEDLE_SIZE_REGEX = /(?:\b(?:US|UK)|\bsize|\bno\.|#)\s*$/i;
+const FRACTION = String.raw`(?:[¼½¾⅓⅔⅛⅜⅝⅞]|[-\s]\d\/\d)`;
+const MEASUREMENT_REGEX = new RegExp(String.raw`^(?:${FRACTION}|[\s)\]]*(?:mm\b|cm\b|inch(?:es)?\b|in\.|["”″]|''|’’))`, "i");
+
 function isSizeOrMeasurement(text: string, start: number, end: number): boolean {
-    return /\b(?:US|UK)\s*$/i.test(text.slice(Math.max(0, start - 5), start))
-        || /^[\s)\]]*(?:mm|cm|inch(?:es)?)\b/i.test(text.slice(end, end + 12));
+    return NEEDLE_SIZE_REGEX.test(text.slice(Math.max(0, start - 8), start)) || MEASUREMENT_REGEX.test(text.slice(end, end + 12));
 }
 
-// "Round 5:", "Row 6- ": which row it is, not how many. A range ("Rounds 2-12")
-// can set a section's length, so its end isn't a label.
-function isRowLabel(text: string, start: number): boolean {
-    return /\b(?:row|round|rnd)\s*$/i.test(text.slice(Math.max(0, start - 10), start));
+// "Round 5:", "Row 6- ", "back to row 4": which row it is, not how many. A
+// range ("Rounds 2-12") can set a section's length, so its end isn't a label,
+// and neither is the row a section is worked to ("through Round 36", "until you
+// have completed Row 78") unless that's part of a repeat.
+const WORKED_TO_REGEX = /\b(?:through|until|complet(?:e|ed|ing)|end(?:ing)?\s+(?:with|after|on))\s+(?:[a-z]+\s+){0,4}(?:row|round|rnd)\s*$/i;
+
+function isRowLabel(text: string, start: number, end: number): boolean {
+    const before = text.slice(Math.max(0, start - 60), start);
+    if (!/\b(?:row|round|rnd)\s*$/i.test(before)) return false;
+    const isWorkedTo = WORKED_TO_REGEX.test(before) && !/\brep(?:eat)?\b[^.]*$/i.test(before) && !/^\s*:/.test(text.slice(end, end + 3));
+    return !isWorkedTo;
 }
 
 export function isAcceptableMatch(context: MatchContext, offset: number, numberText: string, type: string): boolean {
@@ -226,7 +237,7 @@ export function isAcceptableMatch(context: MatchContext, offset: number, numberT
         if (!/(?:^|[^A-Za-z])[pk]$/i.test(patternText.slice(Math.max(0, (slot?.listStart ?? offset) - 2), slot?.listStart ?? offset))) return false;
     } else if ((type.startsWith("heel_") || type === "round_shift" || type === "arm_hole" || type === "listed") && !(slot && resolved)) return false;
 
-    if (!slot && isRowLabel(patternText, offset)) return false;
+    if (!slot && isRowLabel(patternText, offset, offset + numberText.length)) return false;
     const start = slot ? slot.listStart : offset;
     const end = slot ? slot.listEnd : offset + numberText.length;
     if (isSizeOrMeasurement(patternText, start, end) || hasOtherUnit(patternText, end, type)) return false;

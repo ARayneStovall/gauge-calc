@@ -90,6 +90,8 @@ function App() {
   }
 
 
+  const hasGauge = Number(knitterGaugeSts) > 0 && Number(knitterGaugeRow) > 0;
+
   return (
     <div className="page">
       <div className="card">
@@ -118,7 +120,7 @@ function App() {
           <input id="size-input" type="text" placeholder="e.g. M, 3 or 6-12 mo" value={preferredSize} onChange={handlePreferredSizeChange} />
         </div>
 
-        <button className="primary-button" onClick={handleSubmit} disabled={loading || pdfFile === null}>
+        <button className="primary-button" onClick={handleSubmit} disabled={loading || pdfFile === null || !hasGauge}>
           {loading ? 'Processing…' : 'Recalculate'}
         </button>
 

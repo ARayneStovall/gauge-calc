@@ -41,13 +41,30 @@ test("the usual sizes still work, and 2XL is XXL", () => {
 });
 
 test("a size the pattern doesn't have gets the list to choose from", () => {
-    const sock = "Sizes: S (M, L) To fit";
+    const sock = "Sizes: S (M, L) To fit. Cast on 56 (64, 72) sts. Work 28 (32, 36) sts.";
     assert.equal(sizesToChooseFrom(sock, "m"), null);
     for (const size of ["XL", "", "3"]) assert.deepEqual(sizesToChooseFrom(sock, size), ["S", "M", "L"]);
-    assert.equal(sizesToChooseFrom("Sizes: 1 (2, 3, 4) To fit", "3"), null);
-    assert.deepEqual(sizesToChooseFrom("Sizes: 1 (2, 3, 4) To fit", "M"), ["1", "2", "3", "4"]);
+    const numbered = "Sizes: 1 (2, 3, 4) To fit. Cast on 80 (84, 88, 92) sts. Work 10 (12, 14, 16) rows.";
+    assert.equal(sizesToChooseFrom(numbered, "3"), null);
+    assert.deepEqual(sizesToChooseFrom(numbered, "M"), ["1", "2", "3", "4"]);
 });
 
-test("a pattern with no size list takes anything", () => {
-    for (const size of ["", "M", "3"]) assert.equal(sizesToChooseFrom("One size. Cast on 60 sts.", size), null);
+test("a one-size pattern takes anything, whatever its needles look like", () => {
+    for (const needles of ["", "Circular needles - 4mm, DPNs - 4mm.", "Needles: US size 7/8.", "S - 4mm hook, M - 5mm hook."]) {
+        for (const size of ["", "M", "3"]) assert.equal(sizesToChooseFrom(`One size. ${needles} Cast on 60 sts.`, size), null);
+    }
+});
+
+test("Adult and Child pick between sizes with the same label", () => {
+    const lists = "Cast on 40 (44, 48, 56, 60, 64) sts. Work 20 (22, 24, 28, 30, 32) sts.";
+    const both = `sizing: Child S (M, L, Adult S, M, L) ${lists}`;
+    assert.equal(position(both, "Child M"), 2);
+    assert.equal(position(both, "adult m"), 5);
+    assert.equal(sizesToChooseFrom(both, "Adult S"), null);
+    assert.deepEqual(sizesToChooseFrom(both, "S"), ["Child S", "Child M", "Child L", "Adult S", "Adult M", "Adult L"]);
+    // RYE: only the adult sizes are marked, and nothing repeats.
+    const rye = "sizing: Newborn (Baby, Toddler, Child, Adult S, M, L) Cast on 36 (40, 44, 52, 60, 64, 72) sts. Work 18 (20, 22, 26, 30, 32, 36) sts.";
+    for (const size of ["Adult S", "S", "Size adult s"]) assert.equal(position(rye, size), 5);
+    assert.equal(position(rye, "Child"), 4);
+    assert.deepEqual(sizesToChooseFrom(rye, "Child S"), ["Newborn", "Baby", "Toddler", "Child", "S", "M", "L"]);
 });

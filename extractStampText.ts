@@ -634,7 +634,7 @@ export function buildHeelTargets(sections: any[], index: number, pattern: Gauge,
     const round = sections.slice(0, index).reverse().find((s: any) => Number(s.stitch_count) === roundCount);
     if (!round) return [];
     const multiple = Number(round.repeat_multiple ?? 1) || 1;
-    const newRound = rescaleCount(pattern.sts, knitter.sts, roundCount, multiple, round.name ?? "", "stitches");
+    const newRound = round.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, roundCount, multiple, round.name ?? "", "stitches");
     const rescaled = rescaleHeelTurn(heel, newRound, multiple, pattern, knitter);
     if (!rescaled) return [];
 
@@ -853,7 +853,7 @@ export function buildToeTargets(sections: any[], index: number, pattern: Gauge, 
     if (!round) return [];
     const start = Number(round.stitch_count);
     const end = Number(section.stitch_count);
-    const newStart = rescaleCount(pattern.sts, knitter.sts, start, Number(round.repeat_multiple ?? 1) || 1, round.name ?? "", "stitches");
+    const newStart = round.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, start, Number(round.repeat_multiple ?? 1) || 1, round.name ?? "", "stitches");
     const newEnd = rescaleToeEnd(start, end, newStart, pattern.sts, knitter.sts);
     if (newEnd === null) return [];
 
@@ -1089,8 +1089,39 @@ function findTargetIndex(target: any, str: string, itemOffset: number, ranges: M
         return itemOffset >= 0 && index >= 0 && str.startsWith(numberText, index) ? index : -1;
     }
     const range = ranges.get(target.sectionIndex);
-    if (!range || !(itemOffset >= range.start && itemOffset < range.end)) return -1;
+    // A start of -1 is a section that wasn't found, whose range would otherwise
+    // take in the introduction and materials.
+    if (!range || range.start < 0 || !(itemOffset >= range.start && itemOffset < range.end)) return -1;
     return findAcceptableNumberIndex(str, itemOffset, numberText, target.type, context);
+}
+
+interface ItemStamp {
+    target: any;
+    index: number;
+    rescaled: number;
+}
+
+// The new numbers for one text item, at most one per place. A section's plain
+// stitch and row counts are only a guess at which number is meant, so anything
+// worked out for that number in particular (arm holes, shaping, a yoke) wins.
+export function findItemStamps(targets: any[], str: string, itemOffset: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext): ItemStamp[] {
+    const isPlainCount = (target: any) => target.type === "stitches" || target.type === "rows";
+    const stamps = new Map<number, ItemStamp>();
+    for (const target of [...targets.filter(t => !isPlainCount(t)), ...targets.filter(isPlainCount)]) {
+        const index = findTargetIndex(target, str, itemOffset, ranges, context);
+        if (index === -1 || stamps.has(index)) continue;
+        // Shaping targets carry a precomputed value from rescaleShaping() (it
+        // depends on the section's own rescaled start/end stitch counts and row
+        // count, not a flat ptrnCnt/knitterCnt ratio), as do the parts worked
+        // out together; the rest go through rescaleCount().
+        const rescaled = target.precomputedRescaled !== undefined
+            ? target.precomputedRescaled
+            : rescaleCount(target.ptrnCnt, target.knitterCnt, target.numStsPtrn, target.repeatMultiple, target.sectionName, target.type);
+        // 0 means it couldn't be worked out, e.g. with no row gauge.
+        if (!(rescaled > 0 && Number.isFinite(rescaled))) continue;
+        stamps.set(index, { target, index, rescaled });
+    }
+    return [...stamps.values()];
 }
 
 // Every adjustment that makes one section's numbers agree with another's. Later
@@ -1236,22 +1267,12 @@ export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number
             // pattern failing to stamp at all.
             const str = item.str.replace(/�/g, " ");
 
-            for (const target of filteredGaugeInfo) {
-                const substringIndex = findTargetIndex(target, str, itemInfo.offset, rangeByIndex, matchContext);
-                if (substringIndex === -1) continue;
+            for (const { target, index: substringIndex, rescaled: stsRescaled } of findItemStamps(filteredGaugeInfo, str, itemInfo.offset, rangeByIndex, matchContext)) {
 
                 // pdfjs's transform matrix gives font size (via the a/b
                 // components) and glyph origin (e, f = x, y in PDF
                 // coordinate space, which pdf-lib shares).
                 const fontSize = Math.hypot(item.transform[0], item.transform[1]) || Math.abs(item.transform[3]) || 10;
-                // Shaping targets carry a precomputed value from
-                // rescaleShaping() (it depends on the section's own rescaled
-                // start/end stitch counts and row count, not a flat
-                // ptrnCnt/knitterCnt ratio) rather than going through
-                // rescaleCount() like every other target type.
-                const stsRescaled = target.precomputedRescaled !== undefined
-                    ? target.precomputedRescaled
-                    : rescaleCount(target.ptrnCnt, target.knitterCnt, target.numStsPtrn, target.repeatMultiple, target.sectionName, target.type);
                 const originalNumberText = String(target.numStsPtrn);
                 const layout = layoutStamp(
                     str, substringIndex, substringIndex + originalNumberText.length,
@@ -1406,14 +1427,9 @@ export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts
             // pattern failing to stamp at all.
             const str = item.str.replace(/�/g, " ");
 
-            for (const target of filteredGaugeInfo) {
-                const substringIndex = findTargetIndex(target, str, itemInfo.offset, rangeByIndex, matchContext);
-                if (substringIndex === -1) continue;
+            for (const { target, index: substringIndex, rescaled: stsRescaled } of findItemStamps(filteredGaugeInfo, str, itemInfo.offset, rangeByIndex, matchContext)) {
 
                 const fontSize = Math.hypot(item.transform[0], item.transform[1]) || Math.abs(item.transform[3]) || 10;
-                const stsRescaled = target.precomputedRescaled !== undefined
-                    ? target.precomputedRescaled
-                    : rescaleCount(target.ptrnCnt, target.knitterCnt, target.numStsPtrn, target.repeatMultiple, target.sectionName, target.type);
                 const originalNumberText = String(target.numStsPtrn);
                 const layout = layoutStamp(
                     str, substringIndex, substringIndex + originalNumberText.length,
