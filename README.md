@@ -65,7 +65,7 @@ Free tier caveats: the service spins down after inactivity, so the first request
 
 - `rescale.ts` — pure gauge-rescaling and rounding-to-repeat math.
 - `matchRules.ts` — decides which occurrences of a number in the pattern text count as a match (whole numbers, size-list slots, repeat sentences for shaping).
-- `heelTurn.ts`, `toe.ts`, `armHoles.ts`, `yoke.ts` — numbers that only work together: sock heels, gussets and toes, arm holes, and raglan yokes with their split into body and sleeves. Each checks the pattern's own arithmetic first and leaves it to the general rules if it doesn't add up.
+- `heelTurn.ts`, `toe.ts`, `armHoles.ts`, `yoke.ts`, `vNeckYoke.ts` — numbers that only work together: sock heels, gussets and toes, arm holes, and top-down yokes (pullover, cardigan and V-neck) with their split into body and sleeves. `placements.ts` has the helpers the yokes share. Each checks the pattern's own arithmetic first and leaves it to the general rules if it doesn't add up.
 - `resolveSize.ts` — finds the pattern's size list and where the knitter's size sits in it.
 - `stampLayout.ts` — where a new number or note goes on the page.
 - `promptingGemini.ts` — sends pattern text to Gemini and returns structured gauge/section data.

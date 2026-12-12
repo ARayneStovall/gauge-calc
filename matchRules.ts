@@ -221,6 +221,10 @@ function isStitchInstruction(text: string, start: number, end: number): boolean 
     return STITCH_INSTRUCTION_REGEX.test(text.slice(Math.max(0, start - 12), start)) && !ROW_UNIT_REGEX.test(text.slice(end, end + 25));
 }
 
+// "Just before the 4th buttonhole": which one it is, not how many. Superscripts
+// come out of the PDF with a space ("4 th"), but "1 st" is a stitch.
+const ORDINAL_REGEX = /^(?:(?:st|nd|rd|th)|\s(?:nd|rd|th))\b/i;
+
 export function isAcceptableMatch(context: MatchContext, offset: number, numberText: string, type: string): boolean {
     const { patternText, slots, resolved } = context;
     if (context.taken?.has(offset)) return false;
@@ -250,6 +254,7 @@ export function isAcceptableMatch(context: MatchContext, offset: number, numberT
     const end = slot ? slot.listEnd : offset + numberText.length;
     if (isSizeOrMeasurement(patternText, start, end) || hasOtherUnit(patternText, end, type)) return false;
     if (type === "rows" && isStitchInstruction(patternText, start, end)) return false;
+    if ((type === "rows" || type === "stitches") && ORDINAL_REGEX.test(patternText.slice(offset + numberText.length, offset + numberText.length + 4))) return false;
     // Picked-up stitches can match another count in one size and not the next
     // (16 picked up beside a 16-stitch heel), so they're told apart by wording.
     if (type === "heel_pickup" && !isPickup(patternText, start, end)) return false;
