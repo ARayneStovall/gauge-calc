@@ -1,10 +1,15 @@
+import { findYoke, type PlacedCount, type YokeNote } from "./yoke.js";
+import { addsUp, knitBeforeFirstHole, knitToCenterHole, lastStitchesBeforeSecondHole, rescaleArmHoles } from "./armHoles.js";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { createRequire } from "node:module";
 import path from "path";
 import { rescaleCount, rescaleShaping } from "./rescale.js";
+import { extraTurnCenter, extraTurnHeel, flapRows, gussetFromHeel, rescaleHeelTurn, turnRepeats, turnStyle, unworkedStitches, type Gauge, type HeelTurn } from "./heelTurn.js";
+import { rescaleToeEnd, toeRounds } from "./toe.js";
 import { findAcceptableNumberIndex, findSizeListSlots, isAcceptableMatch, type MatchContext } from "./matchRules.js";
-import { resolveSizePosition } from "./resolveSize.js";
+import { resolveSizePosition, sizesToChooseFrom } from "./resolveSize.js";
+import { characterEdges, layoutStamp, placeNote, readGlyphWidths } from "./stampLayout.js";
 const DEBUG = process.env.DEBUG === "1";
 
 // Thrown when a PDF yields too little (or no) extracted text to plausibly
@@ -17,6 +22,14 @@ const DEBUG = process.env.DEBUG === "1";
 // before ever calling the LLM. server.ts catches this specifically to
 // surface the message to the user instead of a generic error.
 export class InsufficientPatternTextError extends Error {}
+
+// Thrown when the size asked for isn't one of the pattern's. server.ts shows
+// the message, which lists the sizes there are.
+export class UnknownSizeError extends Error {
+    constructor(sizes: string[]) {
+        super(`This pattern's sizes are ${sizes.join(", ")}. Which one are you making?`);
+    }
+}
 
 // The shortest genuine sample pattern seen so far (a one-size hat with full
 // written directions, no charts) is well over 1500 characters; 200 is a
@@ -123,8 +136,8 @@ function findBackMatterBoundary(patternText: string, searchFrom: number): number
 // made every section sharing that name collapse onto whichever
 // occurrence of the name came first in the text, since a plain
 // patternText.indexOf(name) can't tell those repeats apart. Falls back
-// to name if a quote is missing or doesn't literally appear (e.g. the
-// model paraphrased it slightly).
+// to name if a quote is missing or can't be found even loosely (see
+// findLooseQuote for the differences that are allowed for).
 //
 // Search runs with a monotonically-advancing cursor rather than an
 // independent indexOf per section: sections are produced in the same
@@ -163,14 +176,14 @@ const LIGATURES = ["ffi", "ffl", "ff", "fi", "fl", "ft", "ti", "tt"];
 function headingPattern(name: string): RegExp | null {
     const trimmed = String(name ?? "").trim();
     if (!trimmed) return null;
+    return new RegExp(trimmed.split(/\s+/).map(looseWordSource).join("\\s+"), "gi");
+}
+
+// Regex source for one word, allowing for mangled ligatures.
+function looseWordSource(word: string): string {
     let source = "";
-    for (let i = 0; i < trimmed.length; ) {
-        if (/\s/.test(trimmed[i]!)) {
-            source += "\\s+";
-            while (i < trimmed.length && /\s/.test(trimmed[i]!)) i++;
-            continue;
-        }
-        const lig = LIGATURES.find(l => trimmed.slice(i, i + l.length).toLowerCase() === l);
+    for (let i = 0; i < word.length; ) {
+        const lig = LIGATURES.find(l => word.slice(i, i + l.length).toLowerCase() === l);
         if (lig) {
             // PDFs insert the stray space on either side of the ligature
             // ("Bind o ff", "fi rst", "Cu ff s").
@@ -178,24 +191,82 @@ function headingPattern(name: string): RegExp | null {
             i += lig.length;
             continue;
         }
-        source += trimmed[i]!.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
+        source += word[i]!.replace(/[.*+?^${}()|[\]\\\/]/g, "\\$&");
         i++;
     }
-    return new RegExp(source, "gi");
+    return source;
+}
+
+// Finds a source_quote that isn't in the text character for character. The
+// model is asked for a verbatim quote but tends to tidy it, in three ways
+// seen across samplePatterns/: double spaces collapsed ("44, 52,  60"),
+// unreadable ligatures spelled out ("more �mes" as "more times"), and a size
+// list cut down to the chosen size ("cast on 36 (40, 44, 52, 60) sts" as
+// "cast on 60 sts"). Each is allowed for here; any other difference is still
+// not a match. Quote marks are interchangeable, since they get retyped too.
+// A number only stands in for a size list that contains it.
+function findLooseQuote(patternText: string, quote: string, from: number): { start: number; end: number } | null {
+    const words = quote.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return null;
+    const source = words.map(word =>
+        word.split(/(\d+(?:\.\d+)?|["'“”‘’])/).filter(Boolean).map(part => {
+            if (/^["'“”‘’]$/.test(part)) return `["'“”‘’]`;
+            if (!/^\d/.test(part)) return looseWordSource(part);
+            const num = `(?<![\\d.])${part.replace(".", "\\.")}(?![\\d]|\\.\\d)`;
+            const sizeList = `(?<![\\d.])(?=[\\d.,()\\s]*${num})\\d[\\d.]*\\s*\\([\\d.,()\\s]*[\\d)]`;
+            return `(?:${num}|${sizeList})`;
+        }).join("")
+    ).join("\\s+");
+    const pattern = new RegExp(source, "gi");
+    pattern.lastIndex = from;
+    const m = pattern.exec(patternText);
+    return m ? { start: m.index, end: m.index + m[0].length } : null;
+}
+
+// Whether a headingPattern match reads as a heading rather than a mention in
+// a sentence ("socks are cast on at the cuff, then worked in the round"). A
+// heading has the name's own capitalization and is followed by a colon or, if
+// the capitals already set it apart, by the start of a new sentence.
+function looksLikeHeading(patternText: string, name: string, start: number, end: number): boolean {
+    const trimmed = name.trim();
+    const matched = patternText.slice(start, end);
+    if (matched.trim()[0] !== trimmed[0]) return false;
+    if (/[a-z]/i.test(patternText[start - 1] ?? "") && !/^\s/.test(matched)) return false;
+    const after = patternText.slice(end, end + 3);
+    return /^\s*:/.test(after) || (trimmed !== trimmed.toLowerCase() && /^\s*[A-Z0-9(\[*]/.test(after));
 }
 
 // Where a section's heading starts, searching only within [from, to): the
-// last match, since the heading sits closest above the section's own text.
+// last match that reads as a heading, since the heading sits closest above
+// the section's own text, or else the last match of any kind.
 function findHeadingBefore(patternText: string, name: string, from: number, to: number): { start: number; end: number } | null {
     const pattern = headingPattern(name);
     if (!pattern || to <= from) return null;
-    let found: { start: number; end: number } | null = null;
+    let last: { start: number; end: number } | null = null;
+    let lastHeading: { start: number; end: number } | null = null;
     pattern.lastIndex = from;
     for (let m = pattern.exec(patternText); m && m.index + m[0].length <= to; m = pattern.exec(patternText)) {
-        found = { start: m.index, end: m.index + m[0].length };
+        last = { start: m.index, end: m.index + m[0].length };
+        if (looksLikeHeading(patternText, name, last.start, last.end)) lastHeading = last;
         pattern.lastIndex = m.index + 1;
     }
-    return found;
+    return lastHeading ?? last;
+}
+
+// The first heading at or after `from`, for a section with no usable quote.
+// Section names also turn up in the pattern's introduction, long before the
+// section itself, so the first match of any kind is only a last resort.
+function findHeadingAfter(patternText: string, name: string, from: number): { start: number; end: number } | null {
+    const pattern = headingPattern(name);
+    if (!pattern) return null;
+    let first: { start: number; end: number } | null = null;
+    pattern.lastIndex = from;
+    for (let m = pattern.exec(patternText); m; m = pattern.exec(patternText)) {
+        const found = { start: m.index, end: m.index + m[0].length };
+        if (looksLikeHeading(patternText, name, found.start, found.end)) return found;
+        first ??= found;
+    }
+    return first;
 }
 
 // Each section's text range runs from its heading to the next section's
@@ -206,36 +277,50 @@ function findHeadingBefore(patternText: string, name: string, from: number, to: 
 // the next section's instructions (52 of 148 answer-key sections), which
 // stamped numbers in the wrong section and missed numbers printed before
 // the checkpoint. When no heading is found before the quote, the quote is
-// the start, as before; with no usable quote, the first heading match after
-// the previous section is.
+// the start, as before; with no usable quote, the first real heading after
+// the previous section is (see findHeadingAfter).
 export function computeSectionRanges(patternText: string, sections: any[]): Map<number, { start: number; end: number }> {
     let searchCursor = 0;
     const claimedStarts = new Set<number>();
     const sectionBoundaries = sections.map((section: any, index: number) => {
-        const anchor = section.source_quote && patternText.includes(section.source_quote) ? section.source_quote : section.name;
-        let start = patternText.indexOf(anchor, searchCursor);
-        if (start === -1) start = patternText.indexOf(anchor);
-        let anchorLength = anchor.length;
-        // How far the next section's search starts. When the heading moves
-        // the start back, this still goes past the quote, so a later section
-        // can't anchor on text this one already covers.
-        let cursorAfter = start === -1 ? -1 : start + anchor.length;
-        if (anchor === section.source_quote && start >= searchCursor) {
-            const heading = findHeadingBefore(patternText, section.name, searchCursor, start);
+        const quote: string = section.source_quote || "";
+        let start = -1;
+        let anchorLength = 0;
+        if (quote && patternText.includes(quote)) {
+            start = patternText.indexOf(quote, searchCursor);
+            if (start === -1) start = patternText.indexOf(quote);
+            anchorLength = quote.length;
+        } else if (quote) {
+            const loose = findLooseQuote(patternText, quote, searchCursor) ?? findLooseQuote(patternText, quote, 0);
+            if (loose) {
+                start = loose.start;
+                anchorLength = loose.end - loose.start;
+            }
+        }
+        const quoteFound = start !== -1;
+        if (!quoteFound) {
+            const heading = findHeadingAfter(patternText, section.name ?? "", searchCursor) ?? findHeadingAfter(patternText, section.name ?? "", 0);
             if (heading) {
                 start = heading.start;
                 anchorLength = heading.end - heading.start;
             }
-        } else if (anchor === section.name) {
-            const pattern = headingPattern(section.name);
-            if (pattern) {
-                pattern.lastIndex = searchCursor;
-                const m = pattern.exec(patternText);
-                if (m) {
-                    start = m.index;
-                    anchorLength = m[0].length;
-                    cursorAfter = start + anchorLength;
-                }
+        }
+        // How far the next section's search starts. When the heading moves
+        // the start back, this still goes past the quote, so a later section
+        // can't anchor on text this one already covers.
+        let cursorAfter = start === -1 ? -1 : start + anchorLength;
+        if (quoteFound) {
+            // A quote behind the cursor is a section the page layout put out
+            // of order (RYE's toe comes before its gusset, in the next
+            // column). Its heading is looked for back to the section before it
+            // on the page, and has to read as one, since that stretch can
+            // mention any part of the pattern.
+            const outOfOrder = start < searchCursor;
+            const from = outOfOrder ? Math.max(0, ...[...claimedStarts].filter(s => s < start).map(s => s + 1)) : searchCursor;
+            const heading = findHeadingBefore(patternText, section.name, from, start);
+            if (heading && (!outOfOrder || looksLikeHeading(patternText, section.name, heading.start, heading.end))) {
+                start = heading.start;
+                anchorLength = heading.end - heading.start;
             }
         }
         if (claimedStarts.has(start)) {
@@ -273,6 +358,45 @@ export function computeSectionRanges(patternText: string, sections: any[]): Map<
         rangeByIndex.set(section.index, { start: section.start, end });
     });
     return rangeByIndex;
+}
+
+// Ties a section's shaping to the section before it when the pattern writes out
+// the first round and counts it in the total: cast on 48, "you should now have
+// 50", "work rounds 1-2 a total of 12 times", 72. Rounded one at a time, the
+// new neck, repeats and chest could miss each other by a round. Here the
+// repeats are counted from the new neck, and the count they end on moves to the
+// nearest one they can reach, in this section and the ones that stay on it.
+export function alignShaping(sections: any[], stsCnt: number, knitterGaugeSts: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext): any[] {
+    const aligned = sections.map((s: any) => ({ ...s }));
+    if (!(stsCnt > 0 && knitterGaugeSts > 0)) return aligned;
+    const rescaled = (s: any) => s.new_stitch_count ?? rescaleCount(stsCnt, knitterGaugeSts, Number(s.stitch_count), Number(s.repeat_multiple ?? 1) || 1, s.name ?? "", "stitches");
+
+    for (let i = 1; i < aligned.length; i++) {
+        const section = aligned[i];
+        if (section.shaping_phases?.length !== 1) continue;
+        const [phase] = section.shaping_phases;
+        const before = Number(aligned[i - 1].stitch_count);
+        const end = Number(section.stitch_count);
+        const change = Math.abs(Number(phase.stitches_per_event)) * Math.sign(end - before);
+        if (!(before > 0 && end > 0) || !change) continue;
+        if (before + change * Number(phase.event_count) !== end) continue;
+        // The parser gives either count as the start. What matters is that the
+        // page prints the one after the first round, in the knitter's size:
+        // anywhere else it can be something like an "80 or 100cm" needle.
+        const start = Number(phase.start_stitch_count);
+        if (start !== before && start !== before + change) continue;
+        if (!isPrintedInRange(before + change, "listed", ranges.get(i), context)) continue;
+
+        const newBefore = rescaled(aligned[i - 1]);
+        const newEvents = Math.round((rescaled(section) - newBefore) / change);
+        if (newEvents < 1) continue;
+        const newEnd = newBefore + change * newEvents;
+        section.shaping_phases = [{ ...phase, start_stitch_count: before }];
+        section.new_start_count = newBefore;
+        section.first_event_count = { from: before + change, to: newBefore + change };
+        for (let j = i; j < aligned.length && Number(aligned[j].stitch_count) === end; j++) aligned[j].new_stitch_count = newEnd;
+    }
+    return aligned;
 }
 
 // Builds the shaping-cadence stamp targets (event count + row/round interval
@@ -317,11 +441,17 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
 
     const repeatMultiple = Number(section.repeat_multiple ?? 1) || 1;
     const sectionName = section.name ?? "";
-    const finalEndStitches = rescaleCount(stsCnt, knitterGaugeSts, Number(section.stitch_count ?? 0), repeatMultiple, sectionName, "stitches");
+    const finalEndStitches = section.new_stitch_count ?? rescaleCount(stsCnt, knitterGaugeSts, Number(section.stitch_count ?? 0), repeatMultiple, sectionName, "stitches");
 
     const targets: Array<any> = [];
+    if (section.first_event_count) {
+        const { from, to } = section.first_event_count;
+        targets.push({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName, sectionIndex: index, type: "listed", precomputedRescaled: to });
+    }
     phases.forEach((phase: any, phaseIndex: number) => {
-        const stitchesPerEvent = Number(phase.stitches_per_event ?? 0);
+        // Sometimes parsed as -2, which would divide a 26-stitch change into
+        // -13 events. Which way the count goes is already in its two ends.
+        const stitchesPerEvent = Math.abs(Number(phase.stitches_per_event ?? 0));
         if (!stitchesPerEvent) return;
 
         const nextPhaseForCheck = phases[phaseIndex + 1];
@@ -330,7 +460,7 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
         const actualChange = Math.abs(Number(phase.start_stitch_count ?? 0) - rawEndStitches);
         if (Math.abs(statedChange - actualChange) > Math.abs(stitchesPerEvent)) return;
 
-        const newStartStitches = rescaleCount(stsCnt, knitterGaugeSts, Number(phase.start_stitch_count ?? 0), repeatMultiple, sectionName, "shaping-start");
+        const newStartStitches = (phaseIndex === 0 ? section.new_start_count : undefined) ?? rescaleCount(stsCnt, knitterGaugeSts, Number(phase.start_stitch_count ?? 0), repeatMultiple, sectionName, "shaping-start");
         const nextPhase = phases[phaseIndex + 1];
         const newEndStitches = nextPhase
             ? rescaleCount(stsCnt, knitterGaugeSts, Number(nextPhase.start_stitch_count ?? 0), repeatMultiple, sectionName, "shaping-start")
@@ -340,6 +470,11 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
         const newPhaseRows = rescaleCount(rowCnt, knitterGaugeRow, rawPhaseRows, 1, sectionName, "shaping-phase-rows");
 
         const { eventCount, intervalRows } = rescaleShaping(newStartStitches, newEndStitches, stitchesPerEvent, newPhaseRows);
+        // The printed count can be one off the number of events it takes to
+        // make the change: "8 more times" after one already worked is 9. The
+        // new count keeps that difference.
+        const unstated = Math.round(actualChange / Math.abs(stitchesPerEvent)) - Number(phase.event_count ?? 0);
+        const newStatedCount = eventCount === 0 ? 0 : Math.max(0, eventCount - unstated);
 
         targets.push(
             {
@@ -350,7 +485,7 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
                 sectionName,
                 sectionIndex: index,
                 type: "shaping_event_count",
-                precomputedRescaled: eventCount
+                precomputedRescaled: newStatedCount
             },
             {
                 ptrnCnt: 0,
@@ -367,15 +502,393 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
     return targets.filter((target) => !(target.precomputedRescaled === 0 && target.numStsPtrn !== 0));
 }
 
-// Used to derive a page-wide scale/offset from many per-glyph measurements.
-// Median (rather than mean) so a handful of noisy/mismeasured items on a
-// page don't skew the value used to position every stamp on that page.
-function median(values: number[]): number {
-    if (values.length === 0) return 0;
-    const sorted = [...values].sort((a, b) => a - b);
-    const mid = Math.floor(sorted.length / 2);
-    if (sorted.length % 2 === 1) return sorted[mid]!;
-    return (sorted[mid - 1]! + sorted[mid]!) / 2;
+// Whether a number is printed somewhere in a section's range, in a spot the
+// stamper would accept for that type.
+function isPrintedInRange(value: number, type: string, range: { start: number; end: number } | undefined, context: MatchContext): boolean {
+    if (!range || !Number.isFinite(value) || value <= 1) return false;
+    const { patternText } = context;
+    const numberText = String(value);
+    for (let at = patternText.indexOf(numberText, range.start); at !== -1 && at < range.end; at = patternText.indexOf(numberText, at + 1)) {
+        if (isAcceptableMatch(context, at, numberText, type)) return true;
+    }
+    return false;
+}
+
+// A target whose new value is already worked out.
+function fixedTarget(sections: any[], sectionIndex: number, original: number, value: number, type: string) {
+    return {
+        ptrnCnt: 0,
+        knitterCnt: 0,
+        numStsPtrn: original,
+        repeatMultiple: 1,
+        sectionName: sections[sectionIndex].name ?? "",
+        sectionIndex,
+        type,
+        precomputedRescaled: value
+    };
+}
+
+// Every number in a section's range that the stamper would accept for a type.
+function printedNumbers(type: string, range: { start: number; end: number } | undefined, context: MatchContext): number[] {
+    if (!range) return [];
+    return [...context.patternText.slice(range.start, range.end).matchAll(/\d+/g)]
+        .filter(m => isAcceptableMatch(context, range.start + m.index, m[0], type))
+        .map(m => Number(m[0]));
+}
+
+// Reads the flap's numbers off the page. The parser gets a turn's numbers
+// right but often leaves out the flap's, which have a fixed form: a repeat
+// count and the total rows it makes ("Repeat 14 more times for a total of 30
+// rows"). Anything not printed that way stays as parsed.
+function readFlap(heel: HeelTurn, range: { start: number; end: number } | undefined, context: MatchContext): HeelTurn {
+    const read = { ...heel };
+    if (!printedNumbers("heel_stitches", range, context).includes(heel.heel_stitches - 1)) read.flap_row_stitches = 0;
+    else read.flap_row_stitches = heel.heel_stitches - 1;
+    const totals = printedNumbers("heel_rows", range, context);
+    for (const repeats of printedNumbers("heel_repeat", range, context)) {
+        const before = totals.map(total => total - 2 * repeats).find(rows => rows === 0 || rows === 2 || rows === 4);
+        if (before === undefined) continue;
+        read.flap_repeat_count = repeats;
+        read.flap_rows_before_repeat = before;
+        break;
+    }
+    return read;
+}
+
+// The flap's own section, when the heel turn's section follows one.
+function flapSectionIndex(sections: any[], index: number, heel: HeelTurn): number {
+    return index > 0 && Number(sections[index - 1].stitch_count) === heel.heel_stitches ? index - 1 : index;
+}
+
+// The instep is whatever the heel leaves of the round worked before it.
+function setHeld(heel: HeelTurn, sections: any[], index: number): void {
+    const round = sections.slice(0, index).map((s: any) => Number(s.stitch_count)).reverse().find(count => count > heel.heel_stitches);
+    if (round) heel.held_stitches = round - heel.heel_stitches;
+}
+
+// Gets a sock's sections ready to rescale together; other patterns are
+// returned as they are. Fills in the flap (see readFlap) and gives every
+// section worked on the full round one shared multiple. The round has the same
+// count in the cuff, leg, foot and at the end of the gusset, but the parser can
+// give each a different multiple, which rescaled one round to both 36 and 35.
+export function alignSock(sections: any[], ranges: Map<number, { start: number; end: number }>, context: MatchContext): any[] {
+    const index = sections.findIndex((s: any) => s.heel_turns?.length);
+    if (index === -1) return sections;
+    const parsed: HeelTurn = sections[index].heel_turns[0];
+    let aligned = sections;
+    let heel = readFlap(parsed, ranges.get(flapSectionIndex(sections, index, parsed)), context);
+    setHeld(heel, aligned, index);
+    if (!turnStyle(heel)) {
+        // The parser sometimes gives one number from another size. The others
+        // say what it should be, but more than one could be the odd one out, so
+        // only the fix that's printed on the page counts, and only if one is.
+        const center = extraTurnCenter(heel);
+        const centerPrinted = center !== null && printedNumbers("heel_row", ranges.get(index), context).includes(center);
+        const stitches = extraTurnHeel(heel);
+        const flapRanges = [ranges.get(index - 1), ranges.get(index)];
+        const stitchesPrinted = stitches !== null && flapRanges.some(range => isPrintedInRange(stitches, "heel_stitches", range, context));
+        if (centerPrinted && !stitchesPrinted) heel.turn_center_stitches = center;
+        else if (stitchesPrinted && !centerPrinted) {
+            aligned = sections.map((s: any, i: number) => i === index - 1 && Number(s.stitch_count) === parsed.heel_stitches ? { ...s, stitch_count: stitches } : s);
+            const corrected = { ...parsed, heel_stitches: stitches };
+            heel = readFlap(corrected, ranges.get(flapSectionIndex(aligned, index, corrected)), context);
+            setHeld(heel, aligned, index);
+        }
+    }
+    const filled = aligned.map((s: any, i: number) => i === index ? { ...s, heel_turns: [heel] } : s);
+    if (!turnStyle(heel)) return filled;
+
+    const roundCount = heel.heel_stitches + heel.held_stitches;
+    const atRound = (s: any) => Number(s.stitch_count) === roundCount;
+    let multiple = Math.max(1, ...filled.slice(0, index).filter(atRound).map((s: any) => Number(s.repeat_multiple) || 1));
+    // When the instep's half is written out as its own repeat ("k2, *p1, k3;
+    // repeat from * to last 2 sts"), the half has to fit whole repeats, so the
+    // round needs twice as many. "Work the instep in pattern" doesn't.
+    const gussetEnd = filled.findIndex((s: any, i: number) => i > index && atRound(s));
+    const instepWrittenOut = filled.some((_: any, i: number) => {
+        const range = i > index && i <= gussetEnd ? ranges.get(i) : undefined;
+        return range !== undefined && /\brepeat\s+from\s+\*/i.test(context.patternText.slice(range.start, range.end));
+    });
+    if (instepWrittenOut && heel.held_stitches === heel.heel_stitches && heel.held_stitches % multiple === 0) multiple *= 2;
+    return filled.map((s: any) => atRound(s) ? { ...s, repeat_multiple: multiple } : s);
+}
+
+// "Repeat rounds 1-4 an additional 15 times": the rounds in the block, and how
+// many more times it's worked.
+const ROUND_REPEAT_REGEX = /\brepeat\s+(?:rounds?|rnds?)\s+(\d+)\s*(?:-|–|&|and|to)\s*(\d+)\s+(?:(?:an\s+additional|another)\s+(\d+)|(\d+)\s+more)\s+times\b/gi;
+
+// The most extra stitches a gusset is likely to pick up on each side.
+const MAX_EXTRA_PICKUP = 4;
+
+// The stamp targets for a sock's heel turn, the flap before it when that has
+// its own section, the gusset sections after it, and round repeats in the cuff
+// and leg (see heelTurn.ts). Empty if the heel can't be worked out, which
+// leaves it as printed: one new number among the old ones is worse than none.
+export function buildHeelTargets(sections: any[], index: number, pattern: Gauge, knitter: Gauge, ranges: Map<number, { start: number; end: number }>, context: MatchContext): Array<any> {
+    const heel: HeelTurn | undefined = sections[index]?.heel_turns?.[0];
+    if (!heel || sections.findIndex((s: any) => s.heel_turns?.length && turnStyle(s.heel_turns[0])) !== index) return [];
+
+    // The round the flap is split from, so the heel agrees with the count
+    // stamped there.
+    const roundCount = heel.heel_stitches + heel.held_stitches;
+    const round = sections.slice(0, index).reverse().find((s: any) => Number(s.stitch_count) === roundCount);
+    if (!round) return [];
+    const multiple = Number(round.repeat_multiple ?? 1) || 1;
+    const newRound = rescaleCount(pattern.sts, knitter.sts, roundCount, multiple, round.name ?? "", "stitches");
+    const rescaled = rescaleHeelTurn(heel, newRound, multiple, pattern, knitter);
+    if (!rescaled) return [];
+
+    const isExtra = turnStyle(heel) === "extra";
+    const stitchFields = ["heel_stitches", "held_stitches", "flap_row_stitches", "turn_first_knit", "stitches_remaining"] as const;
+    const heelPairs = uniquePairs([
+        ...stitchFields.map((field): [number, number] => [heel[field], rescaled[field]]),
+        isExtra ? [unworkedStitches(heel), unworkedStitches(rescaled)] : [heel.turn_center_stitches, rescaled.turn_center_stitches],
+    ]);
+    if (!heelPairs) return [];
+
+    const targets: Array<any> = [];
+    for (const i of new Set([flapSectionIndex(sections, index, heel), index])) {
+        targets.push(
+            ...heelPairs.map(([from, to]) => fixedTarget(sections, i, from, to, "heel_stitches")),
+            fixedTarget(sections, i, heel.flap_repeat_count, rescaled.flap_repeat_count, "heel_repeat"),
+            fixedTarget(sections, i, flapRows(heel), flapRows(rescaled), "heel_rows")
+        );
+    }
+    if (isExtra) {
+        // "Work rows 3-4 a total of 5 times".
+        if (turnRepeats(heel) !== heel.flap_repeat_count) {
+            targets.push(fixedTarget(sections, index, turnRepeats(heel), turnRepeats(rescaled), "heel_repeat"));
+        }
+        // Each short row's center is one stitch wider than the last. Patterns
+        // that write them out stop by row 6.
+        for (let row = 0; row < 5; row++) {
+            targets.push(fixedTarget(sections, index, heel.turn_center_stitches + row, rescaled.turn_center_stitches + row, "heel_row"));
+        }
+    }
+
+    sections.slice(0, index).forEach((section: any, i: number) => {
+        const range = ranges.get(i);
+        if (!range || Number(section.stitch_count) !== roundCount || section.shaping_phases?.length) return;
+        for (const m of context.patternText.slice(range.start, range.end).matchAll(ROUND_REPEAT_REGEX)) {
+            const blockRounds = Number(m[2]) - Number(m[1]) + 1;
+            const more = Number(m[3] ?? m[4]);
+            if (blockRounds < 1) continue;
+            const newMore = Math.round((more + 1) * knitter.rows / pattern.rows) - 1;
+            if (newMore > 0) targets.push(fixedTarget(sections, i, more, newMore, "shaping_event_count"));
+        }
+    });
+
+    // The gusset's round starts at the middle of the sole, and the foot's at its
+    // side: half the sole away, or the smaller half if it's odd, since the
+    // bigger one is worked before the gusset's marker. Not a "heel_" type, which
+    // would replace the foot's other targets.
+    for (let i = index + 1; i < sections.length; i++) {
+        targets.push(fixedTarget(sections, i, Math.floor(heel.heel_stitches / 2), Math.floor(rescaled.heel_stitches / 2), "round_shift"));
+    }
+
+    // The gusset runs from the section after the heel through the one whose
+    // decreases bring the round back to its original count.
+    const gussetEnd = sections.findIndex((s: any, i: number) => i > index && Number(s.stitch_count) === roundCount);
+    const gussetStart = index + 1;
+    if (gussetEnd === -1) return targets;
+    const isPrinted = (value: number, type: string) => {
+        for (let i = gussetStart; i <= gussetEnd; i++) {
+            if (isPrintedInRange(value, type, ranges.get(i), context)) return true;
+        }
+        return false;
+    };
+    const printedTotal = Number(sections[gussetStart].stitch_count);
+    for (let extra = 0; extra <= MAX_EXTRA_PICKUP; extra++) {
+        const original = gussetFromHeel(heel, extra);
+        const replacement = gussetFromHeel(rescaled, extra);
+        if (!original || !replacement || !isPrinted(original.pickup, "heel_pickup")) continue;
+        // Besides the pick-up count itself, either the total or both halves
+        // of the round have to agree. The total alone isn't required, since
+        // printed totals can be wrong: Atherley's two largest sizes say 86
+        // and 90 where their own parts add up to 90 and 94.
+        const halvesAgree = isPrinted(original.round_start_to_instep, "heel_stitches") && isPrinted(original.instep_to_round_end, "heel_stitches");
+        if (!isPrinted(original.total, "heel_stitches") && !halvesAgree) continue;
+
+        const { pickup, pickup_slipped, ...counts } = original;
+        const keys = (Object.keys(counts) as Array<keyof typeof counts>)
+            // An even heel has two equal halves, which an odd new one can't
+            // match. The half worked to reach the center is the printed one.
+            .filter(key => original.heel_to_center !== original.heel_after_center || (key !== "heel_after_center" && key !== "round_start_to_instep"));
+        const pickups = uniquePairs([[pickup, replacement.pickup], [pickup_slipped, replacement.pickup_slipped]]);
+        const pairs = uniquePairs([
+            ...keys.map((key): [number, number] => [original[key], replacement[key]]),
+            ...(halvesAgree && printedTotal !== roundCount ? [[printedTotal, replacement.total] as [number, number]] : []),
+        ]);
+        if (!pickups || !pairs) break;
+        // Two stitches go in every second round.
+        const decreases = (original.total - original.round) / 2;
+        const newDecreases = (replacement.total - replacement.round) / 2;
+        for (let i = gussetStart; i <= gussetEnd; i++) {
+            targets.push(
+                ...pickups.map(([from, to]) => fixedTarget(sections, i, from, to, "heel_pickup")),
+                ...pairs.map(([from, to]) => fixedTarget(sections, i, from, to, "heel_stitches"))
+            );
+            if (Number.isInteger(decreases) && Number.isInteger(newDecreases)) {
+                targets.push(
+                    fixedTarget(sections, i, decreases, newDecreases, "heel_repeat"),
+                    fixedTarget(sections, i, decreases * 2, newDecreases * 2, "heel_rows")
+                );
+            }
+        }
+        break;
+    }
+    return targets;
+}
+
+// "Knit 3 (3) 4 (4), CO 10 (11) 12 (14) Sts, Knit 28 (34) 40 (44), CO ...", and
+// the later "Knit 25 (29) 34 (38), CO 4" for a hole every size makes the same.
+const SIZE_LIST = String.raw`(\d+(?:[\s,()]+\d+)+\)?)`;
+const ARM_HOLE_ROUND_REGEX = new RegExp(String.raw`\b(?:knit|k)\s*${SIZE_LIST},?\s*CO\s*${SIZE_LIST}\s*sts,?\s*(?:knit|k)\s*${SIZE_LIST},?\s*CO\s*${SIZE_LIST}\s*sts,?\s*(?:knit|k)\s*${SIZE_LIST}`, "di");
+const CENTER_HOLE_REGEX = new RegExp(String.raw`\b(?:knit|k)\s*${SIZE_LIST},?\s*CO\s*(\d+)(?!\s*[\d(])`, "di");
+
+// The stamp targets for a section's arm holes (see armHoles.ts). Empty for any
+// other section, or if the printed numbers don't add up to its round.
+export function buildArmHoleTargets(sections: any[], index: number, patternSts: number, knitterSts: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext): Array<any> {
+    const section = sections[index];
+    const range = ranges.get(index);
+    if (!range) return [];
+    const text = context.patternText.slice(range.start, range.end);
+    // The knitter's size in each of a match's size lists.
+    const read = (match: RegExpExecArray, group: number): number => {
+        const [start, end] = match.indices![group]!;
+        return printedNumbers("arm_hole", { start: range.start + start, end: range.start + end }, context)[0] ?? 0;
+    };
+
+    const holeRound = ARM_HOLE_ROUND_REGEX.exec(text);
+    if (!holeRound) return [];
+    const [side, hole, back, secondHole, secondSide] = [1, 2, 3, 4, 5].map(group => read(holeRound, group)) as [number, number, number, number, number];
+    const original = { round: Number(section.stitch_count), side, hole, back };
+    if (!addsUp(original) || secondHole !== hole || secondSide !== side) return [];
+    const newRound = section.new_stitch_count ?? rescaleCount(patternSts, knitterSts, original.round, Number(section.repeat_multiple ?? 1) || 1, section.name ?? "", "stitches");
+    const rescaled = rescaleArmHoles(original, newRound, patternSts, knitterSts);
+    if (!rescaled) return [];
+
+    const pairs: Array<[number, number]> = [
+        [original.side, rescaled.side],
+        [original.hole, rescaled.hole],
+        [original.back, rescaled.back],
+        [knitBeforeFirstHole(original), knitBeforeFirstHole(rescaled)],
+        [lastStitchesBeforeSecondHole(original), lastStitchesBeforeSecondHole(rescaled)],
+    ];
+    const centerHole = CENTER_HOLE_REGEX.exec(text.slice(holeRound.index + holeRound[0].length));
+    if (centerHole) {
+        const width = Number(centerHole[2]);
+        const before = knitToCenterHole(original.round, width);
+        const newBefore = knitToCenterHole(newRound, width);
+        // Bound off one stitch sooner, for the increase beside it.
+        if (!isPrintedInRange(before, "arm_hole", range, context) || newBefore < 2) return [];
+        pairs.push([before, newBefore], [before - 1, newBefore - 1]);
+    }
+    return (uniquePairs(pairs) ?? []).map(([from, to]) => fixedTarget(sections, index, from, to, "arm_hole"));
+}
+
+const RIBBED_EDGES_REGEX = new RegExp(String.raw`\bfirst\s+and\s+last\s+${SIZE_LIST}\s*sts`, "di");
+const ROUND_TOTAL_REGEX = /\bwork\s+round\s+(\d+)\s+a\s+total\s+of\s+([\dX\s,()]+?)\s*times\b/dgi;
+
+// Ribbing worked over the first and last stitches of a round and then bound off
+// (Edinburgh: 72 less 10 at each end leaves 52), and the flat piece decreased
+// from what's left. Works the edge out first, then what it leaves:
+// - The rib runs across the start of the round, so an even edge stays even and
+//   an odd one odd. Otherwise two knit stitches end up side by side.
+// - The flat piece loses two stitches a row, so it ends on a count two at a
+//   time can reach, and the sections that share that count share the new one.
+export function alignRibbedEdges(sections: any[], pattern: Gauge, knitter: Gauge, ranges: Map<number, { start: number; end: number }>, context: MatchContext): any[] {
+    const aligned = sections.map((s: any) => ({ ...s }));
+    if (!(pattern.sts > 0 && knitter.sts > 0)) return aligned;
+    const rescaled = (s: any, multiple = Number(s.repeat_multiple ?? 1) || 1) => rescaleCount(pattern.sts, knitter.sts, Number(s.stitch_count), multiple, s.name ?? "", "stitches");
+
+    for (let i = 1; i < aligned.length; i++) {
+        const range = ranges.get(i);
+        if (!range) continue;
+        const text = context.patternText.slice(range.start, range.end);
+        const match = RIBBED_EDGES_REGEX.exec(text);
+        if (!match || !/\brib/i.test(text)) continue;
+        const readList = ([start, end]: [number, number]) => printedNumbers("listed", { start: range.start + start, end: range.start + end }, context)[0] ?? 0;
+
+        const round = Number(aligned[i - 1].stitch_count);
+        const edge = readList(match.indices![1]!);
+        const left = round - 2 * edge;
+        if (!(edge > 1 && left > 0) || Number(aligned[i].stitch_count) !== left) continue;
+        const newRound = aligned[i - 1].new_stitch_count ?? rescaled(aligned[i - 1]);
+        const newEdge = rescaleCount(pattern.sts, knitter.sts, edge, 2, aligned[i].name ?? "", "edge");
+        const newLeft = newRound - 2 * newEdge;
+        if (newLeft < 1) continue;
+
+        aligned[i].new_stitch_count = newLeft;
+        // The bind-off starts one stitch sooner, for the increase beside it.
+        aligned[i].fixed_counts = [[edge, newEdge, "listed"], [edge + 1, newEdge + 1, "listed"]];
+        for (const total of text.matchAll(ROUND_TOTAL_REGEX)) {
+            const times = readList(total.indices![2]!);
+            const roundsBefore = Number(total[1]) - 1;
+            if (!times || !(pattern.rows > 0 && knitter.rows > 0)) continue;
+            const newTimes = Math.max(1, Math.round((times + roundsBefore) * knitter.rows / pattern.rows) - roundsBefore);
+            aligned[i].fixed_counts.push([times, newTimes, "heel_repeat"]);
+        }
+
+        const next = aligned[i + 1];
+        const nextRange = ranges.get(i + 1);
+        if (!next || !nextRange || !/\bssk\b[\s\S]*\bk2tog\b/i.test(context.patternText.slice(nextRange.start, nextRange.end))) continue;
+        const flat: any[] = [];
+        for (let j = i + 1; j < aligned.length && Number(aligned[j].stitch_count) === Number(next.stitch_count); j++) flat.push(aligned[j]);
+        const largest = Math.max(...flat.map(s => Number(s.repeat_multiple) || 1));
+        const newFlat = rescaled(next, largest % 2 === 0 ? largest : largest * 2);
+        if (newFlat < newLeft && (newLeft - newFlat) % 2 === 0) flat.forEach(s => { s.new_stitch_count = newFlat; });
+    }
+    return aligned;
+}
+
+// The stamp targets for a sock's toe (see toe.ts): the round it starts from
+// split into sole and instep, the count it ends on, whole and per needle, and
+// how many more times its decrease round is repeated. Empty for any other
+// section, or a toe that can't be worked out.
+export function buildToeTargets(sections: any[], index: number, pattern: Gauge, knitter: Gauge, ranges: Map<number, { start: number; end: number }>, context: MatchContext): Array<any> {
+    const section = sections[index];
+    if (!/\btoe\b/i.test(section?.name ?? "")) return [];
+    const round = sections.slice(0, index).reverse().find((s: any) => Number(s.stitch_count) > 0);
+    if (!round) return [];
+    const start = Number(round.stitch_count);
+    const end = Number(section.stitch_count);
+    const newStart = rescaleCount(pattern.sts, knitter.sts, start, Number(round.repeat_multiple ?? 1) || 1, round.name ?? "", "stitches");
+    const newEnd = rescaleToeEnd(start, end, newStart, pattern.sts, knitter.sts);
+    if (newEnd === null) return [];
+
+    const pairs: Array<[number, number]> = [[start / 2, newStart / 2], [end / 2, newEnd / 2]];
+    const repeats: Array<[number, number]> = [];
+    const rounds = toeRounds(start, end);
+    const newRounds = toeRounds(newStart, newEnd);
+    const printed = printedNumbers("heel_repeat", ranges.get(index), context);
+    if (printed.includes(rounds - 1) && newRounds > 1) {
+        // One round written out, then "repeat 7 more times".
+        repeats.push([rounds - 1, newRounds - 1]);
+    } else if (printed.length === 2 && printed[0]! + printed[1]! === rounds && newRounds > 1) {
+        // Two rates: "a total of 6 times [36 sts]", then "a further 4 times".
+        // The rounds are shared out in the same proportion.
+        const first = Math.min(newRounds - 1, Math.max(1, Math.round(newRounds * printed[0]! / rounds)));
+        repeats.push([printed[0]!, first], [printed[1]!, newRounds - first]);
+        pairs.push([start - (start - end) * printed[0]! / rounds, newStart - (newStart - newEnd) * first / newRounds]);
+    }
+    return [
+        fixedTarget(sections, index, end, newEnd, "stitches"),
+        ...(uniquePairs([[end, newEnd], ...pairs]) ?? []).filter(([original]) => original !== end).map(([original, value]) => fixedTarget(sections, index, original, value, "heel_stitches")),
+        ...(uniquePairs(repeats) ?? []).map(([original, value]) => fixedTarget(sections, index, original, value, "heel_repeat"))
+    ];
+}
+
+// Numbers are found on the page by value, so two that print the same but
+// rescale differently can't be told apart. Null if there are any.
+function uniquePairs(pairs: Array<[number, number]>): Array<[number, number]> | null {
+    const byOriginal = new Map<number, number>();
+    for (const [original, value] of pairs) {
+        const known = byOriginal.get(original);
+        if (known !== undefined && known !== value) return null;
+        byOriginal.set(original, value);
+    }
+    return [...byOriginal];
 }
 
 // Flattens every page's text into one string (patternText) for the LLM to
@@ -492,13 +1005,10 @@ export interface StampDiagnostic {
     rescaledNumber: number;
     sectionName: string;
     type: string;
+    // Where the new number is drawn, and at what size.
+    x: number;
+    y: number;
     fontSize: number;
-    widthRatio: number;
-    stampedWidth: number;
-    pdfLibY: number;
-    finalX: number;
-    pageAutoScale: number;
-    stampDx: number;
     offset: number;
 }
 
@@ -510,11 +1020,9 @@ export interface StampDiagnostic {
 // Two PDF libraries are involved because neither does both jobs: pdfjs-dist
 // is used read-only for text extraction and layout (it exposes each text
 // item's position and width as rendered), while pdf-lib is used to actually
-// mutate and re-save the document. Their font metrics don't agree exactly,
-// which is why candidate matches carry a computed widthRatio below — it
-// reconciles pdfjs's rendered glyph widths with pdf-lib/Helvetica's metrics
-// for the same string so the replacement text can be sized and centered
-// correctly over the original.
+// mutate and re-save the document. The original number's position comes from
+// the PDF's own glyph widths (see stampLayout.ts); the replacement is drawn in
+// Helvetica and fitted to that space.
 // Validates a parse before anything is matched against it. A parse comes
 // either fresh from the LLM or, via the `parsed` argument on extractAndStamp
 // and extractStampDiagnostics, from parsePattern() — which lets the test
@@ -543,19 +1051,11 @@ export function keepOnlyPrintedRowCounts(parsed: any, patternText: string, prefe
     const sections = parsed.sections.sections;
     const ranges = computeSectionRanges(patternText, sections);
     const context = buildMatchContext(patternText, preferredSize);
-    const isPrinted = (rowCount: number, range: { start: number; end: number } | undefined) => {
-        if (!range || !Number.isFinite(rowCount) || rowCount <= 1) return false;
-        const numberText = String(rowCount);
-        for (let at = patternText.indexOf(numberText, range.start); at !== -1 && at < range.end; at = patternText.indexOf(numberText, at + 1)) {
-            if (isAcceptableMatch(context, at, numberText, "rows")) return true;
-        }
-        return false;
-    };
     return {
         ...parsed,
         sections: {
             ...parsed.sections,
-            sections: sections.map((s: any, i: number) => isPrinted(Number(s.row_count), ranges.get(i)) ? s : { ...s, row_count: 0 }),
+            sections: sections.map((s: any, i: number) => isPrintedInRange(Number(s.row_count), "rows", ranges.get(i), context) ? s : { ...s, row_count: 0 }),
         },
     };
 }
@@ -570,6 +1070,50 @@ export async function parsePattern(pdfBuffer: Buffer, preferredSize: string = "3
         throw new InsufficientPatternTextError("Couldn't find any readable text in this PDF — it may be a scanned image with no selectable text, which this tool can't currently read. Try a PDF with real (selectable) text.");
     }
     return prepareParse(await prompting(patternText, preferredSize), patternText, preferredSize);
+}
+
+// Checks the size before the pattern is sent to the LLM, so a wrong one is
+// quick to fix. Passes when the pattern has no size list to check against.
+export async function checkPreferredSize(pdfBuffer: Buffer, preferredSize: string): Promise<void> {
+    const { patternText } = await extractPatternText(pdfBuffer);
+    const sizes = sizesToChooseFrom(patternText, preferredSize);
+    if (sizes) throw new UnknownSizeError(sizes);
+}
+
+// Where a target's number is in a text item, or -1. One with a known offset is
+// only ever there; the rest are searched for within their section.
+function findTargetIndex(target: any, str: string, itemOffset: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext): number {
+    const numberText = String(target.numStsPtrn);
+    if (target.offset !== undefined) {
+        const index = target.offset - itemOffset;
+        return itemOffset >= 0 && index >= 0 && str.startsWith(numberText, index) ? index : -1;
+    }
+    const range = ranges.get(target.sectionIndex);
+    if (!range || !(itemOffset >= range.start && itemOffset < range.end)) return -1;
+    return findAcceptableNumberIndex(str, itemOffset, numberText, target.type, context);
+}
+
+// Every adjustment that makes one section's numbers agree with another's. Later
+// ones build on the counts earlier ones settle.
+function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaugeRow: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext): { sectionList: any[]; placedTargets: any[]; notes: YokeNote[] } {
+    const pattern = { sts: Number(patternResults.stitches_per_4in || 0), rows: Number(patternResults.rows_per_4in || 0) };
+    const knitter = { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) };
+    const yoke = findYoke(context, patternResults.sections.sections.map((s: any) => Number(s.stitch_count)), pattern, knitter);
+    // The whole size list goes with each number: in "2 (3, 3, 4)" the other 3 is
+    // another size's.
+    const takenLists = new Set(yoke?.placed.map(count => context.slots.get(count.offset)?.listStart));
+    context.taken = new Set([...context.slots].filter(([, slot]) => takenLists.has(slot.listStart)).map(([offset]) => offset));
+    const sections = patternResults.sections.sections.map((s: any) => {
+        const count = yoke?.counts.get(Number(s.stitch_count));
+        return count === undefined ? s : { ...s, new_stitch_count: count };
+    });
+    const sock = alignSock(sections, ranges, context);
+    const sectionList = alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context);
+    const placedTargets = (yoke?.placed ?? []).map(({ offset, from, to }: PlacedCount) => {
+        const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
+        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: (index !== undefined && sectionList[index]?.name) || "yoke", sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset };
+    });
+    return { sectionList, placedTargets, notes: yoke?.notes ?? [] };
 }
 
 export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any) {
@@ -588,6 +1132,7 @@ export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number
 
     const rangeByIndex = computeSectionRanges(patternText, patternResults.sections.sections);
     const matchContext = buildMatchContext(patternText, preferredSize);
+    const { sectionList, placedTargets, notes } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext);
 
     for (let pageIndex = 1; pageIndex <= pdf.numPages; pageIndex++) {
         const page = await pdf.getPage(pageIndex);
@@ -599,17 +1144,18 @@ export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number
         const rowCnt = patternResults.rows_per_4in;
         if (stsCnt === 0 && rowCnt === 0) continue;
 
-        const gaugeInfoSts = patternResults.sections.sections.map((s: any, index: number) => ({
+        const gaugeInfoSts = sectionList.map((s: any, index: number) => ({
             ptrnCnt: Number(stsCnt || 0),
             knitterCnt: Number(knitterGaugeSts || 0),
             numStsPtrn: Number(s.stitch_count ?? 0),
             repeatMultiple: Number(s.repeat_multiple ?? 1) || 1,
             sectionName: s.name ?? "",
             sectionIndex: index,
-            type: "stitches"
+            type: "stitches",
+            precomputedRescaled: s.new_stitch_count
         }));
 
-        const gaugeInfoRows = patternResults.sections.sections.map((s: any, index: number) => ({
+        const gaugeInfoRows = sectionList.map((s: any, index: number) => ({
             ptrnCnt: Number(rowCnt || 0),
             knitterCnt: Number(knitterGaugeRow || 0),
             numStsPtrn: Number(s.row_count ?? 0),
@@ -619,11 +1165,29 @@ export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number
             type: "rows"
         }));
 
-        const gaugeInfoShaping = patternResults.sections.sections.flatMap((s: any, index: number) =>
+        const gaugeInfoShaping = sectionList.flatMap((s: any, index: number) =>
             buildShapingTargets(s, index, Number(stsCnt || 0), Number(knitterGaugeSts || 0), Number(rowCnt || 0), Number(knitterGaugeRow || 0))
         );
 
-        const gaugeInfoArray = [...gaugeInfoSts, ...gaugeInfoRows, ...gaugeInfoShaping];
+        // A heel and gusset's own targets replace those sections' other ones.
+        const gaugeInfoHeel = sectionList.flatMap((_: any, index: number) =>
+            buildHeelTargets(sectionList, index, { sts: Number(stsCnt || 0), rows: Number(rowCnt || 0) }, { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) }, rangeByIndex, matchContext)
+        );
+        const gaugeInfoToe = sectionList.flatMap((_: any, index: number) =>
+            buildToeTargets(sectionList, index, { sts: Number(stsCnt || 0), rows: Number(rowCnt || 0) }, { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) }, rangeByIndex, matchContext)
+        );
+        const gaugeInfoArmHoles = sectionList.flatMap((_: any, index: number) =>
+            buildArmHoleTargets(sectionList, index, Number(stsCnt || 0), Number(knitterGaugeSts || 0), rangeByIndex, matchContext)
+        );
+        const gaugeInfoFixed = sectionList.flatMap((s: any, index: number) =>
+            (s.fixed_counts ?? []).map(([from, to, type]: [number, number, string]) => fixedTarget(sectionList, index, from, to, type))
+        );
+        const gaugeInfoArray = [...gaugeInfoSts, ...gaugeInfoRows, ...gaugeInfoShaping]
+            .filter((entry: any) => !sectionList[entry.sectionIndex]?.heel_turns?.length && !gaugeInfoHeel.some((heel: any) => heel.sectionIndex === entry.sectionIndex && heel.type.startsWith("heel_")))
+            // A toe replaces its section's stitch count, and its shaping if the
+            // toe's repeats were worked out.
+            .filter((entry: any) => entry.type === "rows" || !gaugeInfoToe.some((toe: any) => toe.sectionIndex === entry.sectionIndex && (entry.type === "stitches" || toe.type === "heel_repeat")))
+            .concat(gaugeInfoHeel, gaugeInfoToe, gaugeInfoArmHoles, gaugeInfoFixed, placedTargets);
 
         // Drop targets that can't be searched for reliably: a repeat
         // multiple of 0 would divide-by-zero in the rounding step, and a
@@ -647,11 +1211,10 @@ export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number
 
         // First pass over this page: find every text item that both contains
         // one of our target numbers as a whole number and falls within that
-        // number's own section's character range, and record enough info to
-        // draw a replacement for it. Drawing happens in a later pass once we
-        // know the page-wide scale factor (see pageAutoScale).
+        // number's own section's character range, and work out where its
+        // replacement goes. Drawing happens in a second pass.
         const candidates: Array<any> = [];
-        const widthRatios: number[] = [];
+        const glyphWidths = await readGlyphWidths(page);
 
         textContent.items.forEach((item: any, idx: number) => {
             const itemInfo = pageItemInfos[idx];
@@ -674,118 +1237,58 @@ export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number
             const str = item.str.replace(/�/g, " ");
 
             for (const target of filteredGaugeInfo) {
-                const matchingRange = rangeByIndex.get(target.sectionIndex);
-                if (!matchingRange) continue;
-                const substringIndex = findAcceptableNumberIndex(str, itemInfo.offset, String(target.numStsPtrn), target.type, matchContext);
+                const substringIndex = findTargetIndex(target, str, itemInfo.offset, rangeByIndex, matchContext);
                 if (substringIndex === -1) continue;
-                if (!(itemInfo.offset >= matchingRange.start && itemInfo.offset < matchingRange.end)) continue;
 
                 // pdfjs's transform matrix gives font size (via the a/b
                 // components) and glyph origin (e, f = x, y in PDF
                 // coordinate space, which pdf-lib shares).
                 const fontSize = Math.hypot(item.transform[0], item.transform[1]) || Math.abs(item.transform[3]) || 10;
-                const prefix = str.substring(0, substringIndex);
-                const originalNumberText = String(target.numStsPtrn);
-                const suffix = str.substring(substringIndex + originalNumberText.length);
-                // How much wider/narrower pdf-lib+Helvetica renders this same
-                // string than pdfjs reports it was actually rendered at in
-                // the source PDF (different font metrics/embedded font) —
-                // used below to scale our own measurements onto pdfjs's.
-                const pdfLibItemWidth = font.widthOfTextAtSize(str, fontSize);
-                const perItemWidthRatio = pdfLibItemWidth > 0 ? item.width / pdfLibItemWidth : 1;
-                widthRatios.push(perItemWidthRatio);
-
-                const pdfLibY = item.transform[5];
                 // Shaping targets carry a precomputed value from
                 // rescaleShaping() (it depends on the section's own rescaled
                 // start/end stitch counts and row count, not a flat
                 // ptrnCnt/knitterCnt ratio) rather than going through
                 // rescaleCount() like every other target type.
-                const stsRescaled = (target.type === "shaping_event_count" || target.type === "shaping_interval")
+                const stsRescaled = target.precomputedRescaled !== undefined
                     ? target.precomputedRescaled
                     : rescaleCount(target.ptrnCnt, target.knitterCnt, target.numStsPtrn, target.repeatMultiple, target.sectionName, target.type);
-                const stampedWidthRaw = font.widthOfTextAtSize(String(stsRescaled), fontSize);
-
-                candidates.push({
-                    itemTransform: item.transform,
-                    itemWidth: item.width,
-                    str,
-                    prefix,
-                    suffix,
-                    substringIndex,
-                    fontSize,
-                    originalNumberText,
-                    pdfLibY,
-                    stsRescaled,
-                    stampedWidthRaw,
-                    pdfLibItemWidth
-                });
+                const originalNumberText = String(target.numStsPtrn);
+                const layout = layoutStamp(
+                    str, substringIndex, substringIndex + originalNumberText.length,
+                    characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), char => font.widthOfTextAtSize(char === "\uFFFD" ? " " : char, fontSize)),
+                    item.transform[4], item.transform[5], fontSize, font.widthOfTextAtSize(String(stsRescaled), fontSize)
+                );
+                candidates.push({ layout, baselineY: item.transform[5], stsRescaled });
+                if (DEBUG) console.log("STAMP", { page: pageIndex, text: str, original: originalNumberText, rescaled: stsRescaled, ...layout });
             }
         });
 
-        // A single scale factor for the whole page (median across every
-        // candidate's per-item widthRatio) rather than each candidate using
-        // its own — per-item ratios are noisy for short strings, so a page
-        // median gives a much more stable width estimate for how wide the
-        // replacement text will render.
-        const pageAutoScale = widthRatios.length > 0 ? median(widthRatios) : 1;
-
-        // Locate where the original number's center actually sits on the
-        // page: split the item's true on-page width (item.width, as measured
-        // by pdfjs) by the *font-metric* fraction of the string that falls
-        // before and through the number, rather than a naive per-character
-        // fraction. A per-character split assumes every glyph is the same
-        // width, which badly misjudges position for bracket-heavy multi-size
-        // lists like "(192) 204 (218) 252 (270)" — parentheses are much
-        // narrower than digits, and the more sizes bracketed together, the
-        // worse a uniform-width assumption gets. Using actual glyph widths
-        // (pdf-lib's Helvetica metrics, a reasonable proxy for the embedded
-        // font's relative glyph proportions even when its absolute scale
-        // differs) keeps this accurate regardless of how dense the list is.
-        for (const c of candidates) {
-            const prefixWidthMetric = font.widthOfTextAtSize(c.prefix, c.fontSize);
-            const numberWidthMetric = font.widthOfTextAtSize(c.originalNumberText, c.fontSize);
-            const numberCenterFraction = c.pdfLibItemWidth > 0 ? (prefixWidthMetric + numberWidthMetric / 2) / c.pdfLibItemWidth : 0.5;
-            c.originalNumberCenterX = c.itemTransform[4] + c.itemWidth * numberCenterFraction;
-            c.stampedWidth = c.stampedWidthRaw * pageAutoScale;
-            // The cover rectangle has to be at least as wide as whichever of
-            // the old/new number is wider, or a narrower replacement (e.g.
-            // "93" over "102") leaves a sliver of the original digit or
-            // parenthesis peeking out from behind it.
-            c.originalWidth = numberWidthMetric * pageAutoScale;
-            c.coverWidth = Math.max(c.originalWidth, c.stampedWidth);
+        // Second pass: hide every old number, then draw every new one, so a
+        // box can't cover a new number beside it. `stampDx` is an optional
+        // manual nudge, for cases where the placement is still slightly off.
+        for (const { layout } of candidates) {
+            currentPage.drawRectangle({ ...layout.cover, color: rgb(1, 1, 1) });
+        }
+        for (const { layout, baselineY, stsRescaled } of candidates) {
+            currentPage.drawText(String(stsRescaled), { x: layout.textX + (stampDx || 0), y: baselineY, size: layout.fontSize, font, color: rgb(1, 0, 0) });
         }
 
-        if (DEBUG) console.log('PAGE_AUTO', { page: pageIndex, pageAutoScale, candidates: candidates.length });
-
-        // Second pass: paint over each original number with a white
-        // rectangle and draw the rescaled number centered on it. `stampDx`
-        // is an optional manual nudge on top of the automatic centering, for
-        // cases where the auto estimate is still slightly off.
-        for (const c of candidates) {
-            const centerX = c.originalNumberCenterX + (stampDx || 0);
-            const finalX = centerX - c.stampedWidth / 2;
-            const fontSizeAdjusted = c.fontSize;
-            const padding = Math.max(2, Math.round(fontSizeAdjusted * 0.15));
-            // Full padding is generous enough to fully hide the original
-            // number's anti-aliased edges, but a number that sits with zero
-            // gap against adjacent punctuation — "[20", "(44)", "60," are all
-            // routine in these patterns' bracketed size lists — would have
-            // that same padding bleed into the neighboring character,
-            // visibly clipping it. Only use the full padding on a side whose
-            // immediately-adjacent character (within the same source text
-            // run) is whitespace or doesn't exist; a tight non-space
-            // neighbor gets just enough padding to cover anti-aliasing
-            // without encroaching on it.
-            const leftChar = c.prefix.length > 0 ? c.prefix[c.prefix.length - 1] : "";
-            const rightChar = c.suffix.length > 0 ? c.suffix[0] : "";
-            const leftPadding = leftChar === "" || /\s/.test(leftChar) ? padding : Math.min(padding, 1);
-            const rightPadding = rightChar === "" || /\s/.test(rightChar) ? padding : Math.min(padding, 1);
-            if (DEBUG) {
-                console.log('STAMP', { page: pageIndex, text: c.str, original: c.originalNumberText, rescaled: c.stsRescaled, pageAutoScale, finalX, fontSizeAdjusted, leftPadding, rightPadding });
-            }
-            currentPage.drawRectangle({ x: centerX - c.coverWidth / 2 - leftPadding, y: c.pdfLibY - padding, width: c.coverWidth + leftPadding + rightPadding, height: fontSizeAdjusted + padding * 2, color: rgb(1, 1, 1) });
-            currentPage.drawText(String(c.stsRescaled), { x: finalX, y: c.pdfLibY, size: fontSizeAdjusted, font, color: rgb(1, 0, 0) });
+        const textBoxes = textContent.items.map((item: any) => ({
+            x: item.transform?.[4] ?? 0,
+            y: item.transform?.[5] ?? 0,
+            width: item.str?.trim() ? item.width : 0,
+            size: Math.hypot(item.transform?.[0] ?? 0, item.transform?.[1] ?? 0) || 10
+        }));
+        for (const note of notes) {
+            const index = textContent.items.findIndex((item: any, i: number) => {
+                const start = pageItemInfos[i]?.offset ?? -1;
+                return start >= 0 && note.offset >= start && note.offset < start + (item.str?.length ?? 0);
+            });
+            const anchor = textBoxes[index];
+            if (!anchor) continue;
+            const size = Math.max(7, 0.9 * anchor.size);
+            const spot = placeNote(anchor, textBoxes, font.widthOfTextAtSize(note.text, size), size);
+            if (spot) currentPage.drawText(note.text, { ...spot, size, font, color: rgb(1, 0, 0) });
         }
     }
 
@@ -814,6 +1317,7 @@ export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts
 
     const rangeByIndex = computeSectionRanges(patternText, patternResults.sections.sections);
     const matchContext = buildMatchContext(patternText, preferredSize);
+    const { sectionList, placedTargets } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext);
 
     const diagnostics: StampDiagnostic[] = [];
 
@@ -827,17 +1331,18 @@ export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts
         const rowCnt = patternResults.rows_per_4in;
         if (stsCnt === 0 && rowCnt === 0) continue;
 
-        const gaugeInfoSts = patternResults.sections.sections.map((s: any, index: number) => ({
+        const gaugeInfoSts = sectionList.map((s: any, index: number) => ({
             ptrnCnt: Number(stsCnt || 0),
             knitterCnt: Number(knitterGaugeSts || 0),
             numStsPtrn: Number(s.stitch_count ?? 0),
             repeatMultiple: Number(s.repeat_multiple ?? 1) || 1,
             sectionName: s.name ?? "",
             sectionIndex: index,
-            type: "stitches"
+            type: "stitches",
+            precomputedRescaled: s.new_stitch_count
         }));
 
-        const gaugeInfoRows = patternResults.sections.sections.map((s: any, index: number) => ({
+        const gaugeInfoRows = sectionList.map((s: any, index: number) => ({
             ptrnCnt: Number(rowCnt || 0),
             knitterCnt: Number(knitterGaugeRow || 0),
             numStsPtrn: Number(s.row_count ?? 0),
@@ -847,11 +1352,29 @@ export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts
             type: "rows"
         }));
 
-        const gaugeInfoShaping = patternResults.sections.sections.flatMap((s: any, index: number) =>
+        const gaugeInfoShaping = sectionList.flatMap((s: any, index: number) =>
             buildShapingTargets(s, index, Number(stsCnt || 0), Number(knitterGaugeSts || 0), Number(rowCnt || 0), Number(knitterGaugeRow || 0))
         );
 
-        const gaugeInfoArray = [...gaugeInfoSts, ...gaugeInfoRows, ...gaugeInfoShaping];
+        // A heel and gusset's own targets replace those sections' other ones.
+        const gaugeInfoHeel = sectionList.flatMap((_: any, index: number) =>
+            buildHeelTargets(sectionList, index, { sts: Number(stsCnt || 0), rows: Number(rowCnt || 0) }, { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) }, rangeByIndex, matchContext)
+        );
+        const gaugeInfoToe = sectionList.flatMap((_: any, index: number) =>
+            buildToeTargets(sectionList, index, { sts: Number(stsCnt || 0), rows: Number(rowCnt || 0) }, { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) }, rangeByIndex, matchContext)
+        );
+        const gaugeInfoArmHoles = sectionList.flatMap((_: any, index: number) =>
+            buildArmHoleTargets(sectionList, index, Number(stsCnt || 0), Number(knitterGaugeSts || 0), rangeByIndex, matchContext)
+        );
+        const gaugeInfoFixed = sectionList.flatMap((s: any, index: number) =>
+            (s.fixed_counts ?? []).map(([from, to, type]: [number, number, string]) => fixedTarget(sectionList, index, from, to, type))
+        );
+        const gaugeInfoArray = [...gaugeInfoSts, ...gaugeInfoRows, ...gaugeInfoShaping]
+            .filter((entry: any) => !sectionList[entry.sectionIndex]?.heel_turns?.length && !gaugeInfoHeel.some((heel: any) => heel.sectionIndex === entry.sectionIndex && heel.type.startsWith("heel_")))
+            // A toe replaces its section's stitch count, and its shaping if the
+            // toe's repeats were worked out.
+            .filter((entry: any) => entry.type === "rows" || !gaugeInfoToe.some((toe: any) => toe.sectionIndex === entry.sectionIndex && (entry.type === "stitches" || toe.type === "heel_repeat")))
+            .concat(gaugeInfoHeel, gaugeInfoToe, gaugeInfoArmHoles, gaugeInfoFixed, placedTargets);
         const filteredGaugeInfo = gaugeInfoArray.filter((entry: any) =>
             entry.repeatMultiple !== 0 &&
             entry.numStsPtrn !== 0 &&
@@ -861,8 +1384,7 @@ export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts
         );
 
         const pageItemInfos = pageTextInfoArrays[pageIndex - 1] ?? [];
-        const candidates: Array<any> = [];
-        const widthRatios: number[] = [];
+        const glyphWidths = await readGlyphWidths(page);
 
         textContent.items.forEach((item: any, idx: number) => {
             const itemInfo = pageItemInfos[idx];
@@ -885,79 +1407,33 @@ export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts
             const str = item.str.replace(/�/g, " ");
 
             for (const target of filteredGaugeInfo) {
-                const matchingRange = rangeByIndex.get(target.sectionIndex);
-                if (!matchingRange) continue;
-                const substringIndex = findAcceptableNumberIndex(str, itemInfo.offset, String(target.numStsPtrn), target.type, matchContext);
+                const substringIndex = findTargetIndex(target, str, itemInfo.offset, rangeByIndex, matchContext);
                 if (substringIndex === -1) continue;
-                if (!(itemInfo.offset >= matchingRange.start && itemInfo.offset < matchingRange.end)) continue;
 
                 const fontSize = Math.hypot(item.transform[0], item.transform[1]) || Math.abs(item.transform[3]) || 10;
-                const prefix = str.substring(0, substringIndex);
-                const originalNumberText = String(target.numStsPtrn);
-                const suffix = str.substring(substringIndex + originalNumberText.length);
-                const pdfLibItemWidth = font.widthOfTextAtSize(str, fontSize);
-                const widthRatio = pdfLibItemWidth > 0 ? item.width / pdfLibItemWidth : 1;
-                widthRatios.push(widthRatio);
-
-                const pdfLibY = item.transform[5];
-                const stsRescaled = (target.type === "shaping_event_count" || target.type === "shaping_interval")
+                const stsRescaled = target.precomputedRescaled !== undefined
                     ? target.precomputedRescaled
                     : rescaleCount(target.ptrnCnt, target.knitterCnt, target.numStsPtrn, target.repeatMultiple, target.sectionName, target.type);
-                const stampedWidthRaw = font.widthOfTextAtSize(String(stsRescaled), fontSize);
-
-                candidates.push({
-                    pageIndex,
+                const originalNumberText = String(target.numStsPtrn);
+                const layout = layoutStamp(
+                    str, substringIndex, substringIndex + originalNumberText.length,
+                    characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), char => font.widthOfTextAtSize(char === "\uFFFD" ? " " : char, fontSize)),
+                    item.transform[4], item.transform[5], fontSize, font.widthOfTextAtSize(String(stsRescaled), fontSize)
+                );
+                diagnostics.push({
+                    page: pageIndex,
                     text: str,
-                    prefix,
-                    substringIndex,
-                    originalNumberText,
-                    fontSize,
-                    widthRatio,
-                    pdfLibItemWidth,
-                    pdfLibY,
-                    stsRescaled,
-                    stampedWidthRaw,
-                    itemTransform: item.transform,
-                    itemWidth: item.width,
-                    matchingRangeStart: matchingRange.start,
-                    offset: itemInfo.offset,
-                    target
+                    originalNumber: originalNumberText,
+                    rescaledNumber: stsRescaled,
+                    sectionName: target.sectionName,
+                    type: target.type,
+                    x: layout.textX + stampDx,
+                    y: item.transform[5],
+                    fontSize: layout.fontSize,
+                    offset: itemInfo.offset
                 });
             }
         });
-
-        const pageAutoScale = widthRatios.length > 0 ? median(widthRatios) : 1;
-
-        // See extractAndStamp for why this uses a font-metric fraction of
-        // the item's true on-page width rather than a per-character split.
-        for (const c of candidates) {
-            const prefixWidthMetric = font.widthOfTextAtSize(c.prefix, c.fontSize);
-            const numberWidthMetric = font.widthOfTextAtSize(c.originalNumberText, c.fontSize);
-            const numberCenterFraction = c.pdfLibItemWidth > 0 ? (prefixWidthMetric + numberWidthMetric / 2) / c.pdfLibItemWidth : 0.5;
-            c.originalNumberCenterX = c.itemTransform[4] + c.itemWidth * numberCenterFraction;
-            c.stampedWidth = c.stampedWidthRaw * pageAutoScale;
-        }
-
-        for (const c of candidates) {
-            const centerX = c.originalNumberCenterX + stampDx;
-            const finalX = centerX - c.stampedWidth / 2;
-            diagnostics.push({
-                page: pageIndex,
-                text: c.text,
-                originalNumber: c.originalNumberText,
-                rescaledNumber: c.stsRescaled,
-                sectionName: c.target.sectionName,
-                type: c.target.type,
-                fontSize: c.fontSize,
-                widthRatio: c.widthRatio,
-                stampedWidth: c.stampedWidth,
-                pdfLibY: c.pdfLibY,
-                finalX,
-                pageAutoScale,
-                stampDx,
-                offset: c.offset
-            });
-        }
     }
 
     return diagnostics;

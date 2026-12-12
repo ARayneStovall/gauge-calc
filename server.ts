@@ -1,5 +1,5 @@
 import express from "express";
-import { extractAndStamp, InsufficientPatternTextError } from "./extractStampText.js";
+import { checkPreferredSize, extractAndStamp, InsufficientPatternTextError, UnknownSizeError } from "./extractStampText.js";
 import cors from "cors";
 import multer from "multer";
 // Uploaded files are buffered fully into memory (see extractAndStamp), so an
@@ -33,8 +33,8 @@ app.listen(port, function () {
     console.log(`Server running on port ${port}`);
 });
 
-// Accepts a multipart upload (pdf + knitter's gauge, and optionally a
-// preferred size label / manual stamp offset) and returns the same PDF with
+// Accepts a multipart upload (pdf + knitter's gauge, the size being made if the
+// pattern has more than one, and optionally a manual stamp offset) and returns the same PDF with
 // gauge-adjusted numbers stamped over the originals. The uploaded file never
 // touches disk — multer keeps it in memory and it's passed straight through
 // to extractAndStamp.
@@ -43,14 +43,20 @@ app.post("/api/rescale", upload.single("pdf"), async function (req, res) {
         const knitterGaugeSts = Number(req.body.knitterGaugeSts);
         const knitterGaugeRow = Number(req.body.knitterGaugeRow);
         const stampDx = Number(req.body.stampDx) || 0;
-        const preferredSize = req.body.preferredSize || "3";
+        const preferredSize = String(req.body.preferredSize ?? "").trim();
         if (req.file === undefined) {
             throw new Error("no file found");
         }
-        const pdfBytes = await extractAndStamp(req.file.buffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize);
+        await checkPreferredSize(req.file.buffer, preferredSize);
+        // Only a pattern without a size list gets this far with no size.
+        const pdfBytes = await extractAndStamp(req.file.buffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize || "3");
         res.set("Content-Type", "application/pdf");
         res.send(pdfBytes);
     } catch (error) {
+        if (error instanceof UnknownSizeError) {
+            res.status(422).send(error.message);
+            return;
+        }
         console.error("Error processing pattern:", error);
         if (error instanceof InsufficientPatternTextError) {
             res.status(422).send(error.message);

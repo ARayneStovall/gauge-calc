@@ -75,3 +75,66 @@ test("with no quote in the text, the heading after the previous section is the s
     const [, sleeves] = rangesOf(text, [section("Body", "Knit 40 rounds."), section("Sleeves", "a sentence that isn't in the text")]);
     assert.ok(sleeves!.startsWith("Sleeves Pick up"));
 });
+
+// RYE socks, the case that stamped nothing: the overview names every section,
+// and the quotes below are what Gemini returned for this text.
+const RYE =
+    "The socks are cast on at the cuff, then worked to the heel. The gusset is worked in decreasing rounds. " +
+    "cuff: Using smaller needles cast on 36 (40, 44, 52,  60, 64, 72) sts, PM and join. Work in 1x1 rib. " +
+    "gusset: Work rounds 1-2 a total of 7 (7, 8, 9,  10, 12, 13) times. [36 (40, 44, 52,  60, 64, 72) sts]";
+
+test("a quote with its double spaces collapsed is still found", () => {
+    const [cuff, gusset] = rangesOf(RYE, [
+        section("cuff", "Using smaller needles cast on 36 (40, 44, 52, 60, 64, 72) sts, PM and join."),
+        section("gusset", "Work rounds 1-2 a total of 7 (7, 8, 9, 10, 12, 13) times."),
+    ]);
+    assert.ok(cuff!.startsWith("cuff: Using smaller"));
+    assert.ok(gusset!.startsWith("gusset: Work rounds"));
+});
+
+test("a quote with its size lists cut down to one size is still found", () => {
+    const [cuff, gusset] = rangesOf(RYE, [
+        section("cuff", "Using smaller needles cast on 60 sts, PM and join."),
+        section("gusset", "[60 sts]"),
+    ]);
+    assert.ok(cuff!.startsWith("cuff: Using smaller"));
+    assert.ok(gusset!.startsWith("gusset: Work rounds"));
+});
+
+test("size lists written as 126 (130) 134 (138) are cut down the same way", () => {
+    const text = "The body is knit first. BODY Knit until 42 (44) 46 (48) 50 rounds have been completed. SLEEVES Pick up 60 sts.";
+    const [body] = rangesOf(text, [section("BODY", "Knit until 46 rounds have been completed."), section("SLEEVES", "Pick up 60 sts.")]);
+    assert.ok(body!.startsWith("BODY Knit until"));
+});
+
+test("a number only stands in for a size list that contains it", () => {
+    // The first list has no 61, so the quote has to be the second one.
+    const text = "cuff: Cast on 36 (60, 72) sts. leg: Knit. cuff: Cast on 37 (61, 73) sts.";
+    const [cuff] = rangesOf(text, [section("cuff", "Cast on 61 sts.")]);
+    assert.equal(cuff, "cuff: Cast on 37 (61, 73) sts.");
+});
+
+test("a quote that spells out an unreadable ligature is still found", () => {
+    const text = "Make the Cuff and Leg first. Cuff Cast on 56. Repeat Round 1 nineteen more \uFFFDmes (20 rounds total). Leg Round 1: knit.";
+    const [cuff] = rangesOf(text, [section("Cuff", "Repeat Round 1 nineteen more times (20 rounds total)."), section("Leg", "Round 1: knit.")]);
+    assert.ok(cuff!.startsWith("Cuff Cast on 56"));
+});
+
+test("with no quote in the text, a real heading wins over a mention in the introduction", () => {
+    const [cuff, gusset] = rangesOf(RYE, [section("cuff", "not in the text"), section("gusset", "not in the text either")]);
+    assert.ok(cuff!.startsWith("cuff: Using smaller"));
+    assert.ok(gusset!.startsWith("gusset: Work rounds"));
+});
+
+test("a mention between the heading and the quote isn't taken for the heading", () => {
+    const text = "cuff: Cast on 60 sts. gusset: Pick up 10 sts. The sock gusset is formed by picking up. Work 14 rounds.";
+    const [cuff, gusset] = rangesOf(text, [section("cuff", "Cast on 60 sts."), section("gusset", "Work 14 rounds.")]);
+    assert.equal(cuff, "cuff: Cast on 60 sts.");
+    assert.ok(gusset!.startsWith("gusset: Pick up 10"));
+});
+
+test("a section the page layout puts out of order still starts at its heading", () => {
+    const text = "heel turn: 18 sts remain. toe: The toe is shaped by decreases. Work 6 times. Graft 20 sts. gusset: Pick up 16 sts.";
+    const [, , toe] = rangesOf(text, [section("heel turn", "18 sts remain."), section("gusset", "Pick up 16 sts."), section("toe", "Graft 20 sts.")]);
+    assert.equal(toe, "toe: The toe is shaped by decreases. Work 6 times. Graft 20 sts.");
+});
