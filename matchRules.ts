@@ -213,6 +213,14 @@ function isRowLabel(text: string, start: number, end: number): boolean {
     return !isWorkedTo;
 }
 
+// "K3, P to the last 3 sts, K3", "cast on 48": stitches being worked, so never a
+// row count, unless the unit says so ("knit 28 (32) rows").
+const STITCH_INSTRUCTION_REGEX = /(?:^|[^A-Za-z])(?:k|p|knit|purl|sl|slip|co|bo|cast\s+on|bind\s+off)\s*$/i;
+
+function isStitchInstruction(text: string, start: number, end: number): boolean {
+    return STITCH_INSTRUCTION_REGEX.test(text.slice(Math.max(0, start - 12), start)) && !ROW_UNIT_REGEX.test(text.slice(end, end + 25));
+}
+
 export function isAcceptableMatch(context: MatchContext, offset: number, numberText: string, type: string): boolean {
     const { patternText, slots, resolved } = context;
     if (context.taken?.has(offset)) return false;
@@ -241,6 +249,7 @@ export function isAcceptableMatch(context: MatchContext, offset: number, numberT
     const start = slot ? slot.listStart : offset;
     const end = slot ? slot.listEnd : offset + numberText.length;
     if (isSizeOrMeasurement(patternText, start, end) || hasOtherUnit(patternText, end, type)) return false;
+    if (type === "rows" && isStitchInstruction(patternText, start, end)) return false;
     // Picked-up stitches can match another count in one size and not the next
     // (16 picked up beside a 16-stitch heel), so they're told apart by wording.
     if (type === "heel_pickup" && !isPickup(patternText, start, end)) return false;
@@ -249,6 +258,15 @@ export function isAcceptableMatch(context: MatchContext, offset: number, numberT
     if (type === "heel_stitches" && isRoundShift(patternText, start)) return false;
     if (type === "heel_rows" && !ROW_UNIT_REGEX.test(patternText.slice(end, end + 25))) return false;
     return isInRepeatContext(patternText, start, end, type);
+}
+
+// "2 more times", "an additional 2 (3, 4) times": on top of one already worked.
+export function isMoreTimes(context: MatchContext, offset: number, numberText: string): boolean {
+    const slot = context.slots.get(offset);
+    const before = context.patternText.slice(0, slot?.listStart ?? offset).slice(-20);
+    const after = context.patternText.slice(slot?.listEnd ?? offset + numberText.length).slice(0, 30);
+    return /^[\s)\]]*(?:more|additional|further|extra)\s+(?:ti|\uFFFD)mes\b/i.test(after)
+        || (/\b(?:another|additional|further|extra)\s*$/i.test(before) && /^[\s)\]]*(?:ti|\uFFFD)mes\b/i.test(after));
 }
 
 // Returns the index within `str` (a text item starting at `itemOffset` in

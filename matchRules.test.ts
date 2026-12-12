@@ -163,3 +163,14 @@ test("the row a section is worked to is a length, not a label", () => {
     for (const text of ["Continue in pattern through Round 36.", "Work until you have completed Row 36.", "ending with Row 36."]) assert.equal(accepts(text), true, text);
     for (const text of ["Round 36: knit", "Row 36 (WS): purl", "go back to row 36.", "Repeat from Row 1 through Row 36.", "Work until Round 36: knit"]) assert.equal(accepts(text), false, text);
 });
+
+test("stitches being worked are never a row count", () => {
+    const find = (text: string, number: string, type: string) => findAcceptableNumberIndex(text, 0, number, type, { patternText: text, slots: findSizeListSlots(text), resolved: { position: 1, totalSizes: 2, labels: [], matchedLabel: null } });
+    for (const text of ["K3, P to the last 3 sts, K3", "*P 6, k3* rep", "Sl 3, turn", "Cast on 3", "Bind off 3 (4), turn", "Knit 3 (4), pm"]) {
+        assert.equal(find(text, "3", "rows"), -1, text);
+    }
+    for (const text of ["Knit 28 (32) rows", "Purl 28 rounds", "Work 28 rows", "Repeat for 28 (32) rounds"]) {
+        assert.equal(find(text, "28", "rows"), text.indexOf("28"), text);
+    }
+    assert.equal(find("Cast on 48 (52)", "48", "stitches"), 8);
+});

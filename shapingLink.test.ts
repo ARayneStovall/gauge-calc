@@ -72,3 +72,29 @@ test("a decrease given as -2 isn't turned into a single event", () => {
     const section = { name: "Sleeve", stitch_count: 40, repeat_multiple: 1, row_count: 0, shaping_phases: [{ start_stitch_count: 100, stitches_per_event: -2, event_count: 30, interval_rows: 5 }] };
     assert.equal(buildShapingTargets(section, 0, 18, 18, 24, 24).find(t => t.type === "shaping_event_count")!.precomputedRescaled, 30);
 });
+
+test("a k1, p1 rib after the increases gets an even count, even from a neck read as any count", () => {
+    for (const { neck, times, chest } of SIZES) {
+        for (let sts = 12; sts <= 30; sts++) {
+            const sections = sweater(neck, times, chest);
+            sections[0]!.repeat_multiple = 1;
+            sections[2]!.repeat_multiple = 2;
+            const r = align(sections, sts, neck + 2);
+            const newNeck = r[0].new_stitch_count ?? r[1].new_start_count;
+            assert.equal(r[2].new_stitch_count % 2, 0, `${chest} at ${sts}`);
+            assert.equal(r[1].new_start_count, newNeck);
+            assert.equal((r[2].new_stitch_count - newNeck) % 2, 0);
+            assert.ok(Math.abs(newNeck - neck * sts / 18) <= 1.5, `${neck} at ${sts} gave ${newNeck}`);
+            assert.ok(Math.abs(r[2].new_stitch_count - chest * sts / 18) <= 1.5, `${chest} at ${sts} gave ${r[2].new_stitch_count}`);
+        }
+    }
+});
+
+test("a neck another part of the pattern settled isn't moved", () => {
+    const sections = sweater(48, 12, 72);
+    sections[2]!.repeat_multiple = 2;
+    (sections[0] as any).new_stitch_count = 53;
+    const r = align(sections, 20, 50);
+    assert.equal(r[0].new_stitch_count, 53);
+    assert.equal(r[2].new_stitch_count, undefined);
+});
