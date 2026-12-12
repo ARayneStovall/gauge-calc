@@ -5,9 +5,9 @@ A tool for knitters and crocheters: upload a PDF pattern and your actual gauge, 
 ## How it works
 
 1. **Extraction** — the uploaded PDF's text is pulled out along with each text fragment's position on the page (`pdfjs-dist`).
-2. **Parsing** — the raw pattern text is sent to Gemini, which extracts structured data: the pattern's gauge, and each section (ribbing, front panel, sleeve decreases, etc.) with its stitch count, row count, and repeat constraints. If the pattern lists multiple sizes, a preferred size label can be passed through so Gemini extracts counts for that size specifically (falling back to the middle/nearest size if the label isn't found).
-3. **Rescaling** — deterministic math (no LLM involved) converts each section's stitch/row counts from the pattern's gauge to the knitter's actual gauge, then rounds to the nearest count that fits the section's stitch pattern: a multiple of its repeat, plus the same leftover stitches the pattern's own count has beyond whole repeats (so a flat 2x2 rib written as 4n + 2 stays 4n + 2, and an odd row count stays odd).
-4. **Stamping** — the recalculated numbers are drawn back onto the original PDF (`pdf-lib`) at the same position as the original numbers. Each number is matched within its own section's text range, so a repeated number (e.g. the same stitch count used in both the front and back panel) only gets replaced within its own section. Within that range, `matchRules.ts` decides which occurrences really are the target: it has to be a whole number (not inside "11", "8.5", "k2tog" or a URL); in a bracketed size list like "56 (64, 72)" it has to sit in the knitter's own size's slot; and shaping counts only match in repeat sentences ("N more times", "a total of N", "every Nth round"). A number's on-page position is found by splitting the text run's true rendered width by the *font-metric* fraction of it that falls before and through the number — not a naive per-character split, which badly misjudges position in dense multi-size bracket lists like "(192) 204 (218)" where parentheses are much narrower than digits. The white cover rectangle is sized to whichever of the old or new number is wider, so a shorter replacement (e.g. "93" over "102") doesn't leave a sliver of the original visible. An optional manual x-offset nudge is available for fine-tuning.
+2. **Parsing** — the raw pattern text is sent to Gemini, which extracts structured data: the pattern's gauge, and each section (ribbing, front panel, sleeve decreases, etc.) with its stitch count, row count, and repeat constraints. If the pattern lists multiple sizes, the size being made is passed through so Gemini extracts counts for that size specifically. The website checks it first, before calling Gemini: if it isn't one of the pattern's sizes, or is left blank, the answer is the list of sizes to choose from. (The command-line scripts skip that check and fall back to a position or the middle size, so one size can be run over every pattern.)
+3. **Rescaling** — deterministic math (no LLM involved) converts each section's stitch/row counts from the pattern's gauge to the knitter's actual gauge, then rounds to the nearest count that fits the section's stitch pattern: a multiple of its repeat, plus the same leftover stitches the pattern's own count has beyond whole repeats (so a flat 2x2 rib written as 4n + 2 stays 4n + 2, and an odd row count stays odd). A sock's heel, gusset and toe are worked out together instead (`heelTurn.ts`, `toe.ts`), because their numbers depend on each other: the new heel, instep and picked-up stitches add up to the new gusset total, and decreases land on counts they can actually reach.
+4. **Stamping** — the recalculated numbers are drawn back onto the original PDF (`pdf-lib`) at the same position as the original numbers. Each number is matched within its own section's text range, so a repeated number (e.g. the same stitch count used in both the front and back panel) only gets replaced within its own section. Within that range, `matchRules.ts` decides which occurrences really are the target: it has to be a whole number (not inside "11", "8.5", "k2tog" or a URL); in a bracketed size list like "56 (64, 72)" it has to sit in the knitter's own size's slot; and shaping counts only match in repeat sentences ("N more times", "a total of N", "every Nth round"). A number's on-page position comes from the widths of the PDF's own glyphs (`stampLayout.ts`), so it stays accurate in dense multi-size lists like "(192) 204 (218)". The white box covers only the old digits, leaving the brackets, commas and other sizes beside them readable, and a new number too wide for the space is drawn slightly smaller. An optional manual x-offset nudge is available for fine-tuning.
 
 ## Known limitations
 
@@ -25,7 +25,7 @@ A tool for knitters and crocheters: upload a PDF pattern and your actual gauge, 
 
 ## Running locally
 
-You'll need a `GEMINI_API_KEY` set in your environment.
+You'll need a Gemini API key. Put it in a `.env` file in the project root (gitignored) as `GEMINI_API_KEY=...`; the server and every script load it from there. A `GEMINI_API_KEY` already set in your environment takes priority over the file.
 
 **Backend:**
 ```
@@ -43,7 +43,7 @@ npm run dev
 ```
 Runs on `http://localhost:5173`.
 
-With both running, open the frontend in your browser, upload a pattern PDF, enter your gauge (and optionally a preferred size label), and download the recalculated version. (`stampDx`, a manual x-offset nudge for fine-tuning stamp position, is a backend/CLI-only knob — see [Testing against sample patterns](#testing-against-sample-patterns) — not exposed in the UI.)
+With both running, open the frontend in your browser, upload a pattern PDF, enter your gauge and the size you're making (blank is fine for a one-size pattern), and download the recalculated version. (`stampDx`, a manual x-offset nudge for fine-tuning stamp position, is a backend/CLI-only knob — see [Testing against sample patterns](#testing-against-sample-patterns) — not exposed in the UI.)
 
 ## Deploying
 
@@ -65,6 +65,9 @@ Free tier caveats: the service spins down after inactivity, so the first request
 
 - `rescale.ts` — pure gauge-rescaling and rounding-to-repeat math.
 - `matchRules.ts` — decides which occurrences of a number in the pattern text count as a match (whole numbers, size-list slots, repeat sentences for shaping).
+- `heelTurn.ts`, `toe.ts`, `armHoles.ts`, `yoke.ts` — numbers that only work together: sock heels, gussets and toes, arm holes, and raglan yokes with their split into body and sleeves. Each checks the pattern's own arithmetic first and leaves it to the general rules if it doesn't add up.
+- `resolveSize.ts` — finds the pattern's size list and where the knitter's size sits in it.
+- `stampLayout.ts` — where a new number or note goes on the page.
 - `promptingGemini.ts` — sends pattern text to Gemini and returns structured gauge/section data.
 - `extractStampText.ts` — the core pipeline: extracts text + positions, calls the parser, matches each section to its location in the text, rescales, and stamps the corrected numbers onto the PDF. Also exports `extractStampDiagnostics`, a non-mutating variant that returns the same match/position data for debugging instead of writing to the PDF.
 - `server.ts` — Express API exposing the pipeline over HTTP.
@@ -76,7 +79,7 @@ Free tier caveats: the service spins down after inactivity, so the first request
 ```
 npm test
 ```
-Builds, then runs every `*.test.ts` with Node's built-in test runner. These cover the deterministic rules (currently `matchRules.ts`) with no LLM calls.
+Builds, then runs every `*.test.ts` with Node's built-in test runner. These cover the deterministic code (rescaling, matching, sizes, layout) with no LLM calls.
 
 ## Testing against sample patterns
 

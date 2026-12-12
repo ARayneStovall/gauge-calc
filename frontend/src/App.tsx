@@ -12,8 +12,8 @@ function App() {
   // while typing (e.g. "022") that only clears via the spinner arrows.
   const [knitterGaugeSts, setKnitterGaugeSts] = useState('');
   const [knitterGaugeRow, setKnitterGaugeRow] = useState('');
-  // Empty by default (not pre-filled "3") to match the gauge fields above —
-  // the backend already falls back to "3" when this is left blank.
+  // If this is blank or isn't one of the pattern's sizes, the backend answers
+  // with the sizes to choose from.
   const [preferredSize, setPreferredSize] = useState('');
 
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
@@ -45,6 +45,8 @@ function App() {
     }
     try {
       setError(null);
+      // So a failed try can't leave the last size's pattern there to download.
+      setDownloadUrl(null);
       setLoading(true);
       console.log('Submitting PDF', { name: pdfFile.name, size: pdfFile.size, knitterGaugeSts, knitterGaugeRow });
       var formData = new FormData();
@@ -62,7 +64,9 @@ function App() {
       console.log('Response status', response.status, response.headers.get('content-type'));
       if (!response.ok) {
         const text = await response.text().catch(() => 'no body');
-        throw new Error(`Server error: ${response.status} ${text}`);
+        // The backend writes these for the knitter; anything else is a fault.
+        const isForKnitter = [413, 422, 503].includes(response.status);
+        throw new Error(isForKnitter ? text : `Server error: ${response.status} ${text}`);
       }
 
       var pdfBlob = await response.blob();
@@ -110,8 +114,8 @@ function App() {
         </div>
 
         <div className="field">
-          <label htmlFor="size-input">Preferred size label</label>
-          <input id="size-input" type="text" placeholder="e.g. 3 or M" value={preferredSize} onChange={handlePreferredSizeChange} />
+          <label htmlFor="size-input">Size you're making</label>
+          <input id="size-input" type="text" placeholder="e.g. M, 3 or 6-12 mo" value={preferredSize} onChange={handlePreferredSizeChange} />
         </div>
 
         <button className="primary-button" onClick={handleSubmit} disabled={loading || pdfFile === null}>
