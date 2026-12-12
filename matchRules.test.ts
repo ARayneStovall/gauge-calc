@@ -146,3 +146,20 @@ test("needle sizes and measurements aren't counts", () => {
     assert.deepEqual(accepted("With 4mm needles", "4", "rows", null), []);
     assert.deepEqual(accepted("until it measures 15 (17, 18) cm", "17", "stitches", sizes(2, 3)), []);
 });
+
+test("inches, fractions and every way of writing a needle size aren't counts", () => {
+    for (const text of ["measures 8” from", 'measures 8" from', "for 8 in. from", "for 8½” from", "for 8 1/2” from", "US #8 needles", "US size 8 needles", "#8 needles", "size 8 needles", "UK no. 8 needles"]) {
+        const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null };
+        assert.equal(isAcceptableMatch(context, text.indexOf("8"), "8", "stitches"), false, text);
+    }
+    for (const text of ["cast on 8 sts", "work 8 in pattern", "k8, p2", "8 (10, 12) sts"]) {
+        const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null };
+        assert.equal(isAcceptableMatch(context, text.indexOf("8"), "8", "stitches"), true, text);
+    }
+});
+
+test("the row a section is worked to is a length, not a label", () => {
+    const accepts = (text: string) => isAcceptableMatch({ patternText: text, slots: findSizeListSlots(text), resolved: null }, text.indexOf("36"), "36", "rows");
+    for (const text of ["Continue in pattern through Round 36.", "Work until you have completed Row 36.", "ending with Row 36."]) assert.equal(accepts(text), true, text);
+    for (const text of ["Round 36: knit", "Row 36 (WS): purl", "go back to row 36.", "Repeat from Row 1 through Row 36.", "Work until Round 36: knit"]) assert.equal(accepts(text), false, text);
+});

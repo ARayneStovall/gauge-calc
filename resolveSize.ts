@@ -7,6 +7,8 @@
 // just "find this list, count to this label" — exactly the kind of counting
 // task deterministic code does perfectly and an LLM does inconsistently.
 
+import { findSizeListSlots } from "./matchRules.js";
+
 export interface ResolvedSize {
     position: number;
     totalSizes: number;
@@ -97,7 +99,7 @@ function findSizeLabelList(patternText: string): string[] | null {
 // (Petty_Harbour is exactly this: its only size list is under a "FINISHED
 // MEASUREMENTS (FOOT CIRCUMFERENCE)" heading). Looks for a run of at least
 // two adjacent "LABEL - measurement" pairs and returns the labels in order.
-const MEASUREMENT_PAIR_REGEX = /(\d{1,2}X{1,2}L|X{0,3}[SML])\s*[-–]\s*\d+(?:\.\d+)?/gi;
+const MEASUREMENT_PAIR_REGEX = /(?<![\w])(\d{1,2}X{1,2}L|X{0,3}[SML])\s*[-–]\s*\d+(?:\.\d+)?/gi;
 
 function findMeasurementTableLabelList(patternText: string): string[] | null {
     const matches = [...patternText.matchAll(MEASUREMENT_PAIR_REGEX)];
@@ -223,9 +225,15 @@ function normalizeLabel(label: string): string {
         .replace(/^(x{2,})([sl])$/, (_, xs: string, end: string) => `${xs.length}x${end}`);
 }
 
+interface SizeList {
+    labels: string[];
+    categoryMarkers?: Record<string, number> | undefined;
+    named: boolean;
+}
+
 // The pattern's sizes, in order, or null if no list can be read. `named` marks
 // the last strategy's, which resolveSizePosition treats more carefully.
-function findSizeList(patternText: string): { labels: string[]; categoryMarkers?: Record<string, number> | undefined; named: boolean } | null {
+function findSizeList(patternText: string): SizeList | null {
     // Tried first: a "sizing:" heading is a stronger, more specific signal of
     // the pattern's authoritative full size list than a bare "size"/"sizes"
     // mention anywhere in the text (findSizeLabelList's anchor). Without this
@@ -240,19 +248,55 @@ function findSizeList(patternText: string): { labels: string[]; categoryMarkers?
     return named && { labels: named, named: true };
 }
 
-function findLabelIndex(labels: string[], size: string): number {
-    const wanted = normalizeLabel(size);
-    return labels.findIndex(l => normalizeLabel(l) === wanted);
+// The "adult" or "child" a size is listed under, when the pattern marks where
+// each begins ("Child S (M, L, Adult S, M, L)").
+function categoryAt(list: SizeList, index: number): string | null {
+    const started = Object.entries(list.categoryMarkers ?? {}).filter(([, start]) => start <= index);
+    return started.sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 }
 
-// The sizes to choose from when `size` isn't one of the pattern's, or null if it
-// is or the pattern has no list to check against. Stricter than
-// resolveSizePosition, which falls back to a position or the middle size so the
-// test scripts can run one size over every pattern: a knitter shouldn't get
-// another size without being told.
+// Where a size is in the list: more than one place if the pattern uses the
+// label twice and it's given without "Adult" or "Child".
+function findLabelIndexes(list: SizeList, size: string): number[] {
+    const all = list.labels.map((_, i) => i);
+    const matching = (label: string) => all.filter(i => normalizeLabel(list.labels[i]!) === normalizeLabel(label));
+    const exact = matching(size);
+    if (exact.length > 0) return exact;
+    const [, category, label] = /^\s*(?:size\s+)?(adult|child)\s+(.+)$/i.exec(size) ?? [];
+    if (!category || !label) return [];
+    // Only adult sizes go without saying: a pattern that never mentions
+    // children has no "Child S".
+    const adultOnly = !list.categoryMarkers || Object.keys(list.categoryMarkers).length === 0;
+    if (adultOnly) return category.toLowerCase() === "adult" ? matching(label) : [];
+    return matching(label).filter(i => categoryAt(list, i) === category.toLowerCase());
+}
+
+// Fewest size lists in the instructions as long as the list of sizes before
+// it's trusted enough to turn a knitter away. "US size 7/8 needles" can look
+// like two sizes, but then nothing else in the pattern comes in twos.
+const FEWEST_MATCHING_LISTS = 2;
+
+function isUsedInPattern(patternText: string, totalSizes: number): boolean {
+    const lists = new Set<number>();
+    for (const slot of findSizeListSlots(patternText).values()) if (slot.length === totalSizes) lists.add(slot.listStart);
+    return lists.size >= FEWEST_MATCHING_LISTS;
+}
+
+// The sizes to choose from when `size` isn't one of the pattern's, or could be
+// two of them. Null if it's clear, or the pattern has no list to check against.
+// Stricter than resolveSizePosition, which falls back to a position or the
+// middle size so the test scripts can run one size over every pattern: a
+// knitter shouldn't get another size without being told.
 export function sizesToChooseFrom(patternText: string, size: string): string[] | null {
     const list = findSizeList(patternText);
-    return list && findLabelIndex(list.labels, size) === -1 ? list.labels : null;
+    if (!list || findLabelIndexes(list, size).length === 1 || !isUsedInPattern(patternText, list.labels.length)) return null;
+    const names = list.labels.map((label, i) => {
+        const category = categoryAt(list, i);
+        const isRepeated = list.labels.filter(other => normalizeLabel(other) === normalizeLabel(label)).length > 1;
+        return isRepeated && category ? `${category[0]!.toUpperCase()}${category.slice(1)} ${label}` : label;
+    });
+    // Sizes that can't be told apart can't be chosen between.
+    return new Set(names.map(normalizeLabel)).size === names.length ? names : null;
 }
 
 // Returns null when no confident size list can be parsed by any strategy —
@@ -263,7 +307,7 @@ export function resolveSizePosition(patternText: string, preferredSizeLabel: str
     if (!list) return null;
     const { labels, categoryMarkers } = list;
 
-    const exactIndex = findLabelIndex(labels, preferredSizeLabel);
+    const exactIndex = findLabelIndexes(list, preferredSizeLabel)[0] ?? -1;
     if (exactIndex !== -1) {
         return { position: exactIndex + 1, totalSizes: labels.length, labels, matchedLabel: labels[exactIndex]!, categoryMarkers };
     }

@@ -47,6 +47,11 @@ app.post("/api/rescale", upload.single("pdf"), async function (req, res) {
         if (req.file === undefined) {
             throw new Error("no file found");
         }
+        // A blank field arrives as 0, which would rescale every count to nothing.
+        if (![knitterGaugeSts, knitterGaugeRow].every(gauge => Number.isFinite(gauge) && gauge > 0)) {
+            res.status(422).send("Enter your stitches and rows per 4 inches. Both need to be more than 0.");
+            return;
+        }
         await checkPreferredSize(req.file.buffer, preferredSize);
         // Only a pattern without a size list gets this far with no size.
         const pdfBytes = await extractAndStamp(req.file.buffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize || "3");
