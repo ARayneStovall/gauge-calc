@@ -29,9 +29,21 @@ The code's comments, the tests, the pull request and the approved stamp key may 
 1. **Read the pattern first.** Before the code or tests, read the PDF's gauge, sizes and instructions. Write down the arithmetic that links the numbers: cast-on, increases, stitches on hold, underarms, body, sleeves, decreases, cuffs. Check it against every printed size. A printed size that doesn't fit is either a mistake in the pattern or a mistake in your arithmetic, so find out which.
 2. **Work out what the stitch pattern needs.** Write out the actual stitches of each section, round by round through the shaping, and across every join. Don't settle for "the total divides by 4". A total can divide evenly while the stitches at a seam, raglan line or underarm don't line up.
 3. **Read the code and tests.** Compare each rule with yours. Wherever the code allows more counts than you do, or fewer, one of you is wrong.
-4. **Sweep the gauges with a script.** Import the built module and run every size over about 16 to 30 stitches, with rows from 1.15 to 1.45 times the stitches. For thick or fine yarn, center the range on the pattern's own gauge. Write your checks from your own arithmetic. Don't copy the assertions from the tests.
+4. **Sweep the gauges with a script.** Import the built module and run every size over about 16 to 30 stitches, with rows from 1.15 to 1.45 times the stitches. For thick or fine yarn, center the range on the pattern's own gauge. Do the counting yourself:
+   - Use the module only to get the new numbers that would be stamped. Work out every total, length and leftover from those with your own code, starting from the pattern's instructions.
+   - Don't call the module's counting helpers (such as `ribRaglanCounts`) in a check, and don't copy the tests' assertions. If a helper is wrong, a check that uses it will agree with it.
+   - First run your checks on the printed numbers of every size. They should pass, apart from the pattern's own mistakes.
 5. **Follow the knitter.** For one size at the pattern's gauge, one tighter and one looser, read the instructions from start to finish with the new numbers in place. This is where leftover printed numbers and contradictions show up.
-6. **Try to disprove each finding.** Work the failing case by hand before you report it.
+6. **Look at the stamped pages.** Reading the stamped text isn't enough. Stamp the PDF at two gauges, one tighter and one looser, including one that adds a note if there is one. Turn every page with a stamp or note into an image, and open each image with Read. See "Making page images" below.
+7. **Try to disprove each finding.** Work the failing case by hand before you report it.
+
+### Making page images
+
+There's no PDF-to-image tool on this Mac besides `sips`, which only converts a file's first page. So save each page as its own PDF first. In a script in your temp folder:
+
+- Import `stampPattern` from the built `extractStampText.js` and call `stampPattern(pdfBuffer, sts, rows, 0, size, parse)`. Always pass `parse`: without it the app makes a paid AI call. Use a `run-*-parse.json` made at that size, from the pattern's folder in `testRuns/` or `scoreRuns/`. If there isn't one, write a small parse by hand with the pattern's gauge and one section, and say so in the report.
+- It returns `pdfBytes`, `stamps` and `notes`. Each stamp and note has a `page`, counted from 1.
+- Copy each of those pages into a new PDF with `pdf-lib`, then run `sips -s format png --resampleWidth 1600 page-4.pdf --out page-4.png`.
 
 ## What to check
 
@@ -54,10 +66,25 @@ The code's comments, the tests, the pull request and the approved stamp key may 
 - The pattern's slope is kept. Extra or skipped rounds are spread evenly through the shaping, not bunched at one end.
 - Any stitch or instruction the pattern doesn't use is explained in a note.
 
+**It reads clearly on the page**
+- Each new number sits where the old one was, in line with its neighbors, with no slivers of old digits showing.
+- It doesn't cover or touch other text. Look closely at tight size lists, lines with double spaces, and text that appears more than once on a page.
+- Notes are readable, close to the instruction they change, and don't overlap anything.
+
 **It leaves the right things alone**
 - At the pattern's own gauge nothing changes, apart from corrections to mistakes in the pattern.
 - Needle sizes, marker names (M4), round labels, years and links are never stamped.
 - The module doesn't take over other patterns. Numbers that don't add up, and gauges that can't be fitted or are mistyped, go to the general rules.
+
+## Already accepted
+
+The owner has decided these are fine. Don't report them as findings unless they go past the limit given:
+
+- Sleeve decreases that end up to 2 inches before or after where the pattern's do.
+- In the Roomy Raglan, an underarm up to 1.1 inches wider than the pattern's, which makes up width so the yoke keeps its depth.
+- Ordinals that keep their printed ending, such as "4rd".
+
+A limit written only in the code or tests hasn't been accepted. Judge it like any other rule.
 
 ## Report
 
@@ -70,6 +97,6 @@ Your report goes to the main session, which passes it on to the project's owner.
 - **Suggested fix**, with any numbers the owner needs to approve.
 - **Confidence:** confirmed by hand or by script, or only suspected.
 
-Then list what you checked and found sound, with the gauges and sizes covered, and anything you couldn't check. Keep mistakes in the published pattern separate from mistakes in the code.
+Then list what you checked and found sound, with the gauges, sizes and page images covered, and anything you couldn't check. Keep mistakes in the published pattern separate from mistakes in the code.
 
 If nothing is wrong, say so. Don't pad the report with style remarks or unlikely cases. Leave out code style unless it hides a wrong number.
