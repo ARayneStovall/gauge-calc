@@ -28,6 +28,16 @@ test("a justified run puts its extra width in the spaces", () => {
     assert.ok(Math.abs(edges[3]! - (12 + 2.5 + 5)) < 1e-9);
 });
 
+test("a double space is put where it was drawn, not spread over the line", () => {
+    // Read as "(9) 11 (9) 9", with two spaces drawn before the last 9.
+    const edges = characterEdges("(9) 11 (9) 9", widthOf("(9) 11 (9)  9"), 10, FONT, noFallback, "13 (9) 11 (9)  9 11");
+    assert.ok(Math.abs(edges[4]! - widthOf("(9) ")) < 1e-9);
+    assert.ok(Math.abs(edges[11]! - widthOf("(9) 11 (9)  ")) < 1e-9);
+    // A justified line is wider than its double space explains, so it's still spread.
+    const justified = characterEdges("(9) 11 (9) 9", widthOf("(9) 11 (9) 9") + 15, 10, FONT, noFallback, "(9) 11 (9)  9");
+    assert.ok(Math.abs(justified[4]! - (widthOf("(9) ") + 5)) < 1e-9);
+});
+
 test("a character the font has no width for uses the fallback", () => {
     assert.deepEqual(characterEdges("1x", 10, 10, FONT, () => 4), [0, 6, 10]);
 });

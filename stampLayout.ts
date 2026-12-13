@@ -8,8 +8,10 @@ import { OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 // far enough off to leave half a digit showing beside the new one.
 export type GlyphWidths = Map<string, Map<string, number>>;
 
-export async function readGlyphWidths(page: any): Promise<GlyphWidths> {
+// `drawn` is everything the page draws, in order, with any double spaces.
+export async function readGlyphs(page: any): Promise<{ widths: GlyphWidths; drawn: string }> {
     const widths: GlyphWidths = new Map();
+    let drawn = "";
     const operators = await page.getOperatorList();
     let current: Map<string, number> | undefined;
     operators.fnArray.forEach((fn: number, i: number) => {
@@ -20,19 +22,30 @@ export async function readGlyphWidths(page: any): Promise<GlyphWidths> {
         } else if (fn === OPS.showText && current) {
             for (const glyph of args[0]) {
                 // Plain numbers in the list are kerning adjustments.
-                if (glyph && typeof glyph === "object" && !current.has(glyph.unicode)) current.set(glyph.unicode, glyph.width);
+                if (!glyph || typeof glyph !== "object") continue;
+                drawn += glyph.unicode;
+                if (!current.has(glyph.unicode)) current.set(glyph.unicode, glyph.width);
             }
         }
     });
-    return widths;
+    return { widths, drawn };
+}
+
+// How many spaces were drawn for each one in a run. The text comes with double
+// spaces made single, though the run's width still counts both.
+function spacesDrawn(str: string, drawn: string): number[] {
+    // These weren't made single, and would be slow to look for.
+    if (str.includes("  ")) return [];
+    const source = str.split(/( )/).map(part => part === " " ? "( +)" : part.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)).join("");
+    return new RegExp(source).exec(drawn)?.slice(1).map(spaces => spaces.length) ?? [];
 }
 
 // The x offset of every character boundary in a text run, from 0 to the run's
 // true width. Whatever the glyph widths leave over is spread across the
 // spaces when the run was stretched (justified text), and otherwise evenly
 // across the characters (letter spacing). `fallback` measures characters the
-// page's own font has no width for.
-export function characterEdges(str: string, runWidth: number, fontSize: number, glyphs: Map<string, number> | undefined, fallback: (char: string) => number): number[] {
+// page's own font has no width for. `drawn` is the page's text (see readGlyphs).
+export function characterEdges(str: string, runWidth: number, fontSize: number, glyphs: Map<string, number> | undefined, fallback: (char: string) => number, drawn = ""): number[] {
     const chars = [...str].flatMap(char => char.length === 1 ? [char] : char.split(""));
     const widths = chars.map(char => {
         const width = glyphs?.get(char) ?? (char === " " ? glyphs?.get(" ") : undefined);
@@ -40,7 +53,16 @@ export function characterEdges(str: string, runWidth: number, fontSize: number, 
     });
     const total = widths.reduce((sum, w) => sum + w, 0);
     const spaces = chars.filter(char => char === " ").length;
-    const leftover = runWidth - total;
+    let leftover = runWidth - total;
+    // A double space goes where it was drawn, if that explains the extra width.
+    const repeats = leftover > 0 && drawn ? spacesDrawn(str, drawn) : [];
+    const spaceWidth = spaces > 0 ? widths[chars.indexOf(" ")]! : 0;
+    const extra = repeats.reduce((sum, n) => sum + n - 1, 0) * spaceWidth;
+    if (extra > 0 && Math.abs(leftover - extra) < spaceWidth / 2) {
+        leftover -= extra;
+        let space = 0;
+        chars.forEach((char, i) => { if (char === " ") widths[i] = repeats[space++]! * spaceWidth; });
+    }
     const intoSpaces = leftover > 0 && spaces > 0;
 
     const edges = [0];
