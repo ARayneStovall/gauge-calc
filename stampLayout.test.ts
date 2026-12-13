@@ -84,6 +84,9 @@ test("a note with no room by its line goes at the end of the paragraph", () => {
     const spot = placeNote(anchor, [...paragraph, ...column], 122, 9.9)!;
     assert.ok(spot.y < 207.8 - 9 && spot.y > 207.8 - 23, `y ${spot.y}`);
     assert.ok(spot.x >= 72 && spot.x + 122 <= 217.1, `x ${spot.x}`);
+    // It keeps clear of a column close by on the left as well.
+    assert.equal(placeNote(anchor, [...paragraph, ...column], 140, 9.9)?.x, 77);
+    assert.equal(placeNote(anchor, [...paragraph, ...column, box(38, 190, 28)], 140, 9.9), null);
     // Something straight after the paragraph leaves nowhere to go.
     const below = [box(72, 194.3, 205), box(72, 180.8, 205), box(72, 167.3, 205), box(72, 153.8, 205)];
     const columnBelow = [box(349, 181.1, 149), box(349, 167.6, 149), box(349, 154.1, 149), box(349, 140.6, 149)];

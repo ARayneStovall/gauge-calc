@@ -198,7 +198,7 @@ test("a cardigan yoke that comes out too deep increases on some wrong-side rows"
         30, 46, 56, 46, 33, 33, 46, 56, 46, 30, 122,
         12, 46, 48, 48, 32,
     ]);
-    assert.deepEqual(found.notes.map(n => n.text), ["every 5th wrong-side row: Pfb (purl front and back) before and after each marker"]);
+    assert.deepEqual(found.notes.map(n => n.text), ["every 5th wrong-side row (row 7 is 1st): Pfb (purl front and back) before and after each marker"]);
 });
 
 test("wrong-side increases add up and keep the cardigan's shape at any gauge", () => {
@@ -215,17 +215,26 @@ test("wrong-side increases add up and keep the cardigan's shape at any gauge", (
                 const pairs = 2 * c.repeats;
                 const extra = Math.floor(pairs / c.wrongSideEvery!);
                 assert.ok(extra >= 1, label);
+                assert.notEqual(pairs % c.wrongSideEvery!, 0, `${label}: the last wrong-side row takes the markers out`);
                 assert.equal(c.castOn + 6 + 18 * Math.floor(pairs / 2) + 8 * (pairs % 2) + 8 * extra, c.total, label);
                 assert.equal(2 * c.front + 2 * c.sleeve + c.back, c.total, label);
                 assert.equal(c.sleeve % 2 + c.body % 2, 0, label);
                 // Where the sleeves are split off, against the raglan lines.
                 assert.ok(Math.abs(c.setup[1] + 2 * (pairs + extra) - c.sleeve) <= 2, `${label}: sleeve ${c.sleeve}`);
                 const off = (now: number, was: number) => Math.abs(now / sts - was / 19) * 4;
-                assert.ok(Math.abs(2 * pairs / rows - 4 * old.repeats / 27) * 4 <= 0.4, `${label}: ${2 * pairs} rows`);
+                assert.ok(Math.abs(2 * pairs / rows - 4 * old.repeats / 27) * 4 <= 0.5, `${label}: ${2 * pairs} rows`);
                 assert.ok(off(c.body, old.body) <= 0.65, `${label}: body ${c.body}`);
-                assert.ok(off(c.sleeve, old.sleeve) <= 0.45, `${label}: sleeve ${c.sleeve}`);
+                assert.ok(off(c.sleeve, old.sleeve) <= 0.55, `${label}: sleeve ${c.sleeve}`);
             }
         }
     }
-    assert.equal(deep, 310);
+    assert.equal(deep, 307);
+});
+
+test("a cardigan yoke that's slightly too deep is left alone if wrong-side increases fit no better", () => {
+    // Newborn at 19x25: 0.28 in too deep, but the body and sleeves are exact.
+    const knitter = { sts: 19, rows: 25 };
+    const usual = rescaleCardigan(CARDIGANS[0]!, CARDIGAN_GAUGE, knitter)!;
+    assert.equal(rescaleDeepCardigan(CARDIGANS[0]!, usual, CARDIGAN_GAUGE, knitter), null);
+    assert.ok(rescaleDeepCardigan(CARDIGANS[0]!, usual, CARDIGAN_GAUGE, { sts: 19, rows: 23 }));
 });

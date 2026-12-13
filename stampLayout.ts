@@ -148,7 +148,12 @@ export function placeNote(anchor: TextBox, boxes: TextBox[], width: number, size
         }
         // Too close to the next column, a note reads as part of it.
         const clearance = on === 0 ? 0 : 2 * NOTE_GAP;
-        const spot = spots.find(({ x, y }) => x >= marginLeft && x + width <= marginRight && !texts.some(box => overlaps({ x, y, width: width + clearance, size }, box)));
+        const spot = spots.find(({ x, y }) => {
+            // Past the start of its line, what's to the left is its own column.
+            const before = x - left < clearance ? clearance : 0;
+            const space = { x: x - before, y, width: before + width + clearance, size };
+            return x >= marginLeft && x + width <= marginRight && !texts.some(box => overlaps(space, box));
+        });
         if (spot) return spot;
 
         const next: TextBox | undefined = texts

@@ -143,7 +143,8 @@ function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): 
     const sleeve = rescaleSleeve(yoke.arm, fresh.arm, decreases[0]!.value, every[0]!.value, pattern, knitter);
     p.add(every[0], every[0]!.value, sleeve.every);
     p.add(decreases[0], decreases[0]!.value, sleeve.decreases);
-    // FLAX needs no note: it says to work on until the yoke measures enough.
+    // FLAX needs no note either way: it says to work on until the yoke measures
+    // enough, and its increases don't go past that depth.
     const plainRounds = plainRoundsToAdd(2 * yoke.rounds, 2 * fresh.rounds, pattern, knitter);
     const notes = plainRounds ? [{ offset: total[0]!.offset, text: `+ ${plainRounds} plain rounds before dividing` }]
         : skip ? everyRepeat.map(([repeat]) => ({ offset: repeat!.offset, text: `skip round 2 every ${ordinal(skip.every)} time` }))
@@ -296,7 +297,8 @@ export function rescaleCardigan(old: Cardigan, pattern: Gauge, knitter: Gauge): 
     return best && best.cuff < best.sleeve + UNDERARM_PICKUP ? best : null;
 }
 
-// The same cardigan when its yoke comes out too deep, or null if it doesn't.
+// The same cardigan when its yoke comes out too deep, or null if it doesn't or
+// if this fits no better.
 // Every right-side row already increases, so a few wrong-side rows do too,
 // evenly spread to keep the raglan lines straight. The neck edges stay out of
 // those, which leaves the V at the pattern's slope. Depth, body and sleeves are
@@ -307,21 +309,25 @@ export function rescaleDeepCardigan(old: Cardigan, fresh: Cardigan, pattern: Gau
     const ratio = knitter.sts / pattern.sts;
     const inches = (count: number, ideal: number) => (count - ideal) / knitter.sts;
 
+    const misfit = (rows: number, body: number, sleeve: number) =>
+        2 * ((rows - idealRows) / knitter.rows) ** 2 + inches(body, old.body * ratio) ** 2 + 2 * inches(sleeve, old.sleeve * ratio) ** 2;
+
     let best: Cardigan | null = null;
-    let bestError = Infinity;
+    let bestError = misfit(ROWS_PER_REPEAT * fresh.repeats, fresh.body, fresh.sleeve);
     const nearest = Math.round(idealRows / 2);
     // Each repeat has two right-side rows, and as many wrong-side ones.
     for (let pairs = Math.max(2, nearest - 1); pairs <= nearest + 1; pairs++) {
         // Not so few that plain rows would have to go back in.
         if (plainRoundsToAdd(ROWS_PER_REPEAT * old.repeats, 2 * pairs, pattern, knitter)) continue;
-        const depthOff = (2 * pairs - idealRows) / knitter.rows;
-        for (let every = 2; every <= pairs; every++) {
+        for (let every = 2; every < pairs; every++) {
+            // The last wrong-side row takes the markers out, so it can't increase.
+            if (pairs % every === 0) continue;
             const total = fresh.castOn + 2 * BAND + BOTH_INCREASES * Math.floor(pairs / 2) + FIRST_INCREASE * (pairs % 2 + Math.floor(pairs / every));
             for (let sleeve = 2; 2 * sleeve < total; sleeve += 2) {
                 const body = total - 2 * sleeve;
                 const front = Math.round(old.front * body / old.body);
                 if (front <= BAND || body <= 2 * front || fresh.cuff >= sleeve + UNDERARM_PICKUP) continue;
-                const error = 2 * depthOff ** 2 + inches(body, old.body * ratio) ** 2 + 2 * inches(sleeve, old.sleeve * ratio) ** 2;
+                const error = misfit(2 * pairs, body, sleeve);
                 if (error < bestError) [best, bestError] = [{ ...fresh, repeats: pairs / 2, total, front, sleeve, back: body - 2 * front, body, wrongSideEvery: every }, error];
             }
         }
@@ -393,9 +399,10 @@ function readCardigan(context: MatchContext, pattern: Gauge, knitter: Gauge): Yo
     const newRows = ROWS_PER_REPEAT * fresh.repeats;
     const plainRows = 2 * Math.round(plainRoundsToAdd(rows, newRows, pattern, knitter) / 2);
     const steps = [...(Number.isInteger(fresh.repeats) ? [] : ["stop after row 7"]), ...(plainRows ? [`+ ${plainRows} plain rows before dividing`] : [])];
+    // Row 5 is a wrong-side row too, so the note says where to count from.
     const notes = [
         ...(steps.length ? [steps.join(", ")] : []),
-        ...(fresh.wrongSideEvery ? [`every ${ordinal(fresh.wrongSideEvery)} wrong-side row: Pfb (purl front and back) before and after each marker`] : []),
+        ...(fresh.wrongSideEvery ? [`every ${ordinal(fresh.wrongSideEvery)} wrong-side row (row 7 is 1st): Pfb (purl front and back) before and after each marker`] : []),
     ];
     const found = result(p, [
         [old.castOn, fresh.castOn], [old.total, fresh.total], [old.body, fresh.body],
