@@ -12,7 +12,8 @@ interface KeyEntry {
     // the text shifts.
     near: string;
     // Which copy this is, and of how many, if those words are repeated. Filled in
-    // when drafting; without it a number that moves has to be checked again.
+    // when drafting; without it, a number that moves can only be
+    // followed if its words aren't repeated.
     copy?: number;
     copies?: number;
     // Not scored until someone has checked it.
@@ -84,11 +85,16 @@ export function scoreStamps(key: StampKey, stamped: Stamped): StampScore {
             score.mistakes.push(`wrong: page ${page}, ${from} should be ${to}, got ${got} ("${near}")`);
         }
     }
-    for (const { numberOffset, page, originalNumber, rescaledNumber, text } of stamped.stamps) {
-        const from = readNumber(originalNumber);
-        if (keyed.has(numberOffset) || rescaledNumber === from) continue;
-        // It may be the one that went missing, so there's no telling if it's right.
-        if (key.lost?.some(entry => !("text" in entry) && entry.from === from)) continue;
+    const extras = stamped.stamps.filter(s => !keyed.has(s.numberOffset) && s.rescaledNumber !== readNumber(s.originalNumber));
+    // One of them may be a number that went missing, so there's no telling if
+    // it's right. Each missing number accounts for one at most.
+    for (const entry of key.lost ?? []) {
+        if ("text" in entry) continue;
+        const same = extras.filter(s => readNumber(s.originalNumber) === entry.from);
+        const likeliest = same.find(s => s.rescaledNumber === entry.to && s.page === entry.page) ?? same.find(s => s.rescaledNumber === entry.to) ?? same[0];
+        if (likeliest) extras.splice(extras.indexOf(likeliest), 1);
+    }
+    for (const { page, originalNumber, rescaledNumber, text } of extras) {
         score.extra++;
         score.mistakes.push(`extra: page ${page}, ${originalNumber} should stay, got ${rescaledNumber} ("${text.trim()}")`);
     }
@@ -115,8 +121,8 @@ export function scoreStamps(key: StampKey, stamped: Stamped): StampScore {
             score.mistakes.push(`missing note: page ${page}, "${text}"`);
         }
     });
+    for (const entry of key.lost ?? []) if ("text" in entry) take(n => n.text === entry.text);
     for (const { page, text } of unpaired) {
-        if (key.lost?.some(entry => "text" in entry && entry.text === text)) continue;
         score.extra++;
         score.mistakes.push(`extra note: page ${page}, "${text}"`);
     }
@@ -150,7 +156,10 @@ export function followMovedEntries(key: StampKey, patternText: string): StampKey
     const now = numbersByWords(patternText);
     const newOffset = ({ near, copy, copies }: KeyEntry): number | undefined => {
         const places = now.get(near) ?? [];
-        return copy !== undefined && places.length === copies ? places[copy - 1] : undefined;
+        if (copy !== undefined) return places.length === copies ? places[copy - 1] : undefined;
+        // Added by hand, so there's no telling copies apart.
+        const isOnly = places.length === 1 && new Set([...key.stamps, ...key.notes].filter(e => e.near === near).map(e => e.offset)).size === 1;
+        return isOnly ? places[0] : undefined;
     };
 
     const lost = [...(key.lost ?? [])];
