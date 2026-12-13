@@ -70,6 +70,7 @@ Free tier caveats: the service spins down after inactivity, so the first request
 - `collarYoke.ts` — cardigans picked up from a garter collar (Harvest, up to adult L): the collar, yoke, body and sleeves, worked out together. If the yoke would come out too shallow, or its start too far from the pattern's width, it can leave out the fast increase rows and add a note.
 - `hatCrown.ts` — one-size hats closed with a square crown (My Baker's Hat): the cast-on that fits the rib and the crown's sections, and how many stitches that leaves at the top.
 - `measuredRaglan.ts` — one-size raglans whose yoke is knit to a length (Roomy Raglan): how many increases fit in it at the knitter's gauge, the underarms that make up the rest of the width, and everything that follows.
+- `ribRaglan.ts` — raglans in k2, p2 rib from neck to hem (Copper Crest): the cast-on, increases and underarms are chosen together so the rib never breaks, and the pattern's own slips in Rounds 4–5 and size 4's sleeves are put right.
 - `resolveSize.ts` — finds the pattern's size list and where the knitter's size sits in it.
 - `stampLayout.ts` — where a new number or note goes on the page.
 - `stampScore.ts` — compares what was stamped with a checked stamp key, for `npm run score`.

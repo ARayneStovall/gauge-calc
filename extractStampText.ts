@@ -12,7 +12,7 @@ import { extraTurnCenter, extraTurnHeel, flapRows, gussetFromHeel, rescaleHeelTu
 import { rescaleToeEnd, toeRounds } from "./toe.js";
 import { findAcceptableNumberIndex, findSizeListSlots, isAcceptableMatch, isMoreTimes, type MatchContext } from "./matchRules.js";
 import { resolveSizePosition, sizesToChooseFrom } from "./resolveSize.js";
-import { characterEdges, layoutStamp, placeInMargin, placeNote, readGlyphWidths } from "./stampLayout.js";
+import { characterEdges, layoutStamp, placeInMargin, placeNote, readGlyphs, spacesDrawn } from "./stampLayout.js";
 const DEBUG = process.env.DEBUG === "1";
 
 // Thrown when a PDF yields too little (or no) extracted text to plausibly
@@ -1406,7 +1406,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         // number's own section's character range, and work out where its
         // replacement goes. Drawing happens in a second pass.
         const candidates: Array<any> = [];
-        const glyphWidths = await readGlyphWidths(page);
+        const { widths: glyphWidths, drawn } = await readGlyphs(page);
+        const repeats = new Map(spacesDrawn(textContent.items.map((item: any) => item.str ?? ""), drawn).map((spaces, i) => [textContent.items[i], spaces]));
 
         textContent.items.forEach((item: any, idx: number) => {
             const itemInfo = pageItemInfos[idx];
@@ -1437,7 +1438,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
                 const originalNumberText = String(target.numStsPtrn);
                 const layout = layoutStamp(
                     str, substringIndex, substringIndex + originalNumberText.length,
-                    characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), char => font.widthOfTextAtSize(char === "\uFFFD" ? " " : char, fontSize)),
+                    characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), char => font.widthOfTextAtSize(char === "\uFFFD" ? " " : char, fontSize), repeats.get(item)),
                     item.transform[4], item.transform[5], fontSize, font.widthOfTextAtSize(String(stsRescaled), fontSize)
                 );
                 candidates.push({ layout, baselineY: item.transform[5], stsRescaled });
@@ -1467,7 +1468,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             const fontSize = Math.hypot(first.item.transform[0], first.item.transform[1]) || 10;
             const str = parts.map((p: any) => p.item.str).join("");
             const edges = parts.flatMap(({ item }: any, i: number) => {
-                const own = characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), char => font.widthOfTextAtSize(char === "\uFFFD" ? " " : char, fontSize));
+                const own = characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), char => font.widthOfTextAtSize(char === "\uFFFD" ? " " : char, fontSize), repeats.get(item));
                 return (i === parts.length - 1 ? own : own.slice(0, -1)).map(x => x + item.transform[4] - first.item.transform[4]);
             });
             return { str, edges, fontSize, from: offset - first.start, start: first.start, x: first.item.transform[4], y: first.item.transform[5] };
