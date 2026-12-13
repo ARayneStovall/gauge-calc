@@ -1,6 +1,8 @@
 // Compares what was stamped on a PDF with a stamp key: the numbers and notes a
 // person has checked for one pattern, size and gauge. Used by npm run score.
 
+import { allNumbers, numberAt, readNumber } from "./numberWords.js";
+
 interface KeyEntry {
     page: number;
     // Where the number is in the pattern's text. A note's is the one it's about.
@@ -9,15 +11,21 @@ interface KeyEntry {
     // The words around it, for whoever is checking, and for finding it again if
     // the text shifts.
     near: string;
+    // Which copy this is, and of how many, if those words are repeated. Filled in
+    // when drafting; without it a number that moves has to be checked again.
+    copy?: number;
+    copies?: number;
     // Not scored until someone has checked it.
     approved: boolean;
 }
 
 export interface KeyStamp extends KeyEntry {
+    // The same as "from" if the number should stay as it is.
     to: number;
 }
 
 export interface KeyNote extends KeyEntry {
+    // Empty if there shouldn't be one.
     text: string;
 }
 
@@ -48,12 +56,10 @@ export interface StampScore {
     mistakes: string[];
 }
 
-const numberAt = (patternText: string, offset: number) => (/\d/.test(patternText[offset - 1] ?? "") ? undefined : /^\d+/.exec(patternText.slice(offset))?.[0]);
-
 // The key's entries that don't point at their number any more, which happens if
 // text extraction changes. Scoring with them would blame the stamps.
 export function staleEntries(key: StampKey, patternText: string): (KeyStamp | KeyNote)[] {
-    return [...key.stamps, ...key.notes].filter(({ offset, from }) => numberAt(patternText, offset) !== String(from));
+    return [...key.stamps, ...key.notes].filter(({ offset, from }) => readNumber(numberAt(patternText, offset) ?? "") !== from);
 }
 
 // A number stamped with its own value looks the same as one left alone, so
@@ -79,7 +85,10 @@ export function scoreStamps(key: StampKey, stamped: Stamped): StampScore {
         }
     }
     for (const { numberOffset, page, originalNumber, rescaledNumber, text } of stamped.stamps) {
-        if (keyed.has(numberOffset) || rescaledNumber === Number(originalNumber)) continue;
+        const from = readNumber(originalNumber);
+        if (keyed.has(numberOffset) || rescaledNumber === from) continue;
+        // It may be the one that went missing, so there's no telling if it's right.
+        if (key.lost?.some(entry => !("text" in entry) && entry.from === from)) continue;
         score.extra++;
         score.mistakes.push(`extra: page ${page}, ${originalNumber} should stay, got ${rescaledNumber} ("${text.trim()}")`);
     }
@@ -96,17 +105,18 @@ export function scoreStamps(key: StampKey, stamped: Stamped): StampScore {
         const got = exact[i] ?? take(n => n.offset === offset);
         if (!approved) return;
         score.expected++;
-        if (exact[i]) {
+        if (exact[i] || (text === "" && !got)) {
             score.right++;
         } else if (got) {
             score.wrong++;
-            score.mistakes.push(`wrong note: page ${page}, should be "${text}", got "${got.text}"`);
+            score.mistakes.push(`wrong note: page ${page}, should be ${text ? `"${text}"` : "no note"}, got "${got.text}"`);
         } else {
             score.missing++;
             score.mistakes.push(`missing note: page ${page}, "${text}"`);
         }
     });
     for (const { page, text } of unpaired) {
+        if (key.lost?.some(entry => "text" in entry && entry.text === text)) continue;
         score.extra++;
         score.mistakes.push(`extra note: page ${page}, "${text}"`);
     }
@@ -119,31 +129,35 @@ function wordsAround(patternText: string, offset: number, length: number): strin
     return `${tidy(patternText.slice(Math.max(0, offset - 40), offset))}[${patternText.slice(offset, offset + length)}]${tidy(patternText.slice(offset + length, offset + length + 30))}`.trim();
 }
 
+// Where each number is, by the words around it.
+function numbersByWords(patternText: string): Map<string, number[]> {
+    const found = new Map<string, number[]>();
+    for (const { offset, text } of allNumbers(patternText)) {
+        const near = wordsAround(patternText, offset, text.length);
+        found.set(near, [...(found.get(near) ?? []), offset]);
+    }
+    return found;
+}
+
 // Points a key's entries at their numbers again after the pattern's text has
-// shifted, using the words around them. Wording that's repeated is matched up in
-// order. An entry that can't be placed for certain goes in the key's lost list,
-// and stays there until someone has dealt with it.
+// shifted, using the words around them. Repeated wording is told apart by which
+// copy it is, as long as there are still as many. An entry that can't be placed
+// for certain goes in the key's lost list, and stays there until someone has
+// dealt with it.
 export function followMovedEntries(key: StampKey, patternText: string): StampKey {
     const stale = new Set(staleEntries(key, patternText));
     if (stale.size === 0) return key;
-    const now = new Map<string, number[]>();
-    for (const m of patternText.matchAll(/\d+/g)) {
-        const near = wordsAround(patternText, m.index, m[0].length);
-        now.set(near, [...(now.get(near) ?? []), m.index]);
-    }
-    const before = new Map<string, Set<number>>();
-    for (const { near, offset } of [...key.stamps, ...key.notes]) before.set(near, (before.get(near) ?? new Set()).add(offset));
-    const newOffset = (entry: KeyEntry): number | undefined => {
-        const from = [...before.get(entry.near)!].sort((a, b) => a - b);
-        const to = now.get(entry.near) ?? [];
-        return from.length === to.length ? to[from.indexOf(entry.offset)] : undefined;
+    const now = numbersByWords(patternText);
+    const newOffset = ({ near, copy, copies }: KeyEntry): number | undefined => {
+        const places = now.get(near) ?? [];
+        return copy !== undefined && places.length === copies ? places[copy - 1] : undefined;
     };
 
     const lost = [...(key.lost ?? [])];
     const taken = new Set<number>();
     const follow = <T extends KeyStamp | KeyNote>(entries: T[], once: boolean) => entries.flatMap(entry => {
         const offset = newOffset(entry) ?? (stale.has(entry) ? undefined : entry.offset);
-        if (offset === undefined || numberAt(patternText, offset) !== String(entry.from) || (once && taken.has(offset))) {
+        if (offset === undefined || readNumber(numberAt(patternText, offset) ?? "") !== entry.from || (once && taken.has(offset))) {
             lost.push(entry);
             return [];
         }
@@ -160,18 +174,24 @@ export function followMovedEntries(key: StampKey, patternText: string): StampKey
 export function draftStampKey(target: Pick<StampKey, "file" | "size" | "knitter">, stamped: Stamped, patternText: string, existing?: StampKey): StampKey {
     const entryAt = (page: number, offset: number) => {
         const number = numberAt(patternText, offset) ?? "";
-        return { page, offset, from: Number(number), near: wordsAround(patternText, offset, number.length), approved: false };
+        return { page, offset, from: readNumber(number), near: wordsAround(patternText, offset, number.length), approved: false };
+    };
+    const places = numbersByWords(patternText);
+    const withCopy = <T extends KeyEntry>(entry: T): T => {
+        const offsets = places.get(entry.near) ?? [];
+        const copy = offsets.indexOf(entry.offset) + 1;
+        return copy ? { ...entry, copy, copies: offsets.length } : entry;
     };
     const stamps = stamped.stamps
-        .filter(s => s.rescaledNumber !== Number(s.originalNumber) && !existing?.stamps.some(old => old.offset === s.numberOffset))
+        .filter(s => s.rescaledNumber !== readNumber(s.originalNumber) && !existing?.stamps.some(old => old.offset === s.numberOffset))
         .map(s => ({ ...entryAt(s.page, s.numberOffset), to: s.rescaledNumber }));
     const notes = stamped.notes
-        .filter(n => !existing?.notes.some(old => old.offset === n.offset && old.text === n.text))
+        .filter(n => !existing?.notes.some(old => old.offset === n.offset && (old.text === n.text || old.text === "")))
         .map(n => ({ ...entryAt(n.page, n.offset), text: n.text }));
     return {
         ...target,
-        stamps: [...(existing?.stamps ?? []), ...stamps].sort((a, b) => a.offset - b.offset),
-        notes: [...(existing?.notes ?? []), ...notes].sort((a, b) => a.offset - b.offset),
+        stamps: [...(existing?.stamps ?? []), ...stamps].map(withCopy).sort((a, b) => a.offset - b.offset),
+        notes: [...(existing?.notes ?? []), ...notes].map(withCopy).sort((a, b) => a.offset - b.offset),
         ...(existing?.lost?.length ? { lost: existing.lost } : {}),
     };
 }
@@ -195,8 +215,9 @@ export interface StampResult {
     label: string;
     runs: StampRun[];
     skipped?: string;
-    // How many of the key's entries are in its lost list.
+    // How many of the key's entries are in its lost list, or not approved yet.
     lost?: number;
+    unchecked?: number;
 }
 
 export const shortError = (err: any): string => `${err?.status ? `${err.status} ` : ""}${err?.message ?? err}`.slice(0, 300);
@@ -231,6 +252,7 @@ export function parseStampKey(json: string): StampKey {
     const check = (list: string, entries: any[], isNote: (entry: any) => boolean) => entries.forEach((entry, i) => {
         const wrong = ["page", "offset", "from"].filter(field => !isCount(entry?.[field]));
         if (isNote(entry) ? typeof entry?.text !== "string" : !isCount(entry?.to)) wrong.push(isNote(entry) ? "text" : "to");
+        for (const field of ["copy", "copies"]) if (entry?.[field] !== undefined && !isCount(entry[field])) wrong.push(field);
         if (typeof entry?.near !== "string") wrong.push("near");
         if (typeof entry?.approved !== "boolean") wrong.push("approved");
         if (wrong.length) throw new Error(`${list} entry ${i + 1}${entry?.near ? ` ("${entry.near}")` : ""} has a missing or mistyped ${wrong.join(", ")}; numbers and true/false don't take quotes`);
@@ -264,6 +286,7 @@ export function summarizeStamps(results: StampResult[]) {
         runsFailed: results.reduce((total, r) => total + r.runs.filter(run => run.error !== undefined).length, 0),
         keysSkipped: results.filter(r => r.skipped).length,
         lostEntries: results.reduce((total, r) => total + (r.lost ?? 0), 0),
+        uncheckedEntries: results.reduce((total, r) => total + (r.unchecked ?? 0), 0),
     };
 }
 
@@ -274,6 +297,7 @@ export function formatStampReport(results: StampResult[]): string[] {
         ...(overall.runsFailed ? [`${overall.runsFailed} run(s) failed`] : []),
         ...(overall.keysSkipped ? [`${overall.keysSkipped} key(s) skipped`] : []),
         ...(overall.lostEntries ? [`${overall.lostEntries} lost entries to check again`] : []),
+        ...(overall.uncheckedEntries ? [`${overall.uncheckedEntries} entries not approved yet`] : []),
     ];
     const lines = [
         `Stamps right:          ${stampPercent(overall)}   (numbers and notes on the PDF, ${overall.right} of ${overall.expected})`,
@@ -290,6 +314,7 @@ export function formatStampReport(results: StampResult[]): string[] {
         if (scores.length > 1) cell += `  (runs: ${scores.map(stampPercent).join(", ")})`;
         if (failed) cell += `  ${failed} run(s) failed`;
         if (result.lost) cell += `  ${result.lost} lost, to check again`;
+        if (result.unchecked) cell += `  ${result.unchecked} not approved yet`;
         lines.push(`${result.label.padEnd(width)}  ${cell}`);
     }
     return lines;

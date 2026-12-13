@@ -178,3 +178,50 @@ test("a key that isn't complete is refused", () => {
     assert.throws(() => parseStampKey(withStamp({ offset: at("72") })), /two entries for the same number/);
     assert.throws(() => parseStampKey(JSON.stringify({ ...key, notes: [{ ...key.notes[0]!, text: 8 }] })), /notes entry 1 has a missing or mistyped text/);
 });
+
+test("a number that should stay is marked so, and drafting again doesn't hide the mistake", () => {
+    const stays = { ...key, stamps: [entry(72, 92), entry(25, 25)], notes: [{ ...key.notes[0]!, text: "" }] };
+    const bad = { stamps: [stamp(72, 92), stamp(25, 31)], notes: [note] };
+    for (const k of [stays, draftStampKey(key, bad, TEXT, stays)]) {
+        const score = scoreStamps(k, bad);
+        assert.deepEqual(counts(score), { expected: 3, right: 1, wrong: 2, missing: 0, extra: 0 });
+        assert.match(score.mistakes[1]!, /should be no note, got/);
+        assert.equal(scoreStamps(k, { stamps: [stamp(72, 92)], notes: [] }).right, 3);
+    }
+});
+
+test("a stamp that may be a lost entry's isn't called extra", () => {
+    const k = { ...key, stamps: [entry(72, 92)], notes: [], lost: [entry(25, 31), key.notes[0]!] };
+    assert.equal(scoreStamps(k, { stamps: [stamp(72, 92), stamp(25, 31)], notes: [note] }).extra, 0);
+    assert.equal(scoreStamps(k, { stamps: [stamp(72, 92), stamp(52, 66)], notes: [{ ...note, text: "other" }] }).extra, 2);
+});
+
+test("an entry doesn't move to another copy of its words", () => {
+    const line = "Work to the next marker as before, then stop there. Remove the marker, put the next 52 stitches on scrap yarn for a sleeve. ";
+    const twice = line + line;
+    const first = { stamps: [{ ...stamp(52, 66), numberOffset: twice.indexOf("52") }], notes: [] };
+    const one = draftStampKey(key, first, twice);
+    assert.deepEqual([one.stamps[0]!.copy, one.stamps[0]!.copies], [1, 2]);
+    // Both copies still there, and one of them gone.
+    assert.equal(followMovedEntries(one, "New. " + twice).stamps[0]!.offset, twice.indexOf("52") + 5);
+    assert.equal(followMovedEntries(one, "New. " + line).lost?.length, 1);
+    // Drafting again fills in the copy for an older key.
+    const { copy, copies, ...older } = one.stamps[0]!;
+    assert.equal(draftStampKey(key, first, twice, { ...one, stamps: [older] }).stamps[0]!.copies, 2);
+});
+
+test("what hasn't been approved is mentioned, even with nothing else to report", () => {
+    const report = formatStampReport([{ label: "a", runs: [], skipped: "nothing in it is approved", lost: 25, unchecked: 3 }]);
+    assert.equal(report[2], "NOT SCORED: 1 key(s) skipped, 25 lost entries to check again, 3 entries not approved yet");
+    assert.match(report.at(-1)!, /nothing in it is approved  25 lost, to check again  3 not approved yet/);
+});
+
+test("numbers written as words are scored like any other", () => {
+    const text = "Repeat Round 1 nineteen more times";
+    const offset = text.indexOf("nineteen");
+    const stamped = { stamps: [{ page: 1, numberOffset: offset, originalNumber: "nineteen", rescaledNumber: 11, text }], notes: [] };
+    const draft = draftStampKey(key, stamped, text);
+    assert.deepEqual(draft.stamps.map(s => [s.from, s.to, s.near]), [[19, 11, "Repeat Round 1 [nineteen] more times"]]);
+    assert.deepEqual(staleEntries(draft, text), []);
+    assert.equal(scoreStamps({ ...draft, stamps: [{ ...draft.stamps[0]!, approved: true }] }, stamped).right, 1);
+});
