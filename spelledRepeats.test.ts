@@ -69,7 +69,19 @@ test("the output inspector finds a number stamped as a word", async () => {
         assert.match(inspect(11), /expected rescaled values: 11/);
         assert.doesNotMatch(inspect(11), /MISSING/);
         assert.match(inspect(12), /MISSING .*12/);
+        await save("output", "a-stamped.pdf", "one");
+        assert.match(inspect(1), /expected rescaled values: 1/);
+        assert.doesNotMatch(inspect(1), /MISSING/);
     } finally {
         fs.rmSync(dir, { recursive: true });
     }
+});
+
+test("a later mention of a repeat's total agrees with it", async () => {
+    const line = (round: string, after: string) => stampLine(`Round 1: ${round}. Round 2: knit. Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total).`, `\n${after}`);
+    // 35 rounds is nearest, but the repeat needs an even number.
+    assert.deepEqual((await line("knit", "When 60 rounds have been worked, stop.")).stamps, ["60>36", "60>36", "twenty-nine>17"]);
+    assert.deepEqual((await line("k2tog, knit", "After working 60 rounds, stop.")).stamps, []);
+    // Another 60 rounds is its own count.
+    assert.deepEqual((await line("k2tog, knit", "Work 60 rounds even.")).stamps, ["60>35"]);
 });

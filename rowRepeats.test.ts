@@ -19,6 +19,13 @@ test("sizes that end at different points of the repeat rule it out", () => {
     assert.equal(check("Work 14 (16) 18 (20) 24 (26) rounds even", 18, 4), 2);
 });
 
+test("a chart keeps its repeat when rib before it has the same count", () => {
+    const rib = "Work in rib (k1, p1) for 24 rounds.", chart = "Work the lace chart for 24 rounds.";
+    assert.equal(check(`${rib} ${chart}`, 24, 8), 8);
+    assert.equal(check(`${chart} ${rib}`, 24, 8), 8);
+    assert.equal(check(`${rib} ${rib}`, 24, 2), 1);
+});
+
 test("only lists of rows or repeats say how long the repeat is", () => {
     const first = (text: string, rows: number, multiple: number) => check(text, rows, multiple, 1, 3);
     assert.equal(first("Place a marker after 24 (28, 30), then work the lace chart for 24 (32, 40) rounds", 24, 8), 8);
@@ -76,6 +83,24 @@ test("a spelled-out repeat agrees with the total beside it", () => {
     assert.deepEqual(repeats("Rnd 1: k1, p1. Repeat Rnd 1 nineteen more times (20 rnds total)", 28), [[19, 11, 20, 12]]);
 });
 
+test("flat knitting ends on the same side", () => {
+    for (let rows = 1; rows <= 80; rows++) {
+        for (const [text, parity, repeated] of [
+            ["Row 1: knit. Repeat Row 1 nineteen more times (20 rows total)", 0, 1],
+            ["Row 1: knit. Repeat Row 1 eighteen more times (19 rows total)", 1, 1],
+            ["Rows 1-3: knit. Repeat Rows 1-3 eight more times (27 rows total)", 1, 3],
+            ["Row 1: knit. Row 2: purl. Repeat Rows 1 and 2 nine more times (20 rows total)", 0, 2],
+        ] as const) {
+            const [[, more, from, total]] = repeats(text, rows) as [[number, number, number, number]];
+            assert.equal(total % 2, parity, `${rows}: ${text}`);
+            assert.equal(total, repeated * (more + 1));
+            assert.ok(more >= 1);
+            assert.ok(total <= 3 * repeated || Math.abs(total - from * rows / 48) <= Math.max(repeated, 1), `${rows}: ${total}`);
+        }
+    }
+    assert.deepEqual(repeats("Row 1: knit. Repeat Row 1 nineteen more times (20 rows total)", 30), [[19, 11, 20, 12]]);
+});
+
 test("a spelled-out repeat that isn't clearly even knitting is left as printed", () => {
     const leftAlone = (text: string, rows = 28) => {
         const found = findSpelledRepeats(text, GAUGE, { sts: 20, rows });
@@ -92,6 +117,11 @@ test("a spelled-out repeat that isn't clearly even knitting is left as printed",
         }
     }
     leftAlone("SWATCH Cast on 30. Row 1: knit. Row 2: purl. Repeat Rows 1 and 2 nineteen more times (40 rows total)");
+    // Short rows, which go by the stitches.
+    for (const row of ["knit to last 5 sts", "k to the last 5 (6, 7) s\uFFFDtches", "knit to last 5", "knit to 5 sts from end"]) {
+        leftAlone(`Row 1: ${row}. Row 2: purl to last 5 sts. Repeat Rows 1 and 2 nine more times (20 rows total)`);
+        leftAlone(`Row 1: purl. Row 2: ${row}. Repeat Rows 1 and 2 nine more times (20 rows total)`);
+    }
     // The rounds aren't written out, so they could be anything.
     leftAlone("Repeat Round 1 nineteen more times (20 rounds total)");
     leftAlone("Round 1: knit. Repeat Rounds 1 and 2 nine more times (20 rounds total)");
