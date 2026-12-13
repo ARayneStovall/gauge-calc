@@ -30,7 +30,7 @@ const SIZES: RibRaglan[] = [
     [3, 28, 6, 40, 5, 66, 126], [3, 28, 14, 40, 5, 70, 130], [3, 32, 14, 40, 5, 74, 134], [3, 32, 22, 40, 4, 78, 138],
     [4, 36, 22, 44, 4, 82, 142], [4, 36, 30, 48, 4, 86, 146], [4, 40, 30, 48, 3, 90, 150], [4, 40, 38, 52, 3, 94, 154],
 ].map(([sleeveRepeats, increases, underarm, cuff, every, bodyRounds, sleeveRounds]) => ({
-    sleeveRepeats: sleeveRepeats!, frontRepeats: sleeveRepeats! + 2, increases: increases!, underarm: underarm!, cuff: cuff!, every: every!, collarRounds: 20, bodyRounds: bodyRounds!, sleeveRounds: sleeveRounds!,
+    sleeveRepeats: sleeveRepeats!, frontRepeats: sleeveRepeats! + 2, increases: increases!, underarm: underarm!, cuff: cuff!, every: every!, slower: 0, collarRounds: 20, bodyRounds: bodyRounds!, sleeveRounds: sleeveRounds!,
 }));
 
 function findResult(size: number, knitter: Gauge, patternText = TEXT) {
@@ -48,7 +48,7 @@ function find(size: number, knitter: Gauge, patternText = TEXT) {
 
 test("matches the approved stamps for size 3 at 24x32", () => {
     assert.deepEqual(find(3, { sts: 24, rows: 32 })!.to, [
-        88, 25, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 4, 7, 4, 7, 4, 7, 4, 7, 76, 102, 90, 102, 90, 90, 14, 240, 91, 90, 14, 104,
+        88, 25, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 3, 6, 4, 7, 4, 7, 4, 7, 4, 7, 80, 106, 94, 106, 94, 94, 10, 240, 91, 94, 10, 104,
         // Four plain rounds before the first decrease stay.
         4, 150, 5, 44, 165,
     ]);
@@ -62,14 +62,15 @@ test("matches the approved gauge table", () => {
         [16, 20, 64, 2, 4, 48, 66, 58, 10, 160, 68, 5, 90, 32, 103],
         [18, 24, 72, 3, 4, 56, 74, 70, 10, 176, 80, 5, 110, 36, 124],
         [20, 28, 80, 3, 5, 64, 86, 78, 10, 200, 88, 6, 144, 40, 144],
-        [22, 28, 80, 3, 5, 68, 90, 82, 14, 216, 96, 5, 140, 40, 144],
+        [22, 28, 80, 3, 5, 72, 94, 86, 10, 216, 96, 5, 140, 40, 144],
         [22, 30, 80, 3, 5, 72, 94, 86, 10, 216, 96, 5, 140, 40, 155],
-        [24, 32, 88, 3, 6, 76, 102, 90, 14, 240, 104, 5, 150, 44, 165],
+        [24, 32, 88, 3, 6, 80, 106, 94, 10, 240, 104, 5, 150, 44, 165],
         [26, 34, 96, 4, 6, 80, 106, 98, 18, 256, 116, 5, 170, 48, 175],
         [28, 36, 104, 4, 7, 88, 118, 106, 18, 280, 124, 5, 180, 52, 186],
     ] as Array<[number, number, ...number[]]>) {
         const r = rescaleRibRaglan(SIZES[2]!, PATTERN, { sts, rows })!;
         const c = ribRaglanCounts(r);
+        assert.equal(r.slower, 0);
         assert.deepEqual([c.castOn, r.sleeveRepeats, r.frontRepeats, c.yokeRounds, c.front, c.held, r.underarm, c.body, c.sleeve, r.every, c.decreaseRounds, r.cuff, r.sleeveRounds], expected, `${sts}x${rows}`);
     }
 });
@@ -102,6 +103,13 @@ test("the rounds that are written out use every stitch", () => {
     }
 });
 
+// The stitches of a section after some increase rounds: "p2, [k2, p2]" to start
+// with, and then the rib carried on outwards from both edges.
+function ribAfter(repeats: number, increases: number): string {
+    const start = "pp" + "kkpp".repeat(repeats);
+    return Array.from({ length: start.length + 2 * increases }, (_, i) => ((i - increases) % 4 + 4) % 4 < 2 ? "p" : "k").join("");
+}
+
 test("every size adds up, keeps its rib and fits at any likely gauge", () => {
     for (const [i, old] of SIZES.entries()) {
         for (let sts = 16; sts <= 30; sts++) {
@@ -111,18 +119,40 @@ test("every size adds up, keeps its rib and fits at any likely gauge", () => {
                 assert.ok(r, at);
                 const c = ribRaglanCounts(r), was = ribRaglanCounts(old);
                 assert.equal(c.castOn + 8 * r.increases, 2 * (c.front + c.held) + 8, at);
-                // Sections between two knit stitches start and end with p2.
-                for (const section of [c.sleeveStart, c.frontStart, c.held, c.front, r.underarm]) assert.equal(section % 4, 2, at);
+                // All the way around the body and a sleeve it's k2, p2 without a
+                // break: front, underarm, back and underarm, with k2 between.
+                const front = ribAfter(r.frontRepeats, r.increases), sleeve = ribAfter(r.sleeveRepeats, r.increases);
+                assert.deepEqual([front.length, sleeve.length], [c.front, c.held], at);
+                const under = "pp" + "kkpp".repeat((r.underarm - 2) / 4);
+                assert.equal(["", front, under, front, under].join("kk").slice(0, c.body), "kkpp".repeat(c.body / 4), at);
+                assert.equal(sleeve + "kk" + "ppkk".repeat((r.underarm - 2) / 4), "ppkk".repeat(c.sleeve / 4), at);
                 for (const round of [c.castOn, c.body, c.sleeve, r.cuff]) assert.equal(round % 4, 0, at);
                 assert.equal(c.sleeve - 2 * c.decreases, r.cuff, at);
-                assert.ok(c.decreaseRounds <= r.sleeveRounds && r.every >= 2, at);
+                assert.ok(c.decreaseRounds <= r.sleeveRounds && r.every >= 2 && r.slower < c.decreases, at);
+                // The sleeve is done narrowing about where the pattern's is.
+                assert.ok(Math.abs(c.decreaseRounds / rows - was.decreaseRounds / 26) * 4 < 2.2, at);
                 const off = (count: number, printed: number) => Math.abs(count / sts - printed / 21) * 4;
                 assert.ok(off(c.body, was.body) < 2.5 && off(c.castOn, was.castOn) < 2 && off(c.sleeve, was.sleeve) < 1 && off(r.cuff, old.cuff) < 0.6 && off(r.underarm, old.underarm) < 1.5, at);
-                assert.ok(Math.abs(c.yokeRounds / rows - was.yokeRounds / 26) * 4 < 1.6, at);
+                assert.ok(Math.abs(c.yokeRounds / rows - was.yokeRounds / 26) * 4 < 1.7, at);
                 assert.ok(Math.abs(r.sleeveRounds / rows - old.sleeveRounds / 26) * 4 < 0.2, at);
             }
         }
     }
+});
+
+test("a sleeve that would narrow too early works the last decreases further apart", () => {
+    const r = rescaleRibRaglan(SIZES[2]!, PATTERN, { sts: 21, rows: 25 })!;
+    assert.deepEqual([r.every, r.slower, ribRaglanCounts(r).decreases, ribRaglanCounts(r).decreaseRounds], [4, 21, 26, 125]);
+    const found = findResult(3, { sts: 21, rows: 25 })!;
+    const every = TEXT.indexOf("5th (5th) 4th") ;
+    assert.deepEqual(found.notes, [{ offset: every, text: "work the last 21 decreases every 5th round", needed: true }]);
+    assert.ok(found.placed.some(p => p.offset === every && p.to === 4));
+    // With no room for the note they're all the same distance apart.
+    const context = { patternText: TEXT, slots: findSizeListSlots(TEXT), resolved: { position: 3, totalSizes: 8, labels: [], matchedLabel: null }, keepAllRows: true };
+    const even = findYoke(context, [], PATTERN, { sts: 21, rows: 25 })!;
+    assert.deepEqual(even.notes, []);
+    assert.ok(even.placed.some(p => p.from === 130 && p.to === 104));
+    for (const knitter of [PATTERN, { sts: 24, rows: 32 }, { sts: 16, rows: 20 }]) assert.deepEqual(findResult(3, knitter)!.notes, []);
 });
 
 test("a corrected copy of the pattern gives the same sweater", () => {
@@ -134,7 +164,7 @@ test("a corrected copy of the pattern gives the same sweater", () => {
 
 test("numbers that don't add up, or weren't expected, are left to the general rules", () => {
     for (const [from, to] of [
-        ["CO 80 (80) 80", "CO 80 (80) 84"], ["176 (192) 208", "176 (192) 212"], ["(84) 92", "(84) 94"], ["56 (56) 64", "56 (56) 66"], ["every 5th (5th) 5th", "every 5th (5th) 8th"],
+        ["CO 80 (80) 80", "CO 80 (80) 84"], ["176 (192) 208", "176 (192) 212"], ["(84) 92", "(84) 94"], ["56 (56) 64", "56 (56) 66"], ["56 (56) 64", "56 (56) 68"], ["every 5th (5th) 5th", "every 5th (5th) 8th"],
         ["90 (110) 130", "90 (110) 131"], ["Rounds 1–4", "Rounds 1–6"], ["Sizes 1 (2) 3 (4)", "Sizes 1 (2) - (4)"], ["Round 2: SM", "Round 2: Knit 12, SM"], ["2 sts decreased", "6 sts decreased"],
         // In another size than the knitter's.
         ["280 (296) sts", "280 (298) sts"],
