@@ -12,7 +12,7 @@ import { extraTurnCenter, extraTurnHeel, flapRows, gussetFromHeel, rescaleHeelTu
 import { rescaleToeEnd, toeRounds } from "./toe.js";
 import { findAcceptableNumberIndex, findSizeListSlots, isAcceptableMatch, isMoreTimes, type MatchContext } from "./matchRules.js";
 import { resolveSizePosition, sizesToChooseFrom } from "./resolveSize.js";
-import { characterEdges, layoutStamp, placeNote, readGlyphWidths } from "./stampLayout.js";
+import { characterEdges, layoutStamp, placeInMargin, placeNote, readGlyphWidths } from "./stampLayout.js";
 const DEBUG = process.env.DEBUG === "1";
 
 // Thrown when a PDF yields too little (or no) extracted text to plausibly
@@ -1208,8 +1208,9 @@ export function findItemStamps(targets: any[], str: string, itemOffset: number, 
             ? target.precomputedRescaled
             : rescaleCount(target.ptrnCnt, target.knitterCnt, target.numStsPtrn, target.repeatMultiple, target.sectionName, target.type);
         // 0 means it couldn't be worked out, e.g. with no row gauge, unless
-        // it's how many more times to repeat a round already worked once.
-        const isZeroMore = rescaled === 0 && target.canBeZero && isMoreTimes(context, itemOffset + index, String(target.numStsPtrn));
+        // it's how many more times to repeat a round already worked once, or
+        // was worked out as 0 for this number in particular.
+        const isZeroMore = rescaled === 0 && target.canBeZero && (target.type === "placed" || isMoreTimes(context, itemOffset + index, String(target.numStsPtrn)));
         if (!(rescaled > 0 && Number.isFinite(rescaled)) && !isZeroMore) continue;
         stamps.set(index, { target, index, rescaled });
     }
@@ -1276,9 +1277,9 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
     }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
     const sock = alignSock(sections, ranges, context);
     const sectionList = alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context);
-    const placedTargets = [...(yoke?.placed ?? []), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to }: PlacedCount) => {
+    const placedTargets = [...(yoke?.placed ?? []), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
-        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: (index !== undefined && sectionList[index]?.name) || "yoke", sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset };
+        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: (index !== undefined && sectionList[index]?.name) || "yoke", sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
     });
     return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: yoke?.notes ?? [] };
 }
@@ -1293,8 +1294,9 @@ export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts
 }
 
 // The stamped PDF, with a list of everything drawn on it for the scripts that
-// check the stamps.
-export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any): Promise<StampedPattern> {
+// check the stamps. `keepAllRows` is for a page with no room for a note that
+// says to leave some out.
+export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any, keepAllRows: boolean = false): Promise<StampedPattern> {
     const pdfDoc = await PDFDocument.load(pdfBuffer);
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
@@ -1306,10 +1308,11 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         throw new InsufficientPatternTextError("Couldn't find any readable text in this PDF — it may be a scanned image with no selectable text, which this tool can't currently read. Try a PDF with real (selectable) text.");
     }
 
-    const patternResults = prepareParse(parsed ?? await prompting(patternText, preferredSize), patternText, preferredSize);
+    const parse = parsed ?? await prompting(patternText, preferredSize);
+    const patternResults = prepareParse(structuredClone(parse), patternText, preferredSize);
 
     const rangeByIndex = computeSectionRanges(patternText, patternResults.sections.sections);
-    const matchContext = buildMatchContext(patternText, preferredSize);
+    const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows };
     const { sectionList, placedTargets, extraLetters, notes } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
 
     const stamps: StampDiagnostic[] = [];
@@ -1521,14 +1524,19 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             const anchor = textBoxes[index];
             if (!anchor) continue;
             const size = Math.max(7, 0.9 * anchor.size);
-            const spot = placeNote(anchor, textBoxes, font.widthOfTextAtSize(note.text, size), size);
+            const width = font.widthOfTextAtSize(note.text, size);
+            const edges = currentPage.getCropBox();
+            const spot = placeNote(anchor, textBoxes, width, size)
+                ?? (note.needed ? placeInMargin(textBoxes, width, size, edges.y, edges.y + edges.height) : null);
             if (!spot) continue;
             currentPage.drawText(note.text, { ...spot, size, font, color: rgb(1, 0, 0) });
             stampedNotes.push({ page: pageIndex, text: note.text, offset: note.offset });
             // So the next note by the same number goes somewhere else.
-            textBoxes.push({ ...spot, width: font.widthOfTextAtSize(note.text, size), size });
+            textBoxes.push({ ...spot, width, size });
         }
     }
 
+    const isMissingNote = notes.some(note => note.needed && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
+    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse, true);
     return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes };
 }
