@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { draftStampKey, followMovedEntries, formatStampMistakes, formatStampReport, parseStampKey, scoreStampRuns, scoreStamps, staleEntries, type StampKey } from "./stampScore.js";
+import { differencesFrom, draftStampKey, followMovedEntries, formatStampMistakes, formatStampReport, parseStampKey, scoreStampRuns, scoreStamps, staleEntries, type StampKey } from "./stampScore.js";
 
 const TEXT = "Cast on 72 sts. Work 25 rounds. Put 52 sts on hold. K2 for the edge.";
 const at = (number: string) => TEXT.indexOf(number);
@@ -10,7 +10,7 @@ const note = { page: 1, offset: at("25"), text: "+ 8 plain rounds before dividin
 const key: StampKey = {
     file: "a.pdf", size: "C", knitter: { sts: 20, rows: 28 },
     stamps: [entry(72, 92), entry(25, 31), entry(52, 66)],
-    notes: [{ ...note, approved: true }],
+    notes: [{ ...note, from: 25, near: "", approved: true }],
 };
 const counts = ({ mistakes, ...score }: ReturnType<typeof scoreStamps>) => score;
 
@@ -35,7 +35,7 @@ test("stamping a number with its own value is the same as leaving it", () => {
 });
 
 test("entries nobody has checked don't count either way", () => {
-    const unchecked = { ...key, stamps: [entry(72, 92), entry(25, 31, false)], notes: [{ ...note, approved: false }] };
+    const unchecked = { ...key, stamps: [entry(72, 92), entry(25, 31, false)], notes: [{ ...key.notes[0]!, approved: false }] };
     for (const stamps of [[stamp(72, 92)], [stamp(72, 92), stamp(25, 40)]]) {
         assert.deepEqual(counts(scoreStamps(unchecked, { stamps, notes: [] })), { expected: 1, right: 1, wrong: 0, missing: 0, extra: 0 });
     }
@@ -43,9 +43,11 @@ test("entries nobody has checked don't count either way", () => {
 
 test("entries that no longer point at their number are found", () => {
     assert.deepEqual(staleEntries(key, TEXT), []);
-    assert.equal(staleEntries(key, " " + TEXT).length, 3);
+    assert.equal(staleEntries(key, " " + TEXT).length, 4);
+    // A note's number can be one that isn't stamped.
+    assert.equal(staleEntries({ ...key, stamps: [] }, " " + TEXT).length, 1);
     // "2" inside "72" isn't a 2.
-    assert.equal(staleEntries({ ...key, stamps: [{ ...entry(72, 92), offset: at("72") + 1, from: 2 }] }, TEXT).length, 1);
+    assert.equal(staleEntries({ ...key, stamps: [{ ...entry(72, 92), offset: at("72") + 1, from: 2 }], notes: [] }, TEXT).length, 1);
 });
 
 test("a draft lists the changes, unchecked, and keeps what was approved", () => {
@@ -59,9 +61,22 @@ test("a draft lists the changes, unchecked, and keeps what was approved", () => 
     assert.deepEqual(redone.notes.map(n => n.approved), [true]);
 });
 
+test("drafting again never changes or removes what's in the key", () => {
+    // Corrected but not approved yet, and one added by hand that isn't stamped.
+    const mine = { ...key, stamps: [entry(72, 92, false), entry(52, 66, false)], notes: [{ ...key.notes[0]!, text: "my wording", approved: false }], lost: [entry(25, 33)] };
+    const stamped = { stamps: [stamp(72, 90), stamp(25, 31)], notes: [note] };
+    const redone = draftStampKey(key, stamped, TEXT, mine);
+    assert.deepEqual(redone.stamps.map(s => [s.from, s.to]), [[72, 92], [25, 31], [52, 66]]);
+    assert.deepEqual(redone.notes.map(n => n.text), ["my wording", note.text]);
+    assert.deepEqual(redone.lost, mine.lost);
+    // Where the app disagrees is shown instead.
+    assert.deepEqual([...differencesFrom(redone, stamped)], [[at("72"), 90], [at("52"), 52]]);
+    assert.deepEqual(draftStampKey(key, stamped, TEXT, redone), redone);
+});
+
 test("two notes about the same number are each scored", () => {
-    const [stop, extra] = [{ page: 1, offset: 5, text: "stop after row 7" }, { page: 1, offset: 5, text: "every 5th wrong-side row" }];
-    const both = { ...key, stamps: [], notes: [{ ...stop, approved: true }, { ...extra, approved: true }] };
+    const [stop, extra] = [{ page: 1, offset: at("25"), text: "stop after row 7" }, { page: 1, offset: at("25"), text: "every 5th wrong-side row" }];
+    const both = { ...key, stamps: [], notes: [stop, extra].map(n => ({ ...key.notes[0]!, ...n })) };
     const score = (notes: typeof stop[], k: StampKey = both) => counts(scoreStamps(k, { stamps: [], notes }));
     assert.deepEqual(score([stop, extra]), { expected: 2, right: 2, wrong: 0, missing: 0, extra: 0 });
     assert.deepEqual(score([extra, stop]), { expected: 2, right: 2, wrong: 0, missing: 0, extra: 0 });
@@ -78,16 +93,35 @@ test("approved entries follow their numbers when the text shifts", () => {
     const drawn = [72, 52].map(n => ({ ...stamp(72, 92), numberOffset: pattern.indexOf(String(n)), originalNumber: String(n), rescaledNumber: n + 14 }));
     const drafted = draftStampKey(key, { stamps: drawn, notes: [] }, pattern);
     const approved = { ...drafted, stamps: drafted.stamps.map(s => ({ ...s, approved: true })) };
-    assert.deepEqual(followMovedEntries(approved, pattern), { key: approved, lost: [] });
+    assert.deepEqual(followMovedEntries(approved, pattern), approved);
 
     // One number only moved. The words by the other changed too, so it has to
     // be checked again.
     const shifted = pattern.replace("sts for the body", "stitches for the body");
     const reworded = "New. " + shifted;
-    const { key: followed, lost } = followMovedEntries(approved, reworded);
-    assert.deepEqual(lost.map(e => "from" in e && e.from), [72]);
+    const followed = followMovedEntries(approved, reworded);
+    assert.deepEqual(followed.lost, [approved.stamps[0]]);
     assert.deepEqual(followed.stamps.map(s => [s.from, reworded.slice(s.offset, s.offset + 2), s.approved]), [[52, "52", true]]);
     assert.deepEqual(staleEntries(followed, reworded), []);
+    // Drafting from there adds the number again to check, and keeps the old one.
+    const drawnAgain = { stamps: [{ ...drawn[0]!, numberOffset: reworded.indexOf("72"), rescaledNumber: 80 }], notes: [] };
+    const redone = draftStampKey(key, drawnAgain, reworded, followed);
+    assert.deepEqual(redone.stamps.map(s => [s.from, s.to, s.approved]), [[72, 80, false], [52, 66, true]]);
+    assert.deepEqual(redone.lost, [approved.stamps[0]]);
+});
+
+test("repeated wording is matched up in order", () => {
+    const line = "Remove the marker, put the next 52 stitches on scrap yarn for a sleeve, then carry on knitting to the marker after that one. ";
+    const lead = "Work to the next marker as before, then stop there. ";
+    const text = (start: string) => `${start}${lead}${line}${lead}${line}`;
+    const numbers = (t: string) => [...t.matchAll(/52/g)].map(m => m.index);
+    const original = draftStampKey(key, { stamps: numbers(text("")).map((numberOffset, i) => ({ ...stamp(52, 66 + i), numberOffset })), notes: [] }, text(""));
+    assert.equal(original.stamps[0]!.near, original.stamps[1]!.near);
+    const moved = followMovedEntries(original, text("New. "));
+    assert.deepEqual(moved.stamps.map(s => [s.offset, s.to]), numbers(text("New. ")).map((offset, i) => [offset, 66 + i]));
+    assert.equal(moved.lost, undefined);
+    // A third copy could be anywhere among them.
+    assert.equal(followMovedEntries(original, text("New. ") + lead + line).lost?.length, 2);
 });
 
 test("a moved number's note goes with it, and one that could be either of two places is lost", () => {
@@ -96,8 +130,9 @@ test("a moved number's note goes with it, and one that could be either of two pl
     const drafted = draftStampKey(key, { stamps: [{ ...stamp(25, 31), numberOffset: offset }], notes: [{ ...note, offset }] }, long);
     const approved = { ...drafted, stamps: [{ ...drafted.stamps[0]!, approved: true }], notes: [{ ...drafted.notes[0]!, approved: true }] };
     const moved = followMovedEntries(approved, "New. " + long);
-    assert.deepEqual([moved.key.stamps[0]!.offset, moved.key.notes[0]!.offset, moved.lost.length], [offset + 5, offset + 5, 0]);
-    assert.equal(followMovedEntries(approved, `New. ${long} ${long}`).lost.length, 2);
+    assert.deepEqual([moved.stamps[0]!.offset, moved.notes[0]!.offset, moved.lost], [offset + 5, offset + 5, undefined]);
+    assert.equal(followMovedEntries({ ...approved, stamps: [] }, "New. " + long).notes[0]!.offset, offset + 5);
+    assert.equal(followMovedEntries(approved, `New. ${long} ${long}`).lost?.length, 2);
 });
 
 test("a run that fails is reported with its number and reason, and the rest are scored", async () => {
@@ -122,8 +157,24 @@ test("nothing to score isn't reported as 0%", () => {
     assert.match(failed.at(-1)!, /not scored  1 run\(s\) failed/);
 });
 
+test("the headline says what couldn't be scored", () => {
+    const score = scoreStamps(key, { stamps: [stamp(72, 92), stamp(25, 31), stamp(52, 66)], notes: [note] });
+    const good = { label: "a", runs: [{ run: 1, score }] };
+    assert.doesNotMatch(formatStampReport([good]).join(), /NOT SCORED/);
+    const report = formatStampReport([{ ...good, lost: 2 }, { label: "b", runs: [{ run: 1, error: "x" }] }, { label: "c", runs: [], skipped: "no PDF" }]);
+    assert.match(report[0]!, /100\.0%/);
+    assert.equal(report[2], "NOT SCORED: 1 run(s) failed, 1 key(s) skipped, 2 lost entries to check again");
+});
+
 test("a key that isn't complete is refused", () => {
     assert.deepEqual(parseStampKey(JSON.stringify(key)), key);
     assert.throws(() => parseStampKey("{bad"));
     assert.throws(() => parseStampKey(JSON.stringify({ ...key, notes: undefined })), /notes/);
+    const withStamp = (change: object) => JSON.stringify({ ...key, stamps: [entry(72, 92), { ...entry(25, 31), near: "Work [25] rounds", ...change }] });
+    assert.doesNotThrow(() => parseStampKey(withStamp({})));
+    assert.throws(() => parseStampKey(withStamp({ to: "31" })), /stamps entry 2 \("Work \[25\] rounds"\) has a missing or mistyped to;/);
+    assert.throws(() => parseStampKey(withStamp({ approved: "false" })), /approved/);
+    assert.throws(() => parseStampKey(withStamp({ offset: undefined })), /offset/);
+    assert.throws(() => parseStampKey(withStamp({ offset: at("72") })), /two entries for the same number/);
+    assert.throws(() => parseStampKey(JSON.stringify({ ...key, notes: [{ ...key.notes[0]!, text: 8 }] })), /notes entry 1 has a missing or mistyped text/);
 });
