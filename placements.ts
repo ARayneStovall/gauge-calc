@@ -14,6 +14,8 @@ export interface PlacedCount {
     offset: number;
     from: number;
     to: number;
+    // Set for a number of times, which can come out as none.
+    canBeZero?: boolean;
 }
 
 export interface Printed {
@@ -79,6 +81,11 @@ export class Placements {
     add(printed: Printed | undefined, expected: number, to: number): void {
         if (!printed || printed.value !== expected || !(to > 0)) this.ok = false;
         else this.placed.push({ offset: printed.offset, from: expected, to });
+    }
+    // For how many times some rows are worked. 0 needs a note to go with it.
+    addTimes(printed: Printed | undefined, expected: number, to: number): void {
+        if (to !== 0 || printed?.value !== expected) this.add(printed, expected, to);
+        else this.placed.push({ offset: printed.offset, from: expected, to, canBeZero: true });
     }
 }
 
