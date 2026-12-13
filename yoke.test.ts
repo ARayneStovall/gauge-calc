@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots, type MatchContext } from "./matchRules.js";
 import { plainRoundsToAdd, type Gauge } from "./placements.js";
-import { findYoke, rescaleCardigan, rescaleSleeve, rescaleYoke, type Cardigan, type Yoke } from "./yoke.js";
+import { findYoke, plainRoundsToSkip, rescaleCardigan, rescaleDeepCardigan, rescaleSleeve, rescaleYoke, type Cardigan, type Yoke } from "./yoke.js";
 
 // Step by Step Sweater, shortened: sizes A (B, C, D) (E, F, G).
 const gap = "place marker, k2, place marker,";
@@ -154,4 +154,87 @@ test("every size's buttonhole spacing is off limits to the general rules", () =>
         const offset = CARDIGAN.indexOf(number);
         assert.ok(settled!.some(({ start, end }) => offset >= start && offset < end), number);
     }
+});
+
+const printedAfter = (found: NonNullable<ReturnType<typeof find>>, offset: number) =>
+    found.placed.filter(p => p.offset > offset).sort((a, b) => a.offset - b.offset)[0]!;
+
+test("a yoke that comes out too deep says how often to skip the plain round", () => {
+    const found = find(STEP, 3, 7, STEP_GAUGE, { sts: 20, rows: 22 })!;
+    // The table the note's wording was approved with: 31 and 28 times, 55 rows.
+    const after = (phrase: string, from = 0) => printedAfter(found, STEP.indexOf(phrase, from)).to;
+    const second = STEP.lastIndexOf("Work rounds 1 and 2 a total of");
+    assert.deepEqual([after("Work rounds 1 and 2 a total of"), after("so you have worked"), after("Work rounds 1 and 2 a total of", second), after("you should have")], [31, 55, 28, 340]);
+    assert.deepEqual(found.notes.map(n => n.text), Array(2).fill("skip round 2 every 4th time"));
+    assert.deepEqual(found.notes.map(n => STEP.slice(n.offset, n.offset + 2)), ["25", "22"]);
+});
+
+test("skipping plain rounds brings the yoke back to its depth", () => {
+    const spacing = (rows: number, newRows: number, repeats: number[], sts: number, knitterRows: number) => plainRoundsToSkip(rows, newRows, repeats, STEP_GAUGE, { sts, rows: knitterRows });
+    assert.deepEqual(spacing(42, 48, [24, 22], 18, 20), { every: 4, skipped: [6, 5] });
+    assert.deepEqual(spacing(50, 50, [25, 22], 16, 18), { every: 5, skipped: [5, 4] });
+    assert.deepEqual(spacing(70, 70, [35, 32], 16, 17), { every: 3, skipped: [11, 10] });
+    // One round too many isn't worth a note, and neither is a yoke that's too shallow.
+    assert.equal(spacing(50, 51, [25, 22], 16, 20), null);
+    assert.equal(spacing(50, 62, [31, 28], 20, 28), null);
+
+    for (let size = 1; size <= 7; size++) {
+        for (let sts = 12; sts <= 26; sts++) {
+            for (let rows = Math.ceil(sts * 1.1); rows <= sts * 1.6; rows++) {
+                const found = find(STEP, size, 7, STEP_GAUGE, { sts, rows })!;
+                if (!found.notes[0]?.text.startsWith("skip")) continue;
+                const { from, to } = printedAfter(found, STEP.indexOf("so you have worked"));
+                assert.ok(Math.abs(to / rows - from / 20) * 4 < 0.401, `size ${size} at ${sts}x${rows}: ${to} rows for ${from}`);
+            }
+        }
+    }
+});
+
+test("a cardigan yoke that comes out too deep increases on some wrong-side rows", () => {
+    const found = find(CARDIGAN, 3, 3, CARDIGAN_GAUGE, { sts: 22, rows: 27 })!;
+    // The approved table: 214, then 33 + 46 + 56 + 46 + 33, body 122, sleeve 48 to 32.
+    assert.deepEqual(values(found), [
+        40, 43, 2, 8, 20, 8, 2, 46, 214,
+        30, 46, 56, 46, 33, 33, 46, 56, 46, 30, 122,
+        12, 46, 48, 48, 32,
+    ]);
+    assert.deepEqual(found.notes.map(n => n.text), ["every 5th wrong-side row (row 7 is 1st): Pfb (purl front and back) before and after each marker"]);
+});
+
+test("wrong-side increases add up and keep the cardigan's shape at any gauge", () => {
+    let deep = 0;
+    for (const old of CARDIGANS) {
+        for (let sts = 14; sts <= 30; sts++) {
+            for (let rows = Math.ceil(sts * 1.1); rows <= sts * 1.6; rows++) {
+                const knitter = { sts, rows };
+                const c = rescaleDeepCardigan(old, rescaleCardigan(old, CARDIGAN_GAUGE, knitter)!, CARDIGAN_GAUGE, knitter);
+                if (!c) continue;
+                deep++;
+                const label = `${old.total} at ${sts}x${rows}`;
+                assert.equal(plainRoundsToAdd(4 * old.repeats, 4 * c.repeats, CARDIGAN_GAUGE, knitter), 0, label);
+                const pairs = 2 * c.repeats;
+                const extra = Math.floor(pairs / c.wrongSideEvery!);
+                assert.ok(extra >= 1, label);
+                assert.notEqual(pairs % c.wrongSideEvery!, 0, `${label}: the last wrong-side row takes the markers out`);
+                assert.equal(c.castOn + 6 + 18 * Math.floor(pairs / 2) + 8 * (pairs % 2) + 8 * extra, c.total, label);
+                assert.equal(2 * c.front + 2 * c.sleeve + c.back, c.total, label);
+                assert.equal(c.sleeve % 2 + c.body % 2, 0, label);
+                // Where the sleeves are split off, against the raglan lines.
+                assert.ok(Math.abs(c.setup[1] + 2 * (pairs + extra) - c.sleeve) <= 2, `${label}: sleeve ${c.sleeve}`);
+                const off = (now: number, was: number) => Math.abs(now / sts - was / 19) * 4;
+                assert.ok(Math.abs(2 * pairs / rows - 4 * old.repeats / 27) * 4 <= 0.5, `${label}: ${2 * pairs} rows`);
+                assert.ok(off(c.body, old.body) <= 0.65, `${label}: body ${c.body}`);
+                assert.ok(off(c.sleeve, old.sleeve) <= 0.55, `${label}: sleeve ${c.sleeve}`);
+            }
+        }
+    }
+    assert.equal(deep, 307);
+});
+
+test("a cardigan yoke that's slightly too deep is left alone if wrong-side increases fit no better", () => {
+    // Newborn at 19x25: 0.28 in too deep, but the body and sleeves are exact.
+    const knitter = { sts: 19, rows: 25 };
+    const usual = rescaleCardigan(CARDIGANS[0]!, CARDIGAN_GAUGE, knitter)!;
+    assert.equal(rescaleDeepCardigan(CARDIGANS[0]!, usual, CARDIGAN_GAUGE, knitter), null);
+    assert.ok(rescaleDeepCardigan(CARDIGANS[0]!, usual, CARDIGAN_GAUGE, { sts: 19, rows: 23 }));
 });

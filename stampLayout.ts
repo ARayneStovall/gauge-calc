@@ -115,26 +115,52 @@ function overlaps(a: TextBox, b: TextBox): boolean {
     return a.x < b.x + b.width && b.x < a.x + a.width && bottom(a) < top(b) && bottom(b) < top(a);
 }
 
+// How far below a line the next one in its paragraph can be, as a share of the
+// font size, and how many lines on a note can go.
+const LINE_SPACING = 1.5;
+const MOST_LINES_ON = 4;
+
 // Finds room for a note by the line `anchor` is on: after the end of it, or
-// just below, lined up with either end. It stays within the page's own text
-// margins and off every other run of text. Null if there's no room, since a
-// note over the instructions would be worse than none.
+// just below, lined up with either end. In a tight paragraph it goes by the
+// nearest line after that with room, usually the last. It stays within the
+// page's own text margins and off every other run of text. Null if there's no
+// room, since a note over the instructions would be worse than none.
 export function placeNote(anchor: TextBox, boxes: TextBox[], width: number, size: number): { x: number; y: number } | null {
     const texts = boxes.filter(box => box.width > 0);
-    const line = texts.filter(box => Math.abs(box.y - anchor.y) < 1).sort((a, b) => a.x - b.x);
-    let left = anchor.x;
-    let right = anchor.x + anchor.width;
-    // Runs close together are one line; a wide gap is another column.
-    const widestSpace = 2 * anchor.size;
-    for (const box of line) if (box.x >= left && box.x - right < widestSpace) right = Math.max(right, box.x + box.width);
-    for (const box of [...line].reverse()) if (box.x < left && left - (box.x + box.width) < widestSpace) left = box.x;
-
     const marginLeft = Math.min(...texts.map(box => box.x));
     const marginRight = Math.max(...texts.map(box => box.x + box.width));
-    const spots = [{ x: right + NOTE_GAP, y: anchor.y }];
-    for (let drop = 1; drop <= 2; drop += 0.1) {
-        const y = anchor.y - drop * anchor.size;
-        spots.push({ x: right - width, y }, { x: left, y });
+    // Runs close together are one line; a wide gap is another column.
+    const widestSpace = 2 * anchor.size;
+
+    let start = anchor;
+    for (let on = 0; on <= MOST_LINES_ON; on++) {
+        const lineY = start.y;
+        const line = texts.filter(box => Math.abs(box.y - lineY) < 1).sort((a, b) => a.x - b.x);
+        let left = start.x;
+        let right = start.x + start.width;
+        for (const box of line) if (box.x >= left && box.x - right < widestSpace) right = Math.max(right, box.x + box.width);
+        for (const box of [...line].reverse()) if (box.x < left && left - (box.x + box.width) < widestSpace) left = box.x;
+
+        const spots = [{ x: right + NOTE_GAP, y: lineY }];
+        for (let drop = 1; drop <= 2; drop += 0.1) {
+            const y = lineY - drop * anchor.size;
+            spots.push({ x: right - width, y }, { x: left, y });
+        }
+        // Too close to the next column, a note reads as part of it.
+        const clearance = on === 0 ? 0 : 2 * NOTE_GAP;
+        const spot = spots.find(({ x, y }) => {
+            // Past the start of its line, what's to the left is its own column.
+            const before = x - left < clearance ? clearance : 0;
+            const space = { x: x - before, y, width: before + width + clearance, size };
+            return x >= marginLeft && x + width <= marginRight && !texts.some(box => overlaps(space, box));
+        });
+        if (spot) return spot;
+
+        const next: TextBox | undefined = texts
+            .filter(box => Math.abs(box.x - left) < 1 && box.y < lineY - 1 && lineY - box.y <= LINE_SPACING * anchor.size)
+            .sort((a, b) => b.y - a.y)[0];
+        if (!next) return null;
+        start = next;
     }
-    return spots.find(({ x, y }) => x >= marginLeft && x + width <= marginRight && !texts.some(box => overlaps({ x, y, width, size }, box))) ?? null;
+    return null;
 }

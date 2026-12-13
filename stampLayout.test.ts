@@ -71,6 +71,24 @@ test("a note goes beside its line if it fits, or just below", () => {
 });
 
 test("a note with no clear space is left out", () => {
-    const lines = [0, 1, 2, 3].map(i => ({ x: 72, y: 524 - 13 * i, width: 450, size: 11 }));
+    const lines = [0, 1, 2, 3, 4, 5, 6, 7].map(i => ({ x: 72, y: 524 - 13 * i, width: 450, size: 11 }));
     assert.equal(placeNote(lines[0]!, lines, 140, 10), null);
+});
+
+test("a note with no room by its line goes at the end of the paragraph", () => {
+    // Step by Step, page 5: the left column's paragraph, beside another column.
+    const box = (x: number, y: number, width: number) => ({ x, y, width, size: 11 });
+    const anchor = box(72, 234.8, 203);
+    const column = [box(349, 254.1, 125), box(349, 240.8, 137), box(349, 227.3, 152), box(349, 213.8, 100), box(292, 194.3, 28), box(349, 194.6, 123)];
+    const paragraph = [anchor, box(72, 221.3, 205), box(72, 207.8, 145)];
+    const spot = placeNote(anchor, [...paragraph, ...column], 122, 9.9)!;
+    assert.ok(spot.y < 207.8 - 9 && spot.y > 207.8 - 23, `y ${spot.y}`);
+    assert.ok(spot.x >= 72 && spot.x + 122 <= 217.1, `x ${spot.x}`);
+    // It keeps clear of a column close by on the left as well.
+    assert.equal(placeNote(anchor, [...paragraph, ...column], 140, 9.9)?.x, 77);
+    assert.equal(placeNote(anchor, [...paragraph, ...column, box(38, 190, 28)], 140, 9.9), null);
+    // Something straight after the paragraph leaves nowhere to go.
+    const below = [box(72, 194.3, 205), box(72, 180.8, 205), box(72, 167.3, 205), box(72, 153.8, 205)];
+    const columnBelow = [box(349, 181.1, 149), box(349, 167.6, 149), box(349, 154.1, 149), box(349, 140.6, 149)];
+    assert.equal(placeNote(anchor, [...paragraph, ...below, ...column, ...columnBelow], 122, 9.9), null);
 });
