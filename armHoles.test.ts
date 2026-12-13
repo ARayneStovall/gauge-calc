@@ -57,3 +57,18 @@ test("a single round's label isn't a count, but the end of a range can be", () =
     assert.equal(ok("12", text.indexOf("12:")), true);
     assert.equal(ok("5", text.indexOf("5 rounds")), true);
 });
+
+test("a range that's only mentioned isn't a count", () => {
+    const ok = (text: string, number: string, type = "rows") => isAcceptableMatch({ patternText: text, slots: findSizeListSlots(text), resolved: null }, text.lastIndexOf(number), number, type);
+    for (const text of ["Work Rounds 1-12 a total of 8 times", "Repeat rounds 1 and 12 until long enough", "Repeat Rows 1 to 12", "rows 3, 4 and 12 of the chart", "Rnds 1–12 once more", "Work Rounds 12-14 again", "Rounds 12 and 13: knit",
+        "Work rows 3, 4, and 12 of the chart", "Work rows 12, 14, and 16", "Rounds 1-4 and 9-12 again", "Work rows 3, 12 and 14", "Rows 3, 5 and 12: knit", "Repeat Rnd 1-12 twice", "Repeat Row 1 to 12", "from rows 9 to row 12"]) {
+        assert.equal(ok(text, "12"), false, text);
+    }
+    for (const text of ["Rounds 2-12: knit", "Rows 2-12 (RS): knit", "until you have completed Rounds 1-12", "Work 12 rounds", "Work 2 rounds and 12 rows", "Work Rounds 1-2, 12 times", "Work Rounds 1 and 2, 12 more times", "Row 2-12: knit"]) {
+        assert.equal(ok(text, "12"), true, text);
+    }
+    // Stitches after a range aren't part of it.
+    for (const text of ["Work rounds 2 and 12 sts remain", "After rounds 1-4, 12 sts remain", "Row 1 - 12 sts", "round 1 and 12 st sc of round 2"]) {
+        assert.equal(ok(text, "12", "stitches"), true, text);
+    }
+});

@@ -1,6 +1,6 @@
 import type { PlacedCount, YokeNote } from "./placements.js";
 import { numberAt, toNumberWordLike } from "./numberWords.js";
-import { checkRowMultiple, findSpelledRepeats } from "./rowRepeats.js";
+import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "./rowRepeats.js";
 import { findYoke } from "./yoke.js";
 import { addsUp, knitBeforeFirstHole, knitToCenterHole, lastStitchesBeforeSecondHole, rescaleArmHoles } from "./armHoles.js";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -1251,7 +1251,11 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         for (const m of context.patternText.slice(start, end).matchAll(/\d+/g)) context.taken.add(start + m.index);
     }
     const sectionAt = (offset: number) => [...ranges].find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
-    const spelled = findSpelledRepeats(context.patternText, pattern, knitter).filter(({ offset, repeatsFrom, word, total, extraS, canChange }) => {
+    const spelled = findSpelledRepeats(context.patternText, pattern, knitter).map((repeat, i, all) => {
+        // Later mentions of the total, up to the next repeat.
+        const end = Math.min(ranges.get(sectionAt(repeat.offset) ?? -1)?.end ?? 0, all[i + 1]?.offset ?? Infinity);
+        return { ...repeat, mentions: findTotalMentions(repeat.total, end, context) };
+    }).filter(({ offset, repeatsFrom, word, total, extraS, mentions, canChange }) => {
         const index = sectionAt(offset) ?? -1;
         // The rounds it repeats have to be in the same section.
         const section = repeatsFrom >= (ranges.get(index)?.start ?? Infinity) ? patternResults.sections.sections[index] : undefined;
@@ -1259,10 +1263,11 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         const itemsAt = (at: number, length: number) => textItems.map(items => findWordItems(items, at, length)).find(found => found)?.length ?? 0;
         // Digits are only replaced when they're all in one piece of text.
         const onPage = printed !== undefined && itemsAt(word.offset, printed.length) > 0 && itemsAt(total.offset, String(total.from).length) === 1
-            && (extraS === undefined || itemsAt(extraS, 1) > 0);
+            && (extraS === undefined || itemsAt(extraS, 1) > 0)
+            && mentions.every(at => itemsAt(at, String(total.from).length) === 1);
         if (canChange && onPage && section && !section.shaping_phases?.length && !section.heel_turns?.length && !/\bheel\b/i.test(section.name ?? "")) return true;
         // Nothing else may change the total either.
-        context.taken!.add(total.offset);
+        for (const at of [total.offset, ...mentions]) context.taken!.add(at);
         return false;
     });
     const sections = patternResults.sections.sections.map((s: any) => {
@@ -1271,7 +1276,7 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
     }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
     const sock = alignSock(sections, ranges, context);
     const sectionList = alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context);
-    const placedTargets = [...(yoke?.placed ?? []), ...spelled.flatMap(({ word, total }) => [word, total])].map(({ offset, from, to }: PlacedCount) => {
+    const placedTargets = [...(yoke?.placed ?? []), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: (index !== undefined && sectionList[index]?.name) || "yoke", sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset };
     });

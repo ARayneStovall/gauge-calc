@@ -53,14 +53,14 @@ async function extractText(filePath) {
     for (let p = 0; p < out.pageCount; p++) {
       const stampedTokens = out.pages[p] ?? [];
       const origTokens = orig.pages[p] ?? [];
-      const newTokens = stampedTokens.filter(s => allNumbers(s).length > 0 && !origTokens.includes(s));
+      const newTokens = stampedTokens.filter(s => (allNumbers(s).length > 0 || !Number.isNaN(readNumber(s))) && !origTokens.includes(s));
       if (newTokens.length === 0) continue;
       totalNew += newTokens.length;
       const pageNum = p + 1;
       const expected = expectedByPage[pageNum];
       console.log(`  page ${pageNum}: ${newTokens.length} new numeric token(s):`, newTokens.slice(0, 15));
       if (expected) {
-        const found = [...expected].filter(e => newTokens.some(t => t.includes(e) || allNumbers(t).some(n => readNumber(n.text) === Number(e))));
+        const found = [...expected].filter(e => newTokens.some(t => t.includes(e) || readNumber(t) === Number(e) || allNumbers(t).some(n => readNumber(n.text) === Number(e))));
         const missing = [...expected].filter(e => !found.includes(e));
         console.log(`    expected rescaled values: ${[...expected].join(', ')}`);
         if (missing.length > 0) console.log(`    MISSING (not found in new tokens): ${missing.join(', ')}`);
