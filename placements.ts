@@ -51,7 +51,7 @@ export interface YokeNote {
 }
 
 // Fewer than this is too little depth to matter.
-const FEWEST_PLAIN_ROUNDS = 2;
+export const FEWEST_PLAIN_ROUNDS = 2;
 
 // The stitches decide how many increase rounds there are, so a knitter with
 // more rows to the inch finishes them before the yoke is deep enough. This is

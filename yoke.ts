@@ -1,5 +1,5 @@
 import type { MatchContext } from "./matchRules.js";
-import { Placements, plainRoundsToAdd, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
+import { FEWEST_PLAIN_ROUNDS, Placements, plainRoundsToAdd, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
 import { rescaleCount } from "./rescale.js";
 import { readVNeckYoke } from "./vNeckYoke.js";
 
@@ -78,6 +78,30 @@ export function rescaleSleeve(arm: number, newArm: number, decreases: number, ev
     return { decreases: newDecreases, every: Math.max(2, Math.round(rounds / newDecreases)), cuff: newArm - 2 * newDecreases };
 }
 
+// A knitter with fewer rows to the inch gets too deep a yoke when every increase
+// round has a plain one after it. This is how often to skip the plain round, and
+// how many that skips, or null if the yoke isn't too deep. They're spread evenly
+// so the raglan lines stay straight. `repeats` is how many increase rounds each
+// version of the yoke works that way: one with a shaped neck has fewer, but the
+// same number of plain rounds too many. The first version counts for more.
+export function plainRoundsToSkip(rows: number, newRows: number, repeats: number[], pattern: Gauge, knitter: Gauge): { every: number; skipped: number[] } | null {
+    const extra = Math.round(newRows - rows * knitter.rows / pattern.rows);
+    if (extra < FEWEST_PLAIN_ROUNDS) return null;
+    let best: { every: number; skipped: number[] } | null = null;
+    let bestError = Infinity;
+    for (let every = 2; every <= Math.min(...repeats); every++) {
+        const skipped = repeats.map(times => Math.floor(times / every));
+        const error = skipped.reduce((sum, count, i) => sum + Math.abs(count - extra) * (i === 0 ? 1 : 0.5), 0);
+        if (error < bestError) [best, bestError] = [{ every, skipped }, error];
+    }
+    return best;
+}
+
+function ordinal(n: number): string {
+    const ending = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+    return `${n}${ending}`;
+}
+
 // Step by Step: "k 11 (13, 15), place marker, k2, place marker, k 6 (4, 2), ..."
 function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     const gap = ",? place marker, k2, place marker, k";
@@ -105,9 +129,11 @@ function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): 
     [0, 4].forEach(i => p.add(setup[i], yoke.frontStart / 2, fresh.frontStart / 2));
     [1, 3].forEach(i => p.add(setup[i], yoke.sleeveStart, fresh.sleeveStart));
     p.add(setup[2], yoke.frontStart, fresh.frontStart);
-    p.add(plain[1], 2 * yoke.rounds, 2 * fresh.rounds);
     // With the short-row neck, its own increase rows replace some rounds.
-    for (const [repeat] of everyRepeat) p.add(repeat, repeat!.value, fresh.rounds - (yoke.rounds - repeat!.value));
+    const repeats = everyRepeat.map(([repeat]) => fresh.rounds - (yoke.rounds - repeat!.value));
+    everyRepeat.forEach(([repeat], i) => p.add(repeat, repeat!.value, repeats[i]!));
+    const skip = plainRoundsToSkip(2 * yoke.rounds, 2 * fresh.rounds, repeats, pattern, knitter);
+    p.add(plain[1], 2 * yoke.rounds, 2 * fresh.rounds - (skip?.skipped[0] ?? 0));
     p.add(total[0], yoke.total, fresh.total);
     for (const [sleeve] of held) p.add(sleeve, yoke.sleeve, fresh.sleeve);
     for (const [underarm] of underarms) p.add(underarm, yoke.underarm, fresh.underarm);
@@ -119,7 +145,9 @@ function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): 
     p.add(decreases[0], decreases[0]!.value, sleeve.decreases);
     // FLAX needs no note: it says to work on until the yoke measures enough.
     const plainRounds = plainRoundsToAdd(2 * yoke.rounds, 2 * fresh.rounds, pattern, knitter);
-    const notes = plainRounds ? [{ offset: total[0]!.offset, text: `+ ${plainRounds} plain rounds before dividing` }] : [];
+    const notes = plainRounds ? [{ offset: total[0]!.offset, text: `+ ${plainRounds} plain rounds before dividing` }]
+        : skip ? everyRepeat.map(([repeat]) => ({ offset: repeat!.offset, text: `skip round 2 every ${ordinal(skip.every)} time` }))
+        : [];
     return result(p, [[yoke.start, fresh.start], [yoke.total, fresh.total], [yoke.body, fresh.body], [yoke.sleeve, fresh.sleeve]], notes);
 }
 
