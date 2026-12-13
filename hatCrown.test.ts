@@ -1,7 +1,9 @@
 // Hats closed with a square crown. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { crownFor, readHatCrown } from "./hatCrown.js";
+import { PDFDocument, StandardFonts } from "pdf-lib";
+import { stampPattern } from "./extractStampText.js";
+import { crownFor, readHatCrown, readRib } from "./hatCrown.js";
 import { findSizeListSlots, type MatchContext } from "./matchRules.js";
 import type { Gauge } from "./placements.js";
 import { findYoke } from "./yoke.js";
@@ -73,6 +75,72 @@ test("the cast-on fits the rib as well as the crown", () => {
     assert.equal(find({ sts: 24, rows: 32 }, wide), null);
 });
 
+test("ribs are read however they're written", () => {
+    for (const [text, stitches] of [
+        ["[k2, p2] around", 4], ["*k2, p2* around", 4], ["*k2, p2; rep from * to end", null], ["[k2, p2] to end", 4], ["(k1, p1) around", 2], ["k1p1 rib", 2], ["Knit 2, purl 2 around", 4],
+        ["2x2 rib", 4], ["[k3, p1, k1, p1] around", 6], ["[k1, p1] around, then [k2, p1] around", 6],
+        ["Knit every round for 3 inches", 1], ["work in rib", null], ["[k2tog, yo] around", null], ["purl every other stitch", null],
+    ] as const) assert.equal(readRib(text), stitches, text);
+    // 96 stitches in six sections: 102 wouldn't fit a k2, p2 rib.
+    for (const rib of ["[k2, p2] around", "*k2, p2* around", "[k2, p2] to end"]) {
+        const text = TEXT.replace("CO 92", "CO 96").replace("k18", "k11").replaceAll("8 sts dec", "12 sts dec").replaceAll(/12 (sts remain|stitches)/g, "24 $1")
+            .replace("[k1, p1] around", rib).replace("[p1, k1] around", rib);
+        assert.deepEqual(find({ sts: 21, rows: 28 }, text), [96, 11, 24, 24], rib);
+    }
+});
+
+test("a hat that can't come out close to its size is left alone", () => {
+    // k3, p2 and four sections only share multiples of 20: 120 for 110 is 1.8" big.
+    const text = TEXT.replace("CO 92", "CO 100").replace("k18", "k20").replace("[k1, p1]", "[k3, p2]").replace("[p1, k1]", "[p3, k2]");
+    assert.deepEqual(find(PATTERN, text), [100, 20, 12, 12]);
+    assert.equal(find({ sts: 22, rows: 30 }, text), null);
+});
+
+test("stitch totals along the way change too", () => {
+    const knitter = { sts: 24, rows: 32 };
+    const setUp = TEXT.replace("(8 sts dec) Markers", "(84 sts) Markers");
+    assert.deepEqual(find(knitter, setUp), [112, 23, 16, 104, 16]);
+    assert.deepEqual(find(knitter, setUp.replace("(84 sts)", "(84)")), [112, 23, 16, 104, 16]);
+    assert.deepEqual(find(knitter, TEXT.replace("(8 sts dec) Repeat", "76 stitches remain. Repeat")), [112, 23, 16, 96, 16]);
+    assert.deepEqual(find(knitter, TEXT.replace("Body: Knit", "Body (92 sts): Knit")), [112, 23, 16, 112, 16]);
+    // Not a total this crown ever has.
+    assert.equal(find(knitter, setUp.replace("(84 sts)", "(80 sts)")), null);
+    assert.equal(find(knitter, TEXT.replace("Body: Knit", "Increase to 96 sts. Body: Knit")), null);
+});
+
+test("a needle size that looks like two sizes doesn't get in the way", () => {
+    const patternText = `US size 7/8 needles. ${TEXT}`;
+    const context: MatchContext = { patternText, slots: findSizeListSlots(patternText), resolved: { position: 2, totalSizes: 2, labels: ["7", "8"], matchedLabel: null } };
+    assert.deepEqual(findYoke(context, [92, 12], PATTERN, { sts: 24, rows: 32 })!.placed.map(p => p.to), [112, 23, 16, 16]);
+});
+
+test("another piece after the hat is left alone", () => {
+    const plainEnd = TEXT.replace("remaining 12 stitches", "remaining stitches");
+    for (const after of [" Mittens: thread through remaining 8 sts.", " Mittens: CO 40 sts. Thread through the remaining 12 sts."]) {
+        assert.deepEqual(find({ sts: 24, rows: 32 }, plainEnd + after), [112, 23, 16], after);
+        assert.deepEqual(find({ sts: 24, rows: 32 }, TEXT + after), [112, 23, 16, 16], after);
+    }
+});
+
+test("a hat needs no row gauge", () => {
+    assert.deepEqual(find({ sts: 24, rows: 32 }, TEXT, { sts: 20, rows: 0 }), [112, 23, 16, 16]);
+    assert.equal(find({ sts: 0, rows: 32 }), null);
+});
+
+test("rounds in the brim and body are still rescaled", async () => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const page = doc.addPage([600, 800]);
+    const text = TEXT.replace('Knit around until hat measures 8.5" from cast-on edge', "Knit 30 rounds");
+    text.split(/(?<=\.) /).forEach((line, i) => page.drawText(line, { x: 40, y: 700 - 20 * i, size: 8, font }));
+    const section = (name: string, source_quote: string, stitch_count: number, row_count: number) => ({ name, source_quote, stitch_count, row_count, repeat_multiple: 1, row_repeat_multiple: 1 });
+    const parsed = { stitches_per_4in: 20, rows_per_4in: 27, stitch_count: 92, sections: { sections: [
+        section("Brim", "Brim: [k1, p1] around", 92, 0), section("Body", "Body: Knit 30 rounds", 92, 30), section("Decrease", "Decrease: Set-up round", 12, 0),
+    ] } };
+    const { stamps } = await stampPattern(Buffer.from(await doc.save()), 24, 32, 0, "S", parsed);
+    assert.deepEqual(stamps.sort((a, b) => a.numberOffset - b.numberOffset).map(s => [s.originalNumber, s.rescaledNumber]), [["92", 112], ["30", 36], ["18", 23], ["12", 16], ["12", 16]]);
+});
+
 test("a swatch before the hat isn't its cast-on", () => {
     assert.deepEqual(find({ sts: 24, rows: 32 }, `CO 30 sts for a swatch. ${TEXT}`), [112, 23, 16, 16]);
 });
@@ -89,12 +157,11 @@ test("numbers that don't add up are left to the general rules", () => {
         assert.ok(TEXT.includes(from), from);
         assert.equal(find({ sts: 24, rows: 32 }, TEXT.replace(from, to)), null, to);
     }
-    assert.equal(find({ sts: 24, rows: 0 }), null);
 });
 
-test("the general rules leave the rest of the hat alone", () => {
+test("the general rules leave the rest of the crown alone", () => {
     const { settled } = readHatCrown({ patternText: TEXT, slots: findSizeListSlots(TEXT), resolved: null }, PATTERN, { sts: 24, rows: 32 })!;
     const [{ start, end }] = settled as [{ start: number; end: number }];
-    assert.equal(TEXT.slice(start, start + 6), "92 sts");
-    assert.equal(TEXT.slice(end), " stitches. Weave in ends.");
+    assert.equal(TEXT.slice(start, start + 6), "[k1, k");
+    assert.equal(TEXT.slice(end), TEXT.slice(TEXT.indexOf(" sts remain")));
 });
