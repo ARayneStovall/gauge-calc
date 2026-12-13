@@ -80,7 +80,7 @@ There's no PDF-to-image tool on this Mac besides `sips`, which only converts a f
 
 The owner has decided these are fine. Don't report them as findings unless they go past the limit given:
 
-- Sleeve decreases that end up to 2 inches before or after where the pattern's do.
+- In Copper Crest, sleeve decreases that end up to 2 inches before or after where the pattern's do.
 - In the Roomy Raglan, an underarm up to 1.1 inches wider than the pattern's, which makes up width so the yoke keeps its depth.
 - Ordinals that keep their printed ending, such as "4rd".
 
