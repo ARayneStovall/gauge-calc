@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
 import { readRuns, runsAtSize, savedSizes, stampPrefix } from "../savedParses.js";
-import { addStampScores, formatStampMistakes, formatStampReport, parseStampKey, scoreStampRuns, shortError, stampPercent, staleEntries } from "../stampScore.js";
+import { formatStampMistakes, formatStampReport, parseStampKey, scoreStampRuns, shortError, stampPercent, staleEntries, summarizeStamps } from "../stampScore.js";
 
 // Scores the parser against the hand-reviewed answer key in
 // finetuneData/raw/ (every file with "reviewed": true). Unlike
@@ -274,7 +274,8 @@ async function loadStampKeys() {
       const key = parseStampKey(await fs.readFile(path.join(stampKeyDir, name), "utf8"));
       if ([...key.stamps, ...key.notes].some(e => e.approved)) keys.push(key);
     } catch (err) {
-      unreadable.push({ label: name, runs: [], skipped: `the key can't be read (${shortError(err)})` });
+      // Named after its pattern, which is how --files can tell whether to show it.
+      unreadable.push({ file: `${name.split("--")[0]}.pdf`, label: name, runs: [], skipped: `the key can't be read (${shortError(err)})` });
     }
   }
   return { keys, unreadable };
@@ -419,7 +420,7 @@ async function main() {
         continue;
       }
       const { sts, rows } = key.knitter;
-      results.push({ label, runs: await scoreStampRuns(key, runs, parse => stampPattern(pdf, sts, rows, 0, key.size, parse)) });
+      results.push({ label, lost: key.lost?.length ?? 0, runs: await scoreStampRuns(key, runs, parse => stampPattern(pdf, sts, rows, 0, key.size, parse)) });
     }
     return results;
   }
@@ -449,8 +450,8 @@ async function main() {
   const noAnswerKey = stampKeys
     .filter(key => matchesFilters(key.file, opts.files) && !answerKey.some(e => e.file === key.file))
     .map(key => ({ label: stampLabel(key), runs: [], skipped: "the pattern has no reviewed answer key" }));
-  const stampResults = [...fileResults.flatMap(f => f.stamps), ...noAnswerKey, ...unreadable];
-  const overall = { ...summarize(fileResults), stamps: addStampScores(stampResults.flatMap(s => s.runs.flatMap(r => r.score ?? []))) };
+  const stampResults = [...fileResults.flatMap(f => f.stamps), ...noAnswerKey, ...unreadable.filter(u => matchesFilters(u.file, opts.files))];
+  const overall = { ...summarize(fileResults), stamps: summarizeStamps(stampResults) };
   const report = formatReport(fileResults, stampResults, overall, source);
   console.log(`\n${report}`);
 
