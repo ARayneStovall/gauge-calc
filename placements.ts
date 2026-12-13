@@ -51,7 +51,7 @@ export interface YokeNote {
     offset: number;
     text: string;
     // The new number makes no sense without it, so with no room close by it goes
-    // in the page's margin.
+    // in the page's margin. With none there either, the rows are kept instead.
     needed?: boolean;
 }
 

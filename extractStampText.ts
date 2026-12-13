@@ -1294,8 +1294,9 @@ export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts
 }
 
 // The stamped PDF, with a list of everything drawn on it for the scripts that
-// check the stamps.
-export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any): Promise<StampedPattern> {
+// check the stamps. `keepAllRows` is for a page with no room for a note that
+// says to leave some out.
+export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any, keepAllRows: boolean = false): Promise<StampedPattern> {
     const pdfDoc = await PDFDocument.load(pdfBuffer);
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
@@ -1307,10 +1308,11 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         throw new InsufficientPatternTextError("Couldn't find any readable text in this PDF — it may be a scanned image with no selectable text, which this tool can't currently read. Try a PDF with real (selectable) text.");
     }
 
-    const patternResults = prepareParse(parsed ?? await prompting(patternText, preferredSize), patternText, preferredSize);
+    const parse = parsed ?? await prompting(patternText, preferredSize);
+    const patternResults = prepareParse(structuredClone(parse), patternText, preferredSize);
 
     const rangeByIndex = computeSectionRanges(patternText, patternResults.sections.sections);
-    const matchContext = buildMatchContext(patternText, preferredSize);
+    const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows };
     const { sectionList, placedTargets, extraLetters, notes } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
 
     const stamps: StampDiagnostic[] = [];
@@ -1534,5 +1536,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         }
     }
 
+    const isMissingNote = notes.some(note => note.needed && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
+    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse, true);
     return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes };
 }
