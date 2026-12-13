@@ -77,9 +77,12 @@ test("the cast-on fits the rib as well as the crown", () => {
 
 test("ribs are read however they're written", () => {
     for (const [text, stitches] of [
-        ["[k2, p2] around", 4], ["*k2, p2* around", 4], ["*k2, p2; rep from * to end", null], ["[k2, p2] to end", 4], ["(k1, p1) around", 2], ["k1p1 rib", 2], ["Knit 2, purl 2 around", 4],
+        ["[k2, p2] around", 4], ["*k2, p2* around", 4], ["*k2, p2; rep from * to end", 4], ["[k2, p2] to end", 4], ["(k1, p1) around", 2], ["k1p1 rib", 2], ["Knit 2, purl 2 around", 4],
         ["2x2 rib", 4], ["[k3, p1, k1, p1] around", 6], ["[k1, p1] around, then [k2, p1] around", 6],
         ["Knit every round for 3 inches", 1], ["work in rib", null], ["[k2tog, yo] around", null], ["purl every other stitch", null],
+        ["Knit around until hat measures 8.5\" from cast-on edge. Purl 1 round. Slip marker and repeat this round.", 1],
+        ["Work chart A (12-st repeat) around", null], ["(k2tog, yo, k4) around", null], ["a multiple of 12", null], ["C4F, k4 around", null], ["[k1, sl1] around", null],
+        ["[k1, p1] around, then work 3x3 twisted rib", null], ["[k2, p2, yo, k2tog] around", null], ["[k1, p1tbl] around", null], ["[k2, p2tog] around", null], ["CO 84 (92) sts", null],
     ] as const) assert.equal(readRib(text), stitches, text);
     // 96 stitches in six sections: 102 wouldn't fit a k2, p2 rib.
     for (const rib of ["[k2, p2] around", "*k2, p2* around", "[k2, p2] to end"]) {
@@ -116,7 +119,7 @@ test("a needle size that looks like two sizes doesn't get in the way", () => {
 
 test("another piece after the hat is left alone", () => {
     const plainEnd = TEXT.replace("remaining 12 stitches", "remaining stitches");
-    for (const after of [" Mittens: thread through remaining 8 sts.", " Mittens: CO 40 sts. Thread through the remaining 12 sts."]) {
+    for (const after of [" Mittens: thread through remaining 8 sts.", " Mittens: CO 40 sts. Thread through the remaining 12 sts.", " Mittens: CO 40 (44) sts. Thread through the remaining 12 sts.", " Mittens: Cast on 40. Thread through the remaining 12 sts."]) {
         assert.deepEqual(find({ sts: 24, rows: 32 }, plainEnd + after), [112, 23, 16], after);
         assert.deepEqual(find({ sts: 24, rows: 32 }, TEXT + after), [112, 23, 16, 16], after);
     }
@@ -127,18 +130,44 @@ test("a hat needs no row gauge", () => {
     assert.equal(find({ sts: 0, rows: 32 }), null);
 });
 
-test("rounds in the brim and body are still rescaled", async () => {
+test("a hat with lace, cables or a chart is left to the general rules", () => {
+    const body = "Knit around until hat measures";
+    for (const stitch of ["Work chart A (12-st repeat) around", "(k2tog, yo, k4) around", "[k4, C4F] around", "work 3x3 twisted rib"]) {
+        assert.equal(find({ sts: 24, rows: 32 }, TEXT.replace(body, `${stitch} until hat measures`)), null, stitch);
+    }
+});
+
+test("stitches can be spelled out", () => {
+    assert.deepEqual(find({ sts: 24, rows: 32 }, TEXT.replaceAll(/\bsts\b/g, "stitches")), [112, 23, 16, 16]);
+});
+
+// Prints the text a sentence to a line and stamps it at 24x32.
+async function stampText(text: string, sections: object[]) {
     const doc = await PDFDocument.create();
     const font = await doc.embedFont(StandardFonts.Helvetica);
-    const page = doc.addPage([600, 800]);
-    const text = TEXT.replace('Knit around until hat measures 8.5" from cast-on edge', "Knit 30 rounds");
+    const page = doc.addPage([900, 800]);
     text.split(/(?<=\.) /).forEach((line, i) => page.drawText(line, { x: 40, y: 700 - 20 * i, size: 8, font }));
-    const section = (name: string, source_quote: string, stitch_count: number, row_count: number) => ({ name, source_quote, stitch_count, row_count, repeat_multiple: 1, row_repeat_multiple: 1 });
-    const parsed = { stitches_per_4in: 20, rows_per_4in: 27, stitch_count: 92, sections: { sections: [
-        section("Brim", "Brim: [k1, p1] around", 92, 0), section("Body", "Body: Knit 30 rounds", 92, 30), section("Decrease", "Decrease: Set-up round", 12, 0),
-    ] } };
+    const parsed = { stitches_per_4in: 20, rows_per_4in: 27, stitch_count: 92, sections: { sections } };
     const { stamps } = await stampPattern(Buffer.from(await doc.save()), 24, 32, 0, "S", parsed);
-    assert.deepEqual(stamps.sort((a, b) => a.numberOffset - b.numberOffset).map(s => [s.originalNumber, s.rescaledNumber]), [["92", 112], ["30", 36], ["18", 23], ["12", 16], ["12", 16]]);
+    return stamps.sort((a, b) => a.numberOffset - b.numberOffset).map(s => [s.originalNumber, s.rescaledNumber]);
+}
+const section = (name: string, source_quote: string, stitch_count: number, row_count = 0) => ({ name, source_quote, stitch_count, row_count, repeat_multiple: 1, row_repeat_multiple: 1 });
+
+test("rounds in the brim and body are still rescaled", async () => {
+    const text = TEXT.replace('Knit around until hat measures 8.5" from cast-on edge', "Knit 30 rounds");
+    const stamps = await stampText(text, [section("Brim", "Brim: [k1, p1] around", 92), section("Body", "Body: Knit 30 rounds", 92, 30), section("Decrease", "Decrease: Set-up round", 12)]);
+    assert.deepEqual(stamps, [["92", 112], ["30", 36], ["18", 23], ["12", 16], ["12", 16]]);
+});
+
+test("a second piece keeps its own counts", async () => {
+    const hat = [["92", 112], ["18", 23], ["12", 16], ["12", 16]];
+    const sections = [section("Brim", "Brim: [k1, p1] around", 92), section("Decrease", "Decrease: Set-up round", 12)];
+    for (const castOn of ["CO 40 sts", "CO 40 (44) sts"]) {
+        const text = `${TEXT} Mittens: ${castOn}. Work until 12 sts remain.`;
+        assert.deepEqual(await stampText(text, [...sections, section("Mittens", "Mittens: CO 40", 12)]), [...hat, ["12", 14]], castOn);
+        // The parser can miss the mittens, which leaves them in the hat's last section.
+        assert.deepEqual(await stampText(text, sections), hat, castOn);
+    }
 });
 
 test("a swatch before the hat isn't its cast-on", () => {
