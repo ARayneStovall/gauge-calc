@@ -41,7 +41,11 @@ function parseArgs() {
 
 async function main() {
   const opts = parseArgs();
-  const matches = (await fs.readdir(sampleDir)).filter(n => n.endsWith(".pdf") && n.toLowerCase().includes(opts.file.toLowerCase()));
+  const wanted = opts.file.toLowerCase();
+  const pdfs = (await fs.readdir(sampleDir)).filter(n => n.endsWith(".pdf"));
+  // A whole name wins, since it can be part of another one.
+  const exact = pdfs.filter(n => [n, n.replace(/\.pdf$/, "")].some(name => name.toLowerCase() === wanted));
+  const matches = exact.length ? exact : pdfs.filter(n => n.toLowerCase().includes(wanted));
   if (matches.length !== 1) {
     console.error(matches.length ? `--file matches more than one pattern: ${matches.join(", ")}` : `No pattern in samplePatterns/ matches "${opts.file}".`);
     process.exit(1);
@@ -97,7 +101,7 @@ async function main() {
     for (const e of key.lost) console.log(`  p${e.page}  ${e.text === undefined ? `${e.from} -> ${e.to}` : `note: ${e.text}`}  ${e.near}`);
   }
   const unchecked = [...key.stamps, ...key.notes].filter(e => !e.approved).length;
-  console.log(`\n${path.relative(repoRoot, keyPath)}: ${unchecked} to check. Set "approved" to true on each one that's right, and fix "to" first on any that isn't.`);
+  console.log(`\n${path.relative(repoRoot, keyPath)}: ${unchecked} to check. Set "approved" to true on each one that's right, and fix "to" first on any that isn't. Don't delete one that shouldn't change: set its "to" to the number it already is (or a note's "text" to "") and approve it, so the score catches it.`);
 }
 
 await main();
