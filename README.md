@@ -68,6 +68,7 @@ Free tier caveats: the service spins down after inactivity, so the first request
 - `heelTurn.ts`, `toe.ts`, `armHoles.ts`, `yoke.ts`, `vNeckYoke.ts` — numbers that only work together: sock heels, gussets and toes, arm holes, and top-down yokes (pullover, cardigan and V-neck) with their split into body and sleeves. `placements.ts` has the helpers the yokes share. Each checks the pattern's own arithmetic first and leaves it to the general rules if it doesn't add up.
 - `splitBody.ts` — tops worked from the hem and split in half under the arms (Maddy): the cast-on, halves, edging and row repeats, worked out together.
 - `collarYoke.ts` — cardigans picked up from a garter collar (Harvest, up to adult L): the collar, yoke, body and sleeves, worked out together. If the yoke would come out too shallow, or its start too far from the pattern's width, it can leave out the fast increase rows and add a note.
+- `hatCrown.ts` — one-size hats closed with a square crown (My Baker's Hat): the cast-on that fits the rib and the crown's sections, and how many stitches that leaves at the top.
 - `resolveSize.ts` — finds the pattern's size list and where the knitter's size sits in it.
 - `stampLayout.ts` — where a new number or note goes on the page.
 - `stampScore.ts` — compares what was stamped with a checked stamp key, for `npm run score`.
