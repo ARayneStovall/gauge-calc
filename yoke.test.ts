@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots, type MatchContext } from "./matchRules.js";
 import { plainRoundsToAdd, type Gauge } from "./placements.js";
-import { findYoke, plainRoundsToSkip, rescaleCardigan, rescaleSleeve, rescaleYoke, type Cardigan, type Yoke } from "./yoke.js";
+import { findYoke, plainRoundsToSkip, rescaleCardigan, rescaleDeepCardigan, rescaleSleeve, rescaleYoke, type Cardigan, type Yoke } from "./yoke.js";
 
 // Step by Step Sweater, shortened: sizes A (B, C, D) (E, F, G).
 const gap = "place marker, k2, place marker,";
@@ -188,4 +188,44 @@ test("skipping plain rounds brings the yoke back to its depth", () => {
             }
         }
     }
+});
+
+test("a cardigan yoke that comes out too deep increases on some wrong-side rows", () => {
+    const found = find(CARDIGAN, 3, 3, CARDIGAN_GAUGE, { sts: 22, rows: 27 })!;
+    // The approved table: 214, then 33 + 46 + 56 + 46 + 33, body 122, sleeve 48 to 32.
+    assert.deepEqual(values(found), [
+        40, 43, 2, 8, 20, 8, 2, 46, 214,
+        30, 46, 56, 46, 33, 33, 46, 56, 46, 30, 122,
+        12, 46, 48, 48, 32,
+    ]);
+    assert.deepEqual(found.notes.map(n => n.text), ["every 5th wrong-side row: Pfb (purl front and back) before and after each marker"]);
+});
+
+test("wrong-side increases add up and keep the cardigan's shape at any gauge", () => {
+    let deep = 0;
+    for (const old of CARDIGANS) {
+        for (let sts = 14; sts <= 30; sts++) {
+            for (let rows = Math.ceil(sts * 1.1); rows <= sts * 1.6; rows++) {
+                const knitter = { sts, rows };
+                const c = rescaleDeepCardigan(old, rescaleCardigan(old, CARDIGAN_GAUGE, knitter)!, CARDIGAN_GAUGE, knitter);
+                if (!c) continue;
+                deep++;
+                const label = `${old.total} at ${sts}x${rows}`;
+                assert.equal(plainRoundsToAdd(4 * old.repeats, 4 * c.repeats, CARDIGAN_GAUGE, knitter), 0, label);
+                const pairs = 2 * c.repeats;
+                const extra = Math.floor(pairs / c.wrongSideEvery!);
+                assert.ok(extra >= 1, label);
+                assert.equal(c.castOn + 6 + 18 * Math.floor(pairs / 2) + 8 * (pairs % 2) + 8 * extra, c.total, label);
+                assert.equal(2 * c.front + 2 * c.sleeve + c.back, c.total, label);
+                assert.equal(c.sleeve % 2 + c.body % 2, 0, label);
+                // Where the sleeves are split off, against the raglan lines.
+                assert.ok(Math.abs(c.setup[1] + 2 * (pairs + extra) - c.sleeve) <= 2, `${label}: sleeve ${c.sleeve}`);
+                const off = (now: number, was: number) => Math.abs(now / sts - was / 19) * 4;
+                assert.ok(Math.abs(2 * pairs / rows - 4 * old.repeats / 27) * 4 <= 0.4, `${label}: ${2 * pairs} rows`);
+                assert.ok(off(c.body, old.body) <= 0.65, `${label}: body ${c.body}`);
+                assert.ok(off(c.sleeve, old.sleeve) <= 0.45, `${label}: sleeve ${c.sleeve}`);
+            }
+        }
+    }
+    assert.equal(deep, 310);
 });
