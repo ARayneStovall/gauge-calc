@@ -203,12 +203,23 @@ function isSizeOrMeasurement(text: string, start: number, end: number): boolean 
 // "Round 5:", "Row 6- ", "back to row 4": which row it is, not how many. A
 // range ("Rounds 2-12") can set a section's length, so its end isn't a label,
 // and neither is the row a section is worked to ("through Round 36", "until you
-// have completed Row 78") unless that's part of a repeat.
-const WORKED_TO_REGEX = /\b(?:through|until|complet(?:e|ed|ing)|end(?:ing)?\s+(?:with|after|on))\s+(?:[a-z]+\s+){0,4}(?:row|round|rnd)\s*$/i;
+// have completed Row 78") unless that's part of a repeat. In "Work Rounds 1-2 a
+// total of 8 times" they only say which rounds, so both are labels.
+const WORKED_TO_REGEX = /\b(?:through|until|complet(?:e|ed|ing)|end(?:ing)?\s+(?:with|after|on))\s+(?:[a-z]+\s+){0,4}(?:row|round|rnd)s?\s*$/i;
+const RANGE_START_REGEX = /\b(?:rows|rounds|rnds)\s*$/i;
+const RANGE_JOIN = String.raw`\s*(?:[–—&-]|and\b|to\b|through\b)\s*`;
+const RANGE_REST_REGEX = new RegExp(String.raw`^(?:\s*,\s*\d+)*${RANGE_JOIN}\d`, "i");
+const RANGE_END_REGEX = new RegExp(String.raw`\b(?:rows|rounds|rnds)\s*(?:\d+\s*,\s*)*\d+${RANGE_JOIN}$`, "i");
 
 function isRowLabel(text: string, start: number, end: number): boolean {
-    const before = text.slice(Math.max(0, start - 60), start);
-    if (!/\b(?:row|round|rnd)\s*$/i.test(before)) return false;
+    const printedBefore = text.slice(Math.max(0, start - 60), start);
+    const after = text.slice(end, end + 30);
+    if (RANGE_START_REGEX.test(printedBefore) && RANGE_REST_REGEX.test(after)) return true;
+    const isRangeEnd = RANGE_END_REGEX.test(printedBefore) && !STITCH_UNIT_REGEX.test(after);
+    // "Rounds 2-12: knit" is eleven rounds written out, not a mention of them.
+    if (isRangeEnd && /^\s*(?:\([^)]*\)\s*)?:/.test(after)) return false;
+    const before = isRangeEnd ? printedBefore.replace(/\s*\d[^a-z]*(?:[a-z]+\s*)?$/i, " ") : printedBefore;
+    if (!isRangeEnd && !/\b(?:row|round|rnd)\s*$/i.test(before)) return false;
     const isWorkedTo = WORKED_TO_REGEX.test(before) && !/\brep(?:eat)?\b[^.]*$/i.test(before) && !/^\s*:/.test(text.slice(end, end + 3));
     return !isWorkedTo;
 }
