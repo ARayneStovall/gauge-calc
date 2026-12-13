@@ -1,7 +1,7 @@
 // Placing a new number over an old one. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { characterEdges, layoutStamp, placeNote } from "./stampLayout.js";
+import { characterEdges, layoutStamp, placeInMargin, placeNote } from "./stampLayout.js";
 
 // A font whose digits are 600 wide, with narrow punctuation.
 const FONT = new Map<string, number>([..."0123456789"].map(d => [d, 600] as [string, number]));
@@ -91,4 +91,15 @@ test("a note with no room by its line goes at the end of the paragraph", () => {
     const below = [box(72, 194.3, 205), box(72, 180.8, 205), box(72, 167.3, 205), box(72, 153.8, 205)];
     const columnBelow = [box(349, 181.1, 149), box(349, 167.6, 149), box(349, 154.1, 149), box(349, 140.6, 149)];
     assert.equal(placeNote(anchor, [...paragraph, ...below, ...column, ...columnBelow], 122, 9.9), null);
+});
+
+test("a note that's needed goes in a margin when there's no room by its line", () => {
+    const lines = Array.from({ length: 50 }, (_, i) => ({ x: 72, y: 700 - 13 * i, width: 450, size: 11 }));
+    assert.equal(placeNote(lines[20]!, lines, 70, 10), null);
+    const above = placeInMargin(lines, 70, 10, 0, 792)!;
+    assert.ok(above.x === 72 && above.y >= 711 && above.y + 10 <= 792);
+    // No room at the top, so it goes under the last line.
+    const below = placeInMargin(lines, 70, 10, 0, 715)!;
+    assert.ok(below.y + 10 < 63 && below.y > 0);
+    assert.equal(placeInMargin(lines, 70, 10, 55, 715), null);
 });
