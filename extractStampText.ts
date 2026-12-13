@@ -1208,8 +1208,9 @@ export function findItemStamps(targets: any[], str: string, itemOffset: number, 
             ? target.precomputedRescaled
             : rescaleCount(target.ptrnCnt, target.knitterCnt, target.numStsPtrn, target.repeatMultiple, target.sectionName, target.type);
         // 0 means it couldn't be worked out, e.g. with no row gauge, unless
-        // it's how many more times to repeat a round already worked once.
-        const isZeroMore = rescaled === 0 && target.canBeZero && isMoreTimes(context, itemOffset + index, String(target.numStsPtrn));
+        // it's how many more times to repeat a round already worked once, or
+        // was worked out as 0 for this number in particular.
+        const isZeroMore = rescaled === 0 && target.canBeZero && (target.type === "placed" || isMoreTimes(context, itemOffset + index, String(target.numStsPtrn)));
         if (!(rescaled > 0 && Number.isFinite(rescaled)) && !isZeroMore) continue;
         stamps.set(index, { target, index, rescaled });
     }
@@ -1276,9 +1277,9 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
     }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
     const sock = alignSock(sections, ranges, context);
     const sectionList = alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context);
-    const placedTargets = [...(yoke?.placed ?? []), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to }: PlacedCount) => {
+    const placedTargets = [...(yoke?.placed ?? []), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
-        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: (index !== undefined && sectionList[index]?.name) || "yoke", sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset };
+        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: (index !== undefined && sectionList[index]?.name) || "yoke", sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
     });
     return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: yoke?.notes ?? [] };
 }
