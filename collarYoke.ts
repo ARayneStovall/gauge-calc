@@ -22,6 +22,8 @@ export interface CollarYoke {
     decreases: number;
     // Rounds from one sleeve decrease to the next.
     every: number;
+    // Inches of sleeve the pattern leaves for the decreases.
+    decreaseLength: number;
 }
 
 const FRONT_START = 3;
@@ -50,6 +52,13 @@ export function collarYokeCounts(y: CollarYoke) {
     };
 }
 
+// A gauge above this is a slip of the keyboard, and too many rows to search.
+const MOST_PER_4_INCHES = 200;
+// Underarms and fronts can be this far off in inches before it counts against a
+// yoke. They're only a few stitches, so closer than this is down to rounding.
+const ROUNDING_OFF = 0.4;
+// How far past their part of the sleeve the decreases may run, in inches.
+const MOST_OVERRUN = 0.25;
 // Furthest the yoke may end up from the pattern's depth, in inches.
 const MOST_OFF = 2.2;
 // Leaving out rows 5-8 changes how the pattern is knit, so it's only done when
@@ -67,6 +76,7 @@ const evenNear = (ideal: number, spread: number, smallest: number) => {
 // The depth and the sleeves count double, since those are the least forgiving.
 export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gauge): CollarYoke | null {
     if (!(pattern.sts > 0 && pattern.rows > 0 && knitter.sts > 0 && knitter.rows > 0)) return null;
+    if (knitter.sts > MOST_PER_4_INCHES || knitter.rows > MOST_PER_4_INCHES) return null;
     const stitches = knitter.sts / pattern.sts;
     const rows = knitter.rows / pattern.rows;
     const was = collarYokeCounts(old);
@@ -81,6 +91,7 @@ export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gaug
     const idealNeck = Math.round(old.neck * rows);
     const mostRepeats = Math.ceil((was.yokeRows * rows + MOST_OFF * knitter.rows / 4) / ROWS_PER_REPEAT);
 
+    const tooFar = (off: number) => Math.max(0, Math.abs(off) - ROUNDING_OFF);
     const search = (fewestFast: number, mostFast: number): CollarYoke | null => {
         let best: CollarYoke | null = null;
         let bestError = Infinity;
@@ -88,15 +99,22 @@ export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gaug
             for (let fast = fewestFast; fast <= Math.min(mostFast, mostRepeats - slow); fast++) {
                 const depth = rowsOff(ROWS_PER_REPEAT * (slow + fast), was.yokeRows);
                 if (Math.abs(depth) > MOST_OFF) continue;
-                for (const sleeveStart of sleeveStarts) for (const backStart of backStarts) for (const underarm of underarms) {
-                    for (let neck = Math.max(1, idealNeck - 4); neck <= idealNeck + 4; neck++) {
-                        const option = { ...old, collar, ridges, sleeveStart, backStart, slow, fast, underarm, neck };
-                        const now = collarYokeCounts(option);
-                        const error = (2 * depth) ** 2 + (2 * stsOff(now.top, was.top)) ** 2 + stsOff(now.full, was.full) ** 2
-                            + stsOff(now.end.back, was.end.back) ** 2 + stsOff(now.end.sleeve, was.end.sleeve) ** 2
-                            + rowsOff(now.neckRows, was.neckRows) ** 2 + stsOff(sleeveStart, old.sleeveStart) ** 2
-                            + stsOff(backStart, old.backStart) ** 2 + (0.7 * stsOff(underarm, old.underarm)) ** 2;
-                        if (error < bestError - 1e-9) [best, bestError] = [option, error];
+                for (const sleeveStart of sleeveStarts) {
+                    const { end } = collarYokeCounts({ ...old, collar, sleeveStart, slow, fast });
+                    const soFar = (2 * depth) ** 2 + stsOff(sleeveStart, old.sleeveStart) ** 2 + stsOff(end.sleeve, was.end.sleeve) ** 2
+                        + (2 * tooFar(stsOff(end.front, was.end.front))) ** 2;
+                    // The rest can only add to it.
+                    if (soFar >= bestError) continue;
+                    for (const backStart of backStarts) for (const underarm of underarms) {
+                        for (let neck = Math.max(1, idealNeck - 4); neck <= idealNeck + 4; neck++) {
+                            const option = { ...old, collar, ridges, sleeveStart, backStart, slow, fast, underarm, neck };
+                            const now = collarYokeCounts(option);
+                            const underarmOff = stsOff(underarm, old.underarm);
+                            const error = soFar + (2 * stsOff(now.top, was.top)) ** 2 + stsOff(now.full, was.full) ** 2
+                                + stsOff(now.end.back, was.end.back) ** 2 + rowsOff(now.neckRows, was.neckRows) ** 2
+                                + stsOff(backStart, old.backStart) ** 2 + (0.7 * underarmOff) ** 2 + (2 * tooFar(underarmOff)) ** 2;
+                            if (error < bestError - 1e-9) [best, bestError] = [option, error];
+                        }
                     }
                 }
             }
@@ -113,7 +131,11 @@ export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gaug
 
     const { top } = collarYokeCounts(best);
     const decreases = Math.max(1, Math.round((top - was.cuff * stitches) / 2));
-    const every = Math.max(2, Math.round(old.decreases * old.every * rows / decreases));
+    let every = Math.max(2, Math.round(old.decreases * old.every * rows / decreases));
+    // Finishing a little early leaves plain rounds to work, but finishing late
+    // makes the sleeve too long.
+    const length = Math.max(old.decreaseLength, old.decreases * old.every / pattern.rows * 4);
+    if (decreases * every / knitter.rows * 4 > length + MOST_OVERRUN) every = Math.max(2, Math.floor(length * knitter.rows / 4 / decreases));
     return top - 2 * decreases > 0 ? { ...best, decreases, every } : null;
 }
 
@@ -122,7 +144,7 @@ export function pickUpRate(stitches: number, rows: number): [number, number] {
     const closeEnough = 3;
     let best: [number, number] = [1, 1];
     let bestError = Infinity;
-    for (let every = 1; every <= 9; every++) {
+    for (let every = 1; every <= Math.max(1, rows); every++) {
         const count = Math.max(1, Math.round(every * stitches / rows));
         const error = Math.abs(count / every * rows - stitches);
         if (error < bestError) [best, bestError] = [[count, every], error];
@@ -147,6 +169,17 @@ interface ReadYoke {
 function listLength(context: MatchContext, phrase: RegExp): number {
     const match = phrase.exec(context.patternText);
     return match ? context.slots.get(match.index + match[0].length)?.length ?? 0 : 0;
+}
+
+// The inches of sleeve from the first decrease to the plain part before the cuff:
+// "until sleeve measures 6 ... until sleeve measures 15". 0 if it doesn't say.
+function readDecreaseLength({ patternText, slots, resolved }: MatchContext): number {
+    const [begin, end] = [...patternText.matchAll(/until\s+sleeve\s+measures\s+(?=\d)/gi)].map(match => {
+        const listStart = match.index + match[0].length;
+        const own = [...slots].find(([, slot]) => slot.listStart === listStart && slot.length === resolved!.totalSizes && slot.slot === resolved!.position);
+        return own ? parseFloat(patternText.slice(own[0])) : NaN;
+    });
+    return end! > begin! ? end! - begin! : 0;
 }
 
 // One size's numbers, or null if they aren't all there or don't add up.
@@ -193,6 +226,7 @@ function readSize(context: MatchContext, position: number): ReadYoke | null {
         collar: castOn[0]!.value, ridges: ridges[0]!.value, sleeveStart: setup[0]!.value, backStart: setup[1]!.value,
         slow: slow[0]!.value, fast: fast?.[0]!.value ?? 0, underarm: underarm[0]!.value, neck: neck[0]!.value,
         decreases: sleeve[2]!.value, every: sleeve[1]!.value,
+        decreaseLength: readDecreaseLength(all),
     };
     const lines: Line[] = [
         [castOn[0], y => y.collar], [ridges[0], y => y.ridges], [collarRows[0], (_, c) => c.collarRows], [pickUp[0], (_, c) => c.pickUp],
@@ -237,7 +271,7 @@ export function readCollarYoke(context: MatchContext, pattern: Gauge, knitter: G
 
     const placed = result(placements, [
         [old.collar, fresh.collar], [was.end.total, now.end.total], [was.body, now.body], [was.full, now.full], [was.top, now.top], [was.cuff, now.cuff],
-    ], fast && fresh.fast === 0 ? [{ offset: fast.offset, text: "skip rows 5-8" }] : []);
+    ], fast && fresh.fast === 0 ? [{ offset: fast.offset, text: "skip rows 5-8", needed: true }] : []);
     // Everything from the cast-on to the end of the sleeves is worked out here.
     const last = /bind off all stitches loosely/i.exec(context.patternText.slice(cuff.offset));
     const end = last ? cuff.offset + last.index : context.slots.get(cuff.offset)!.listEnd;

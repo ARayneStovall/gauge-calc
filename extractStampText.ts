@@ -12,7 +12,7 @@ import { extraTurnCenter, extraTurnHeel, flapRows, gussetFromHeel, rescaleHeelTu
 import { rescaleToeEnd, toeRounds } from "./toe.js";
 import { findAcceptableNumberIndex, findSizeListSlots, isAcceptableMatch, isMoreTimes, type MatchContext } from "./matchRules.js";
 import { resolveSizePosition, sizesToChooseFrom } from "./resolveSize.js";
-import { characterEdges, layoutStamp, placeNote, readGlyphWidths } from "./stampLayout.js";
+import { characterEdges, layoutStamp, placeInMargin, placeNote, readGlyphWidths } from "./stampLayout.js";
 const DEBUG = process.env.DEBUG === "1";
 
 // Thrown when a PDF yields too little (or no) extracted text to plausibly
@@ -1522,12 +1522,15 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             const anchor = textBoxes[index];
             if (!anchor) continue;
             const size = Math.max(7, 0.9 * anchor.size);
-            const spot = placeNote(anchor, textBoxes, font.widthOfTextAtSize(note.text, size), size);
+            const width = font.widthOfTextAtSize(note.text, size);
+            const edges = currentPage.getCropBox();
+            const spot = placeNote(anchor, textBoxes, width, size)
+                ?? (note.needed ? placeInMargin(textBoxes, width, size, edges.y, edges.y + edges.height) : null);
             if (!spot) continue;
             currentPage.drawText(note.text, { ...spot, size, font, color: rgb(1, 0, 0) });
             stampedNotes.push({ page: pageIndex, text: note.text, offset: note.offset });
             // So the next note by the same number goes somewhere else.
-            textBoxes.push({ ...spot, width: font.widthOfTextAtSize(note.text, size), size });
+            textBoxes.push({ ...spot, width, size });
         }
     }
 

@@ -32,8 +32,9 @@ const TEXT =
     "body: Work rows 1-4 a total of 2 (4, 3, 6, 3, 5, 5,  3, 3, 6, 6, 5, 5, 5, 5)  times. [88 (98, 106, 116, 124, 136, 146,  150, 160, 176, 180, 190, 200, 220, 234) sts] " +
     "3XL (4XL, 5XL, 6XL): Work rows 1-2 a total of  7 (10, 13, 15) times. [258 (282, 304, 328)  sts] " +
     `sleeves: pick up and knit ${HALF_UNDERARM} sts, knit around the held stitches, pick up and knit a further ${HALF_UNDERARM} sts at underarm, then join for working in the round. [30 (32, 34, 36, 40, 42, 46,  50, 54, 56, 58, 64, 68, 72, 78, 84, 88, 94, 100) sts] ` +
-    "Decrease round: k1, ssk, k2tog, k1 [2 sts dec] Knit 6 (6, 6, 6, 7, 7, 8,  8, 8, 8, 8, 5, 5, 5, 5, 5, 4, 4, 4) rounds. Work these 7 (7, 7, 7, 8, 8, 9,  9, 9, 9, 9, 6, 6, 6, 6, 6, 5, 5, 5) rounds " +
+    "Work in the round  until sleeve measures 2 (3, 3, 5, 5, 6, 6,  6, 6, 6, 5, 5, 5, 5, 5, 5, 5, 4, 4)” from underarm. Decrease round: k1, ssk, k2tog, k1 [2 sts dec] Knit 6 (6, 6, 6, 7, 7, 8,  8, 8, 8, 8, 5, 5, 5, 5, 5, 4, 4, 4) rounds. Work these 7 (7, 7, 7, 8, 8, 9,  9, 9, 9, 9, 6, 6, 6, 6, 6, 5, 5, 5) rounds " +
     "a total of 2 (2, 2, 2, 3, 3, 4,  5, 6, 6, 7, 10, 11, 11, 11, 12, 14, 15, 14) times. [26 (28, 30, 32, 34, 36, 38,  40, 42, 44, 44, 44, 46, 50, 56, 60, 60, 64, 72) sts] " +
+    "Work until sleeve measures 4.5 (5.5, 5.5, 7.5, 9, 10, 12,  14, 15, 15, 16, 16, 17, 17, 17, 17, 17, 17, 17) from underarm. " +
     "XL (XXL, 3XL, 4XL, 5XL, 6XL) cuff decrease: [k23 (5, 3, 3, 2, 2), k2tog] around [48 (48, 48, 48, 48, 54)  sts] Bind off all stitches loosely.";
 const PATTERN = { sts: 18, rows: 24 };
 const S = 9;
@@ -61,17 +62,17 @@ test("size S matches the approved gauge tables", () => {
     for (const [sts, rows, expected] of [
         [18, 24, [14, 76, 5, 1, 230, 8, 160, 54, 6, 9, 42, 3]],
         [16, 20, [12, 68, 4, 1, 200, 8, 142, 48, 5, 9, 38, 3]],
-        [18, 28, [14, 76, 7, 0, 232, 8, 162, 54, 6, 11, 42, 3]],
-        [20, 24, [16, 84, 4, 2, 258, 8, 176, 60, 7, 8, 46, 3]],
+        [18, 28, [14, 76, 7, 0, 232, 8, 162, 54, 6, 10, 42, 3]],
+        [20, 24, [16, 84, 4, 2, 258, 8, 176, 60, 7, 7, 46, 3]],
         [20, 28, [16, 84, 6, 1, 260, 8, 178, 60, 7, 9, 46, 3]],
         [22, 28, [18, 92, 5, 2, 288, 8, 196, 66, 7, 9, 52, 4]],
         [22, 31, [18, 92, 7, 1, 290, 8, 196, 66, 7, 10, 52, 3]],
-        [22, 36, [18, 90, 9, 0, 290, 8, 198, 66, 7, 12, 52, 4]],
+        [22, 36, [18, 90, 9, 0, 290, 8, 198, 66, 7, 11, 52, 4]],
         [24, 32, [18, 102, 7, 1, 300, 12, 212, 72, 8, 9, 56, 4]],
     ] as Array<[number, number, number[]]>) {
         const { to, notes } = find(S, { sts, rows })!;
         assert.deepEqual([0, 3, 13, 19, 20, 26, 30, 33, 36, 35, 37, 29].map(i => to[i]), expected, `${sts}x${rows}`);
-        assert.deepEqual(notes, expected[3] === 0 ? [{ offset: TEXT.indexOf("1 (1, 1, 1, 1, 1, 2") + 3, text: "skip rows 5-8" }] : []);
+        assert.deepEqual(notes, expected[3] === 0 ? [{ offset: TEXT.indexOf("1 (1, 1, 1, 1, 1, 2") + 3, text: "skip rows 5-8", needed: true }] : []);
     }
 });
 
@@ -100,35 +101,64 @@ test("child sizes never get rows 5-8, or a note about them", () => {
 });
 
 test("every size stays close to the pattern's measurements", () => {
+    // Inches of sleeve for the decreases, from the two lengths in the text.
+    const room = [2.5, 2.5, 2.5, 2.5, 4, 4, 6, 8, 9, 9, 11, 11, 12];
     for (let position = 1; position <= COVERED; position++) {
         const child = position <= 7;
-        // Where the sleeve, full body, sleeve with its underarm and cuff are.
-        const at = child ? [19, 24, 27, 31] : [25, 30, 33, 37];
-        for (let sts = 14; sts <= 26; sts += 2) {
-            for (const rows of [Math.round(sts * 1.25), Math.round(sts * 1.4), Math.round(sts * 1.6)]) {
+        // Where the front, sleeve, underarm, full body, sleeve with its
+        // underarm and cuff are, with the furthest each may be off.
+        const at: Array<[number, number]> = child ? [[16, 0.85], [19, 0.85], [20, 0.75], [24, 1], [27, 0.5], [31, 0.5]] : [[22, 0.85], [25, 0.85], [26, 0.75], [30, 1], [33, 0.5], [37, 0.5]];
+        const cuff = at[5]![0];
+        for (let sts = 14; sts <= 26; sts++) {
+            for (const rows of [1.2, 1.33, 1.45, 1.6].map(n => Math.round(sts * n))) {
                 const { from, to } = find(position, { sts, rows })!;
-                for (const i of at) assert.ok(Math.abs(to[i]! / sts - from[i]! / PATTERN.sts) * 4 < 1, `size ${position}, ${sts}x${rows}, ${to[i]}`);
+                for (const [i, most] of at) assert.ok(Math.abs(to[i]! / sts - from[i]! / PATTERN.sts) * 4 < most, `size ${position}, ${sts}x${rows}, ${from[i]} to ${to[i]}`);
                 const repeats = (counts: number[]) => counts[13]! + (child ? 0 : counts[19]!);
                 assert.ok(Math.abs(4 * repeats(to) / rows - 4 * repeats(from) / PATTERN.rows) * 4 < 0.75, `size ${position}, ${sts}x${rows}`);
                 assert.ok(to.every((n, i) => n > 0 || (!child && i === 19)));
+                const decreases = (counts: number[], gauge: number) => counts[cuff - 1]! * counts[cuff - 2]! / gauge * 4;
+                assert.ok(decreases(to, rows) <= Math.max(room[position - 1]!, decreases(from, PATTERN.rows)) + 0.251, `size ${position}, ${sts}x${rows} decreases`);
+                // Following the rate picks up about the number it says to.
+                assert.ok(Math.abs(to[4]! / to[5]! * to[2]! - to[3]!) <= 3.001, `size ${position}, ${sts}x${rows} rate`);
             }
         }
     }
 });
 
+test("a mistyped gauge doesn't hold up the server", () => {
+    const start = performance.now();
+    for (const rows of [200, 280, 5000, 1e9]) find(S, { sts: 20, rows });
+    assert.equal(find(S, { sts: 20, rows: 280 }), null);
+    assert.equal(find(S, { sts: 2000, rows: 28 }), null);
+    assert.ok(performance.now() - start < 3000);
+});
+
 test("rows 5-8 are kept unless the yoke would be too far off", () => {
-    const old = { collar: 14, ridges: 50, sleeveStart: 18, backStart: 40, slow: 5, fast: 1, underarm: 8, neck: 3, decreases: 6, every: 9 };
+    const old = { collar: 14, ridges: 50, sleeveStart: 18, backStart: 40, slow: 5, fast: 1, underarm: 8, neck: 3, decreases: 6, every: 9, decreaseLength: 9 };
     assert.equal(rescaleCollarYoke(old, PATTERN, { sts: 22, rows: 31 })!.fast, 1);
-    assert.equal(rescaleCollarYoke(old, PATTERN, { sts: 16, rows: 26 })!.fast, 1);
+    // Keeping them at 16x26 would take an underarm 0.8" too narrow.
+    assert.equal(rescaleCollarYoke(old, PATTERN, { sts: 16, rows: 26 })!.fast, 0);
     assert.equal(rescaleCollarYoke(old, PATTERN, { sts: 18, rows: 28 })!.fast, 0);
     assert.equal(rescaleCollarYoke(old, PATTERN, { sts: 20, rows: 0 }), null);
     assert.deepEqual(collarYokeCounts(old).end, { front: 23, sleeve: 46, back: 68, total: 230 });
+});
+
+test("sleeve decreases only get closer when there's no room for them", () => {
+    const old = { collar: 14, ridges: 50, sleeveStart: 18, backStart: 40, slow: 5, fast: 1, underarm: 8, neck: 3, decreases: 6, every: 9, decreaseLength: 9 };
+    const every = (decreaseLength: number) => rescaleCollarYoke({ ...old, decreaseLength }, PATTERN, { sts: 20, rows: 24 })!.every;
+    assert.equal(every(9), 7);
+    assert.equal(every(10), 8);
+    // With no length given, it's the length of the pattern's own decreases.
+    assert.equal(every(0), 7);
 });
 
 test("the pick-up rate is the simplest that comes close", () => {
     assert.deepEqual(pickUpRate(76, 101), [3, 4]);
     assert.deepEqual(pickUpRate(84, 117), [5, 7]);
     assert.deepEqual(pickUpRate(100, 101), [1, 1]);
+    // "1 in every 1" would pick up 7 too many.
+    const [count, every] = pickUpRate(122, 129);
+    assert.ok(Math.abs(count / every * 129 - 122) <= 3, `${count} in ${every}`);
 });
 
 test("numbers that don't add up in a covered size are left to the general rules", () => {
