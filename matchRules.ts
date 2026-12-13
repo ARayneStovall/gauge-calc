@@ -206,22 +206,39 @@ function isSizeOrMeasurement(text: string, start: number, end: number): boolean 
 // have completed Row 78") unless that's part of a repeat. In "Work Rounds 1-2 a
 // total of 8 times" they only say which rounds, so both are labels.
 const WORKED_TO_REGEX = /\b(?:through|until|complet(?:e|ed|ing)|end(?:ing)?\s+(?:with|after|on))\s+(?:[a-z]+\s+){0,4}(?:row|round|rnd)s?\s*$/i;
-const RANGE_START_REGEX = /\b(?:rows|rounds|rnds)\s*$/i;
-const RANGE_JOIN = String.raw`\s*(?:[–—&-]|and\b|to\b|through\b)\s*`;
-const RANGE_REST_REGEX = new RegExp(String.raw`^(?:\s*,\s*\d+)*${RANGE_JOIN}\d`, "i");
-const RANGE_END_REGEX = new RegExp(String.raw`\b(?:rows|rounds|rnds)\s*(?:\d+\s*,\s*)*\d+${RANGE_JOIN}$`, "i");
+// "Rows 3, 4 and 12", "Rounds 1-4 and 9-12", "Row 1 to 12". After a single "round",
+// only a range: in "round 1 and 12 sts" the 12 is something else.
+const UNIT = String.raw`(?:(?:row|round|rnd)s?\s+)?`;
+const ROW_LIST_REGEX = new RegExp(String.raw`\b(?:(?:rows|rounds|rnds)\s+\d+(?:\s*(?:,\s*(?:(?:and|&)\s*)?|[–—&-]|(?:and|to|through)\b)\s*${UNIT}\d+)+|(?:row|round|rnd)\s+\d+\s*(?:[–—-]|(?:to|through)\b)\s*\d+)`, "gi");
+// "Work Rounds 1-2, 12 times", "rounds 1 and 2, 40 sts": a count after the list.
+const COUNT_UNIT_REGEX = /^[\s)\]]*(?:more\b|(?:ti|�)mes\b|rows?\b|rounds?\b|rnds?\b)/i;
+
+// Whether a number is in a list or range of rows that's only mentioned. Undefined
+// if it isn't in one.
+function isListedRow(text: string, start: number, end: number): boolean | undefined {
+    const from = Math.max(0, start - 80);
+    const list = [...text.slice(from, end + 40).matchAll(ROW_LIST_REGEX)].find(m => from + m.index < start && from + m.index + m[0].length >= end);
+    if (!list) return undefined;
+    const after = text.slice(end, end + 40);
+    const listStart = from + list.index;
+    if (listStart + list[0].length > end) return true;
+    if (COUNT_UNIT_REGEX.test(after) || STITCH_UNIT_REGEX.test(after)) return undefined;
+    // "Rounds 2-12: knit" is eleven rounds written out, not a mention of them.
+    const range = /^([a-z]+\s+)\d+\s*(?:[–—-]|to\b|through\b)\s*\d+$/i.exec(list[0]);
+    if (range && /^\s*(?:\([^)]*\)\s*)?:/.test(after)) return false;
+    return !(range && isWorkedTo(text.slice(Math.max(0, listStart - 60), listStart) + range[1]));
+}
+
+function isWorkedTo(before: string): boolean {
+    return WORKED_TO_REGEX.test(before) && !/\brep(?:eat)?\b[^.]*$/i.test(before);
+}
 
 function isRowLabel(text: string, start: number, end: number): boolean {
-    const printedBefore = text.slice(Math.max(0, start - 60), start);
-    const after = text.slice(end, end + 30);
-    if (RANGE_START_REGEX.test(printedBefore) && RANGE_REST_REGEX.test(after)) return true;
-    const isRangeEnd = RANGE_END_REGEX.test(printedBefore) && !STITCH_UNIT_REGEX.test(after);
-    // "Rounds 2-12: knit" is eleven rounds written out, not a mention of them.
-    if (isRangeEnd && /^\s*(?:\([^)]*\)\s*)?:/.test(after)) return false;
-    const before = isRangeEnd ? printedBefore.replace(/\s*\d[^a-z]*(?:[a-z]+\s*)?$/i, " ") : printedBefore;
-    if (!isRangeEnd && !/\b(?:row|round|rnd)\s*$/i.test(before)) return false;
-    const isWorkedTo = WORKED_TO_REGEX.test(before) && !/\brep(?:eat)?\b[^.]*$/i.test(before) && !/^\s*:/.test(text.slice(end, end + 3));
-    return !isWorkedTo;
+    const listed = isListedRow(text, start, end);
+    if (listed !== undefined) return listed;
+    const before = text.slice(Math.max(0, start - 60), start);
+    if (!/\b(?:row|round|rnd)\s*$/i.test(before)) return false;
+    return !isWorkedTo(before) || /^\s*:/.test(text.slice(end, end + 3));
 }
 
 // "K3, P to the last 3 sts, K3", "cast on 48": stitches being worked, so never a

@@ -23,7 +23,12 @@ test("a chart keeps its repeat when rib before it has the same count", () => {
     const rib = "Work in rib (k1, p1) for 24 rounds.", chart = "Work the lace chart for 24 rounds.";
     assert.equal(check(`${rib} ${chart}`, 24, 8), 8);
     assert.equal(check(`${chart} ${rib}`, 24, 8), 8);
-    assert.equal(check(`${rib} ${rib}`, 24, 2), 1);
+    assert.equal(check(`${rib} Change to the lace chart. Work 24 rounds.`, 24, 8), 8);
+    assert.equal(check(`${rib} Work 24 rounds in pattern.`, 24, 8), 8);
+    // Plain knitting and mentions of the rib don't have a repeat.
+    for (const other of [rib, "When 24 rounds have been worked, change needles.", "Knit 24 rounds.", "After 24 rounds of rib pattern, stop."]) {
+        assert.equal(check(`${rib} ${other}`, 24, 2), 1, other);
+    }
 });
 
 test("only lists of rows or repeats say how long the repeat is", () => {
@@ -83,6 +88,12 @@ test("a spelled-out repeat agrees with the total beside it", () => {
     assert.deepEqual(repeats("Rnd 1: k1, p1. Repeat Rnd 1 nineteen more times (20 rnds total)", 28), [[19, 11, 20, 12]]);
 });
 
+test("rounds that work their last stitches aren't short rows", () => {
+    for (const round of ["knit to last 5 (6, 7) sts, purl 5 (6, 7)", "knit to last 5 (5) 6 (6) sts, p5", "knit to last 5 sts, purl last 5 sts", "k5, knit remaining 55 sts", "k2, p1, repeat to last 2 sts, k2"]) {
+        assert.deepEqual(repeats(`Round 1: ${round}. Round 2: knit. Repeat Rounds 1 and 2 nine more times (20 rounds total)`, 28), [[9, 5, 20, 12]], round);
+    }
+});
+
 test("flat knitting ends on the same side", () => {
     for (let rows = 1; rows <= 80; rows++) {
         for (const [text, parity, repeated] of [
@@ -118,7 +129,7 @@ test("a spelled-out repeat that isn't clearly even knitting is left as printed",
     }
     leftAlone("SWATCH Cast on 30. Row 1: knit. Row 2: purl. Repeat Rows 1 and 2 nineteen more times (40 rows total)");
     // Short rows, which go by the stitches.
-    for (const row of ["knit to last 5 sts", "k to the last 5 (6, 7) s\uFFFDtches", "knit to last 5", "knit to 5 sts from end"]) {
+    for (const row of ["knit to last 5 sts", "k to the last 5 (6, 7) s\uFFFDtches", "knit to last 5", "knit to last 5 (5) 6 (6) sts", "knit to 5 sts from end"]) {
         leftAlone(`Row 1: ${row}. Row 2: purl to last 5 sts. Repeat Rows 1 and 2 nine more times (20 rows total)`);
         leftAlone(`Row 1: purl. Row 2: ${row}. Repeat Rows 1 and 2 nine more times (20 rows total)`);
     }
