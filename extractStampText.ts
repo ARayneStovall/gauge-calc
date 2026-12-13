@@ -482,10 +482,7 @@ function linkCounts({ before, end, change }: ShapingLink, idealBefore: number, i
 // replacement value — rescaleShaping() depends on the phase's own
 // already-rescaled start/end stitch counts and row span, not a simple
 // ptrnCnt/knitterCnt ratio — so callers must use `precomputedRescaled`
-// instead of calling rescaleCount() for these target types. Shared by
-// extractAndStamp and extractStampDiagnostics so the shaping math itself
-// isn't duplicated, even though the rest of each function's stamping loop is
-// (see the comments on sectionBoundaries there).
+// instead of calling rescaleCount() for these target types.
 //
 // A phase's own end stitch count isn't a field the model reports — it's
 // implicitly wherever the next phase starts, or the section's own final
@@ -975,9 +972,8 @@ function uniquePairs(pairs: Array<[number, number]>): Array<[number, number]> | 
 // flattened string (pageTextInfoArrays). The offsets are what let a later
 // matching pass scope a number match to the correct section, even though
 // sections and text items are tracked completely separately. Shared by
-// extractAndStamp, extractStampDiagnostics, and the fine-tuning dataset
-// builder (scripts/build_finetune_dataset.mjs) — all three need the same
-// text, but only the first two go on to touch pdf-lib/stamping.
+// stampPattern and the fine-tuning dataset builder
+// (scripts/build_finetune_dataset.mjs), which doesn't stamp anything.
 export async function extractPatternText(pdfBuffer: Buffer): Promise<{ patternText: string; pageTextInfoArrays: Array<Array<{ text: string; offset: number }>>; pdf: any }> {
     const require = createRequire(import.meta.url);
     const pdfjsDistPath = require.resolve("pdfjs-dist");
@@ -1005,8 +1001,8 @@ export async function extractPatternText(pdfBuffer: Buffer): Promise<{ patternTe
         textContent.items.forEach((item: any) => {
             // pageItemInfos is later indexed positionally by idx against a
             // *second*, independently-fetched textContent.items array (the
-            // stamping passes in extractAndStamp/extractStampDiagnostics
-            // re-fetch each page's text content rather than reusing this
+            // stamping pass in stampPattern
+            // re-fetches each page's text content rather than reusing this
             // one). pdfjs returns items in the same deterministic order both
             // times, so that positional lookup only stays valid if every
             // item here — including ones we don't want matched — gets a
@@ -1074,9 +1070,7 @@ export async function extractPatternText(pdfBuffer: Buffer): Promise<{ patternTe
     return { patternText, pageTextInfoArrays, pdf };
 }
 
-// One row per number that extractStampDiagnostics would stamp — mirrors the
-// match/position data extractAndStamp computes internally, for inspection
-// without writing to a PDF.
+// One row per number drawn on the PDF.
 export interface StampDiagnostic {
     page: number;
     text: string;
@@ -1088,7 +1082,22 @@ export interface StampDiagnostic {
     x: number;
     y: number;
     fontSize: number;
+    // Where the text it's in starts in the pattern's text, and the number itself.
     offset: number;
+    numberOffset: number;
+}
+
+export interface StampedNote {
+    page: number;
+    text: string;
+    // The number in the pattern's text that the note is about.
+    offset: number;
+}
+
+export interface StampedPattern {
+    pdfBytes: Uint8Array;
+    stamps: StampDiagnostic[];
+    notes: StampedNote[];
 }
 
 // The core pipeline: read the pattern's text + per-glyph positions (pdfjs),
@@ -1122,7 +1131,7 @@ function checkParse(patternResults: any) {
 // a worked-out total never reached the PDF anyway. This zeroes any row_count
 // the stamper couldn't use: not printed as a whole number in the section's
 // range, printed only in another size's slot, or 1 or less (too common a
-// token to search for; see the filter in extractAndStamp). The stamped PDF
+// token to search for; see the filter in stampPattern). The stamped PDF
 // doesn't change; the parse just stops recording numbers that do nothing,
 // so saved parses, the accuracy score and the fine-tuning data all follow
 // the rule. Safe to apply more than once.
@@ -1232,6 +1241,17 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
 }
 
 export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any) {
+    return (await stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parsed)).pdfBytes;
+}
+
+// The numbers extractAndStamp draws, without the PDF.
+export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any) {
+    return (await stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parsed)).stamps;
+}
+
+// The stamped PDF, with a list of everything drawn on it for the scripts that
+// check the stamps.
+export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any): Promise<StampedPattern> {
     const pdfDoc = await PDFDocument.load(pdfBuffer);
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
@@ -1248,6 +1268,9 @@ export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number
     const rangeByIndex = computeSectionRanges(patternText, patternResults.sections.sections);
     const matchContext = buildMatchContext(patternText, preferredSize);
     const { sectionList, placedTargets, notes } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext);
+
+    const stamps: StampDiagnostic[] = [];
+    const stampedNotes: StampedNote[] = [];
 
     for (let pageIndex = 1; pageIndex <= pdf.numPages; pageIndex++) {
         const page = await pdf.getPage(pageIndex);
@@ -1364,6 +1387,19 @@ export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number
                     item.transform[4], item.transform[5], fontSize, font.widthOfTextAtSize(String(stsRescaled), fontSize)
                 );
                 candidates.push({ layout, baselineY: item.transform[5], stsRescaled });
+                stamps.push({
+                    page: pageIndex,
+                    text: str,
+                    originalNumber: originalNumberText,
+                    rescaledNumber: stsRescaled,
+                    sectionName: target.sectionName,
+                    type: target.type,
+                    x: layout.textX + (stampDx || 0),
+                    y: item.transform[5],
+                    fontSize: layout.fontSize,
+                    offset: itemInfo.offset,
+                    numberOffset: itemInfo.offset + substringIndex
+                });
                 if (DEBUG) console.log("STAMP", { page: pageIndex, text: str, original: originalNumberText, rescaled: stsRescaled, ...layout });
             }
         });
@@ -1395,149 +1431,11 @@ export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number
             const spot = placeNote(anchor, textBoxes, font.widthOfTextAtSize(note.text, size), size);
             if (!spot) continue;
             currentPage.drawText(note.text, { ...spot, size, font, color: rgb(1, 0, 0) });
+            stampedNotes.push({ page: pageIndex, text: note.text, offset: note.offset });
             // So the next note by the same number goes somewhere else.
             textBoxes.push({ ...spot, width: font.widthOfTextAtSize(note.text, size), size });
         }
     }
 
-    const pdfBytes = await pdfDoc.save();
-    return pdfBytes;
-}
-
-// Same matching, rescaling, and centering logic as extractAndStamp (kept in
-// sync manually — see the comments there for how each step works), but
-// collects the results into a StampDiagnostic[] instead of drawing on the
-// PDF. Used by scripts/run_validation.mjs to inspect what would be stamped
-// without producing an output file.
-export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any) {
-    const pdfDoc = await PDFDocument.load(pdfBuffer);
-    const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
-
-    const pages = pdfDoc.getPages();
-    if (!pages || pages.length === 0) throw new Error("page not found");
-
-    const { patternText, pageTextInfoArrays, pdf } = await extractPatternText(pdfBuffer);
-    if (patternText.trim().length < MIN_PATTERN_TEXT_LENGTH) {
-        throw new InsufficientPatternTextError("Couldn't find any readable text in this PDF — it may be a scanned image with no selectable text, which this tool can't currently read. Try a PDF with real (selectable) text.");
-    }
-
-    const patternResults = prepareParse(parsed ?? await prompting(patternText, preferredSize), patternText, preferredSize);
-
-    const rangeByIndex = computeSectionRanges(patternText, patternResults.sections.sections);
-    const matchContext = buildMatchContext(patternText, preferredSize);
-    const { sectionList, placedTargets } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext);
-
-    const diagnostics: StampDiagnostic[] = [];
-
-    for (let pageIndex = 1; pageIndex <= pdf.numPages; pageIndex++) {
-        const page = await pdf.getPage(pageIndex);
-        const currentPage = pages[pageIndex - 1];
-        if (!currentPage) continue;
-        const textContent = await page.getTextContent();
-
-        const stsCnt = patternResults.stitches_per_4in;
-        const rowCnt = patternResults.rows_per_4in;
-        if (stsCnt === 0 && rowCnt === 0) continue;
-
-        const gaugeInfoSts = sectionList.map((s: any, index: number) => ({
-            ptrnCnt: Number(stsCnt || 0),
-            knitterCnt: Number(knitterGaugeSts || 0),
-            numStsPtrn: Number(s.stitch_count ?? 0),
-            repeatMultiple: Number(s.repeat_multiple ?? 1) || 1,
-            sectionName: s.name ?? "",
-            sectionIndex: index,
-            type: "stitches",
-            precomputedRescaled: s.new_stitch_count
-        }));
-
-        const gaugeInfoRows = sectionList.map((s: any, index: number) => ({
-            ptrnCnt: Number(rowCnt || 0),
-            knitterCnt: Number(knitterGaugeRow || 0),
-            numStsPtrn: Number(s.row_count ?? 0),
-            repeatMultiple: Number(s.row_repeat_multiple ?? 1) || 1,
-            sectionName: s.name ?? "",
-            sectionIndex: index,
-            type: "rows"
-        }));
-
-        const gaugeInfoShaping = sectionList.flatMap((s: any, index: number) =>
-            buildShapingTargets(s, index, Number(stsCnt || 0), Number(knitterGaugeSts || 0), Number(rowCnt || 0), Number(knitterGaugeRow || 0))
-        );
-
-        // A heel and gusset's own targets replace those sections' other ones.
-        const gaugeInfoHeel = sectionList.flatMap((_: any, index: number) =>
-            buildHeelTargets(sectionList, index, { sts: Number(stsCnt || 0), rows: Number(rowCnt || 0) }, { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) }, rangeByIndex, matchContext)
-        );
-        const gaugeInfoToe = sectionList.flatMap((_: any, index: number) =>
-            buildToeTargets(sectionList, index, { sts: Number(stsCnt || 0), rows: Number(rowCnt || 0) }, { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) }, rangeByIndex, matchContext)
-        );
-        const gaugeInfoArmHoles = sectionList.flatMap((_: any, index: number) =>
-            buildArmHoleTargets(sectionList, index, Number(stsCnt || 0), Number(knitterGaugeSts || 0), rangeByIndex, matchContext)
-        );
-        const gaugeInfoFixed = sectionList.flatMap((s: any, index: number) =>
-            (s.fixed_counts ?? []).map(([from, to, type]: [number, number, string]) => fixedTarget(sectionList, index, from, to, type))
-        );
-        const gaugeInfoArray = [...gaugeInfoSts, ...gaugeInfoRows, ...gaugeInfoShaping]
-            .filter((entry: any) => !sectionList[entry.sectionIndex]?.heel_turns?.length && !gaugeInfoHeel.some((heel: any) => heel.sectionIndex === entry.sectionIndex && heel.type.startsWith("heel_")))
-            // A toe replaces its section's stitch count, and its shaping if the
-            // toe's repeats were worked out.
-            .filter((entry: any) => entry.type === "rows" || !gaugeInfoToe.some((toe: any) => toe.sectionIndex === entry.sectionIndex && (entry.type === "stitches" || toe.type === "heel_repeat")))
-            .concat(gaugeInfoHeel, gaugeInfoToe, gaugeInfoArmHoles, gaugeInfoFixed, placedTargets);
-        const filteredGaugeInfo = gaugeInfoArray.filter((entry: any) =>
-            entry.repeatMultiple !== 0 &&
-            entry.numStsPtrn !== 0 &&
-            (Math.abs(entry.numStsPtrn) > 1 || entry.offset !== undefined) &&
-            !Number.isNaN(entry.numStsPtrn) &&
-            entry.sectionName
-        );
-
-        const pageItemInfos = pageTextInfoArrays[pageIndex - 1] ?? [];
-        const glyphWidths = await readGlyphWidths(page);
-
-        textContent.items.forEach((item: any, idx: number) => {
-            const itemInfo = pageItemInfos[idx];
-            if (!itemInfo) return;
-            if (!("str" in item)) return;
-            // Some PDFs embed a font with a broken/incomplete glyph program
-            // (pdfjs logs "TT: undefined function: N" warnings for these) —
-            // pdfjs can't decode certain glyphs at all and substitutes the
-            // Unicode replacement character (U+FFFD, "�") instead, most
-            // often for ligatures like "tt". That string later gets passed
-            // to pdf-lib for width measurement (never actually drawn — only
-            // the rescaled number itself is drawn), and pdf-lib's WinAnsi
-            // encoding has no mapping for U+FFFD, throwing and aborting the
-            // whole stamping pass. Swapping it for a plain space (same
-            // length, so substringIndex/prefix math computed against the
-            // unmodified extractPatternText offsets below stays aligned)
-            // avoids the crash; the small width-measurement inaccuracy this
-            // introduces is negligible next to the alternative of the whole
-            // pattern failing to stamp at all.
-            const str = item.str.replace(/�/g, " ");
-
-            for (const { target, index: substringIndex, rescaled: stsRescaled } of findItemStamps(filteredGaugeInfo, str, itemInfo.offset, rangeByIndex, matchContext)) {
-
-                const fontSize = Math.hypot(item.transform[0], item.transform[1]) || Math.abs(item.transform[3]) || 10;
-                const originalNumberText = String(target.numStsPtrn);
-                const layout = layoutStamp(
-                    str, substringIndex, substringIndex + originalNumberText.length,
-                    characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), char => font.widthOfTextAtSize(char === "\uFFFD" ? " " : char, fontSize)),
-                    item.transform[4], item.transform[5], fontSize, font.widthOfTextAtSize(String(stsRescaled), fontSize)
-                );
-                diagnostics.push({
-                    page: pageIndex,
-                    text: str,
-                    originalNumber: originalNumberText,
-                    rescaledNumber: stsRescaled,
-                    sectionName: target.sectionName,
-                    type: target.type,
-                    x: layout.textX + stampDx,
-                    y: item.transform[5],
-                    fontSize: layout.fontSize,
-                    offset: itemInfo.offset
-                });
-            }
-        });
-    }
-
-    return diagnostics;
+    return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes };
 }

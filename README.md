@@ -68,8 +68,10 @@ Free tier caveats: the service spins down after inactivity, so the first request
 - `heelTurn.ts`, `toe.ts`, `armHoles.ts`, `yoke.ts`, `vNeckYoke.ts` — numbers that only work together: sock heels, gussets and toes, arm holes, and top-down yokes (pullover, cardigan and V-neck) with their split into body and sleeves. `placements.ts` has the helpers the yokes share. Each checks the pattern's own arithmetic first and leaves it to the general rules if it doesn't add up.
 - `resolveSize.ts` — finds the pattern's size list and where the knitter's size sits in it.
 - `stampLayout.ts` — where a new number or note goes on the page.
+- `stampScore.ts` — compares what was stamped with a checked stamp key, for `npm run score`.
+- `savedParses.ts` — finds the parses saved in a `scoreRuns/` or `testRuns/` folder, by pattern and size.
 - `promptingGemini.ts` — sends pattern text to Gemini and returns structured gauge/section data.
-- `extractStampText.ts` — the core pipeline: extracts text + positions, calls the parser, matches each section to its location in the text, rescales, and stamps the corrected numbers onto the PDF. Also exports `extractStampDiagnostics`, a non-mutating variant that returns the same match/position data for debugging instead of writing to the PDF.
+- `extractStampText.ts` — the core pipeline: extracts text + positions, calls the parser, matches each section to its location in the text, rescales, and stamps the corrected numbers onto the PDF. `stampPattern` does the work and returns the PDF with a list of every number and note drawn on it; `extractAndStamp` returns just the PDF, and `extractStampDiagnostics` just the numbers.
 - `server.ts` — Express API exposing the pipeline over HTTP.
 - `frontend/` — React upload form and download flow.
 - `scripts/` — CLI tooling for testing against `samplePatterns/` without going through the UI (see below).
@@ -146,5 +148,15 @@ npm run score -- --from scoreRuns/2026-11-24-01   # re-score saved parses, no LL
 Each parse is scored on a list of checks, one point each: the three gauge fields; for every section in the answer key, whether it was found plus its `stitch_count`, `row_count`, `repeat_multiple` and `row_repeat_multiple` (a missed section loses all five); and one lost point for every extra section the answer key doesn't have. Sections are paired by name, so "Sleeves" and "Sleeves (make 2)" still match. Row counts follow the app's row-count rule (below) on both sides before they're compared, so a total that's never printed, or a 0 against a 1, isn't counted as a mistake. The report gives overall accuracy plus three numbers that separate the kinds of failure: sections found, extra sections, and numbers right within the sections it found. Shaping phases aren't scored, because the answer key predates them.
 
 Live runs save each parse to `scoreRuns/<date>-<run number>/` (gitignored) with `score.txt`, `mistakes.txt` (every wrong answer, by file) and `report.json`. `--from` also accepts a `testRuns/` folder, skipping any file that was parsed at a different size than the answer key's, and writes `rescore-score.txt` and `rescore-mistakes.txt` beside the parses.
+
+**Stamps.** A parse can score well and still leave numbers unstamped, so the report also has a separate "Stamps right" figure for what ends up on the PDF. It stamps each pattern that has a key in `finetuneData/stamps/` at the key's size and gauge, then compares every changed number and note: right, wrong, missing, or extra (changed when it should have stayed; costs a point). If the key's size isn't the answer key's, live runs make extra parses at that size. The stamp figure isn't part of overall accuracy, so older scores stay comparable.
+
+To make a key, draft it from a saved parse and check it by hand:
+
+```
+npm run stamp-key -- --file Petty --size S --sts 20 --row 28 --from testRuns/2026-12-12-06
+```
+
+It lists every number that changes. Work out what each should be from the pattern, not from the draft, fix any that are wrong, add any that are missing, and set `"approved": true`. Only approved entries are scored. Running it again only adds to the key: nothing already in it is changed or removed, and the old file is copied to `finetuneData/stamps/backups/` first. If the pattern's text has shifted since, entries follow their numbers, and any that can't be found are kept under `lost` to check again. The folder has to hold a parse made at that size.
 
 **The row-count rule.** A section's `row_count` is the row or round number printed in that section's own text that sets how long it is ("work 24 rounds", "until you have worked 78 rows"), and 0 when there isn't one: the length is a measurement, only a total you'd have to work out from repeats, or a repeat count ("work rounds 1-2 a total of 10 times"). Stamping can only replace a number printed on the page, so `keepOnlyPrintedRowCounts()` in `extractStampText.ts` zeroes any row count that isn't printed in the knitter's size slot within its section. It runs on every parse, on the answer key and parses when scoring, and on the fine-tuning examples, so all of them follow the same rule. The stamped PDF doesn't change.
