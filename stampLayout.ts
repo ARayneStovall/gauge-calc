@@ -31,21 +31,32 @@ export async function readGlyphs(page: any): Promise<{ widths: GlyphWidths; draw
     return { widths, drawn };
 }
 
-// How many spaces were drawn for each one in a run. The text comes with double
-// spaces made single, though the run's width still counts both.
-function spacesDrawn(str: string, drawn: string): number[] {
-    // These weren't made single, and would be slow to look for.
-    if (str.includes("  ")) return [];
-    const source = str.split(/( )/).map(part => part === " " ? "( +)" : part.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)).join("");
-    return new RegExp(source).exec(drawn)?.slice(1).map(spaces => spaces.length) ?? [];
+// How many spaces were drawn for each one in each of a page's runs. The text
+// comes with double spaces made single, though a run's width still counts both.
+// Runs are looked for in order, so one that's on the page twice gets its own.
+export function spacesDrawn(runs: string[], drawn: string): number[][] {
+    let at = 0;
+    return runs.map(run => {
+        // Two in a row weren't made single, and would be slow to look for.
+        if (!run.trim() || run.includes("  ")) return [];
+        const source = run.split(/( )/).map(part => part === " " ? "( +)" : part.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`)).join("");
+        const regex = new RegExp(source, "g");
+        regex.lastIndex = at;
+        const next = regex.exec(drawn);
+        if (next) at = next.index + next[0].length;
+        // Columns can be drawn in another order than they're read.
+        const match = next ?? new RegExp(source).exec(drawn);
+        return (match ?? []).slice(1).map(spaces => spaces.length);
+    });
 }
 
 // The x offset of every character boundary in a text run, from 0 to the run's
 // true width. Whatever the glyph widths leave over is spread across the
 // spaces when the run was stretched (justified text), and otherwise evenly
 // across the characters (letter spacing). `fallback` measures characters the
-// page's own font has no width for. `drawn` is the page's text (see readGlyphs).
-export function characterEdges(str: string, runWidth: number, fontSize: number, glyphs: Map<string, number> | undefined, fallback: (char: string) => number, drawn = ""): number[] {
+// page's own font has no width for. `repeats` is how many spaces were drawn
+// for each one (see spacesDrawn).
+export function characterEdges(str: string, runWidth: number, fontSize: number, glyphs: Map<string, number> | undefined, fallback: (char: string) => number, repeats: number[] = []): number[] {
     const chars = [...str].flatMap(char => char.length === 1 ? [char] : char.split(""));
     const widths = chars.map(char => {
         const width = glyphs?.get(char) ?? (char === " " ? glyphs?.get(" ") : undefined);
@@ -55,7 +66,6 @@ export function characterEdges(str: string, runWidth: number, fontSize: number, 
     const spaces = chars.filter(char => char === " ").length;
     let leftover = runWidth - total;
     // A double space goes where it was drawn, if that explains the extra width.
-    const repeats = leftover > 0 && drawn ? spacesDrawn(str, drawn) : [];
     const spaceWidth = spaces > 0 ? widths[chars.indexOf(" ")]! : 0;
     const extra = repeats.reduce((sum, n) => sum + n - 1, 0) * spaceWidth;
     if (extra > 0 && Math.abs(leftover - extra) < spaceWidth / 2) {

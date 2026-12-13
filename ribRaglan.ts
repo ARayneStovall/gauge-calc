@@ -1,5 +1,5 @@
 import type { MatchContext } from "./matchRules.js";
-import { Placements, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
+import { Placements, result, type Gauge, type Printed, type YokeNote, type YokeResult } from "./placements.js";
 
 // Sweaters knit top down in k2, p2 rib throughout, like Copper Crest. Each
 // section has to start and end on the right stitch for the rib to run on into
@@ -17,12 +17,18 @@ export interface RibRaglan {
     cuff: number;
     // Rounds from one sleeve decrease to the next.
     every: number;
+    // How many of the last decreases have one round more between them, so the
+    // sleeve narrows over the right length. The pattern has none.
+    slower: number;
     collarRounds: number;
     bodyRounds: number;
     sleeveRounds: number;
 }
 
 const RIB = 4;
+// Every increase round adds a stitch at each edge of a section, so it only
+// starts and ends with p2 beside the raglan lines after a whole rib of them.
+const INCREASE_STEP = RIB;
 // Two knit stitches at each of the four raglan lines.
 const RAGLANS = 8;
 // Every size has at least this many stitches under the arm.
@@ -30,6 +36,9 @@ const SMALLEST_UNDERARM = 6;
 // Furthest the neck, yoke, body, sleeve or underarm may be off, in inches. Past
 // this the gauge is an unlikely one, or its two numbers were swapped.
 const MOST_OFF = 2.5;
+// The sleeve decreases may end this far from where the pattern's do, in inches,
+// before some of them are worked further apart.
+const MOST_TAPER_OFF = 2;
 // A gauge above this is a slip of the keyboard.
 const MOST_PER_4_INCHES = 200;
 
@@ -44,11 +53,12 @@ export function ribRaglanCounts(r: RibRaglan) {
     return {
         castOn: 2 * (sleeveStart + frontStart) + RAGLANS, sleeveStart, frontStart, yokeRounds: 2 * r.increases, front, held,
         // The raglan stitches go to the body.
-        body: 2 * (front + r.underarm) + RAGLANS, sleeve, decreases, decreaseRounds: decreases * r.every,
+        body: 2 * (front + r.underarm) + RAGLANS, sleeve, decreases, decreaseRounds: decreases * r.every + r.slower,
     };
 }
 
-export function rescaleRibRaglan(old: RibRaglan, pattern: Gauge, knitter: Gauge): RibRaglan | null {
+// With `evenly`, the sleeve decreases are all the same distance apart.
+export function rescaleRibRaglan(old: RibRaglan, pattern: Gauge, knitter: Gauge, evenly = false): RibRaglan | null {
     if (![pattern, knitter].every(gauge => gauge.sts > 0 && gauge.rows > 0 && gauge.sts <= MOST_PER_4_INCHES && gauge.rows <= MOST_PER_4_INCHES)) return null;
     const stitches = knitter.sts / pattern.sts;
     const rows = knitter.rows / pattern.rows;
@@ -66,9 +76,8 @@ export function rescaleRibRaglan(old: RibRaglan, pattern: Gauge, knitter: Gauge)
             const start = ribRaglanCounts({ ...old, sleeveRepeats, frontRepeats });
             if (Math.abs(off(start.castOn, was.castOn)) > MOST_OFF) continue;
             const neckError = off(start.castOn, was.castOn) ** 2 + off(start.frontStart, was.frontStart) ** 2 + off(start.sleeveStart, was.sleeveStart) ** 2;
-            // An even number of increase rounds, and two stitches over a whole
-            // rib under the arm, keep the rib unbroken.
-            for (let increases = 2; increases <= mostIncreases; increases += 2) {
+            // Two stitches over a whole rib under the arm carry on from them.
+            for (let increases = INCREASE_STEP; increases <= mostIncreases; increases += INCREASE_STEP) {
                 const depth = depthOff(2 * increases);
                 if (depth < -MOST_OFF) continue;
                 for (let underarm = SMALLEST_UNDERARM; underarm <= mostUnderarm; underarm += RIB) {
@@ -92,8 +101,16 @@ export function rescaleRibRaglan(old: RibRaglan, pattern: Gauge, knitter: Gauge)
     const { decreases } = ribRaglanCounts({ ...best, cuff });
     if (decreases < 1) return null;
     // The decreases have to be finished by the end of the sleeve.
-    const every = Math.min(Math.round(was.decreaseRounds * rows / decreases), Math.floor(sleeveRounds / decreases));
-    return every < 2 ? null : { ...best, cuff, every, collarRounds: round(old.collarRounds), bodyRounds: round(old.bodyRounds), sleeveRounds };
+    const ideal = Math.min(Math.round(was.decreaseRounds * rows), sleeveRounds);
+    let every = Math.min(Math.round(was.decreaseRounds * rows / decreases), Math.floor(sleeveRounds / decreases));
+    let slower = 0;
+    if (!evenly && Math.abs(ideal - decreases * every) / knitter.rows * 4 > MOST_TAPER_OFF && ideal >= 2 * decreases) {
+        every = Math.floor(ideal / decreases);
+        slower = ideal - decreases * every;
+        // One alone isn't worth a note.
+        if (slower === 1) slower = 0;
+    }
+    return every < 2 ? null : { ...best, cuff, every, slower, collarRounds: round(old.collarRounds), bodyRounds: round(old.bodyRounds), sleeveRounds };
 }
 
 // Numbers that are the same at any gauge or in any size: video links, the footer
@@ -110,6 +127,7 @@ interface ReadSize {
     old: RibRaglan;
     // Each printed number with how to work out its replacement.
     lines: Array<[Printed, (r: RibRaglan, c: ReturnType<typeof ribRaglanCounts>) => number]>;
+    everyOffset: number;
     start: number;
     end: number;
 }
@@ -185,6 +203,7 @@ function readSize(context: MatchContext, position: number): ReadSize | null {
     }
     const decreaseRounds = list(String.raw`continue in rib stitch pattern \(k2, p2\) until`, (_, c) => c.decreaseRounds);
     const every = list("work the decreases with k2togL and k2togR in every", r => r.every);
+    const everyOffset = lines.at(-1)?.[0].offset;
     const cuff = list("the stitch distribution:", r => r.cuff);
     const sleeveRounds = list(String.raw`continue in rib stitch pattern \(k2, p2\) straight, without decreases, until`, r => r.sleeveRounds);
     if (lines.some(([{ value }]) => !Number.isInteger(value)) || [castOn, collarRounds, yokeRounds, body, bodyRounds, sleeve, plainRounds, decreaseRounds, every, cuff, sleeveRounds].some(n => !Number.isInteger(n))) return null;
@@ -193,10 +212,10 @@ function readSize(context: MatchContext, position: number): ReadSize | null {
     const old: RibRaglan = {
         sleeveRepeats, frontRepeats, increases: yokeRounds / 2, underarm: underarms[0]!, cuff, collarRounds, bodyRounds, sleeveRounds,
         // Size 4 says every 5th round, but its 30 decreases end at round 120.
-        every: decreaseRounds / ((sleeve - cuff) / 2),
+        every: decreaseRounds / ((sleeve - cuff) / 2), slower: 0,
     };
     const was = ribRaglanCounts(old);
-    const addsUp = Number.isInteger(old.every) && old.every >= 2 && yokeRounds % 4 === 0 && old.underarm % RIB === 2 && cuff % RIB === 0
+    const addsUp = Number.isInteger(old.every) && old.every >= 2 && yokeRounds % (2 * INCREASE_STEP) === 0 && old.underarm % RIB === 2 && cuff % RIB === 0
         && castOn === was.castOn && body === was.body && sleeve === was.sleeve && decreaseRounds <= sleeveRounds
         && plainRounds === every - 1 && Math.abs(every - old.every) <= 1
         && fronts.every(n => n === was.front) && held.every(n => n === was.held) && underarms.every(n => n === old.underarm)
@@ -214,8 +233,10 @@ function readSize(context: MatchContext, position: number): ReadSize | null {
     for (const read of [...lists, ...groups]) rest.fill(" ", read.start - start, read.end - start);
     const collarOffset = lines[1]![0].offset;
     rest.fill(" ", collarOffset - start, collarOffset - start + String(collarRounds).length);
-    return /\d/.test(rest.join("").replace(SAME_AT_ANY_GAUGE, " ")) ? null : { old, lines, start, end };
+    return /\d/.test(rest.join("").replace(SAME_AT_ANY_GAUGE, " ")) ? null : { old, lines, everyOffset: everyOffset!, start, end };
 }
+
+const ordinal = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 
 export function readRibRaglan(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     const { position, totalSizes } = context.resolved!;
@@ -223,13 +244,14 @@ export function readRibRaglan(context: MatchContext, pattern: Gauge, knitter: Ga
     if (!found) return null;
     // Every size has to add up, or this isn't what was read.
     for (let other = 1; other <= totalSizes; other++) if (!readSize(context, other)) return null;
-    const { old, lines, start, end } = found;
-    const fresh = rescaleRibRaglan(old, pattern, knitter);
+    const { old, lines, everyOffset, start, end } = found;
+    const fresh = rescaleRibRaglan(old, pattern, knitter, context.keepAllRows);
     if (!fresh) return null;
     const was = ribRaglanCounts(old);
     const now = ribRaglanCounts(fresh);
     const placements = new Placements();
     for (const [printed, count] of lines) placements.add(printed, printed.value, count(fresh, now));
-    const placed = result(placements, [[was.castOn, now.castOn], [was.body, now.body], [was.sleeve, now.sleeve], [old.cuff, fresh.cuff]]);
+    const notes: YokeNote[] = fresh.slower > 0 ? [{ offset: everyOffset, text: `work the last ${fresh.slower} decreases every ${ordinal(fresh.every + 1)} round`, needed: true }] : [];
+    const placed = result(placements, [[was.castOn, now.castOn], [was.body, now.body], [was.sleeve, now.sleeve], [old.cuff, fresh.cuff]], notes);
     return placed && { ...placed, settled: [{ start, end }], countsWithin: { start, end } };
 }

@@ -1,7 +1,7 @@
 // Placing a new number over an old one. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { characterEdges, layoutStamp, placeInMargin, placeNote } from "./stampLayout.js";
+import { characterEdges, layoutStamp, placeInMargin, placeNote, spacesDrawn } from "./stampLayout.js";
 
 // A font whose digits are 600 wide, with narrow punctuation.
 const FONT = new Map<string, number>([..."0123456789"].map(d => [d, 600] as [string, number]));
@@ -30,12 +30,19 @@ test("a justified run puts its extra width in the spaces", () => {
 
 test("a double space is put where it was drawn, not spread over the line", () => {
     // Read as "(9) 11 (9) 9", with two spaces drawn before the last 9.
-    const edges = characterEdges("(9) 11 (9) 9", widthOf("(9) 11 (9)  9"), 10, FONT, noFallback, "13 (9) 11 (9)  9 11");
+    const edges = characterEdges("(9) 11 (9) 9", widthOf("(9) 11 (9)  9"), 10, FONT, noFallback, spacesDrawn(["(9) 11 (9) 9"], "13 (9) 11 (9)  9 11")[0]);
     assert.ok(Math.abs(edges[4]! - widthOf("(9) ")) < 1e-9);
     assert.ok(Math.abs(edges[11]! - widthOf("(9) 11 (9)  ")) < 1e-9);
     // A justified line is wider than its double space explains, so it's still spread.
-    const justified = characterEdges("(9) 11 (9) 9", widthOf("(9) 11 (9) 9") + 15, 10, FONT, noFallback, "(9) 11 (9)  9");
+    const justified = characterEdges("(9) 11 (9) 9", widthOf("(9) 11 (9) 9") + 15, 10, FONT, noFallback, spacesDrawn(["(9) 11 (9) 9"], "(9) 11 (9)  9")[0]);
     assert.ok(Math.abs(justified[4]! - (widthOf("(9) ") + 5)) < 1e-9);
+});
+
+test("text that's on the page twice gets the spaces of its own line", () => {
+    const runs = ["5 (5) 6", "5 (5) 6", "5 (5) 6"];
+    assert.deepEqual(spacesDrawn(runs, "5 (5) 6" + "5  (5) 6" + "5 (5)  6"), [[1, 1], [2, 1], [1, 2]]);
+    // Drawn in another order than it's read, missing, or nothing but spaces.
+    assert.deepEqual(spacesDrawn(["K 2", "P 3", "M 4", " ", "a  b"], "P   3 K  2"), [[2], [3], [], [], []]);
 });
 
 test("a character the font has no width for uses the fallback", () => {
