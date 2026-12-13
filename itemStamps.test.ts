@@ -1,7 +1,7 @@
 // Which new number goes on each number in a run of text. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildToeTargets, computeSectionRanges, findItemStamps } from "./extractStampText.js";
+import { buildShapingTargets, buildToeTargets, computeSectionRanges, findItemStamps } from "./extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "./matchRules.js";
 
 const contextFor = (patternText: string, position: number, totalSizes: number): MatchContext =>
@@ -35,4 +35,16 @@ test("a toe starts from the round stamped on the foot", () => {
     const toe = { name: "Toe", stitch_count: 16, repeat_multiple: 1 };
     const targets = buildToeTargets([foot, toe], 1, { sts: 32, rows: 46 }, { sts: 28, rows: 40 }, new Map([[1, { start: 0, end: text.length }]]), contextFor(text, 1, 2));
     assert.equal(targets.find(t => t.numStsPtrn === 32)?.precomputedRescaled, 29);
+});
+
+test("a repeat that isn't needed any more becomes 0, but only where it says more", () => {
+    // One decrease round written out, then two more: 20 sts down to 14.
+    const section = { name: "x", stitch_count: 14, repeat_multiple: 1, shaping_phases: [{ start_stitch_count: 20, stitches_per_event: 2, event_count: 2, interval_rows: 4 }] };
+    const stamp = (text: string, sts = 8) => findItemStamps(buildShapingTargets(section, 0, 20, sts, 24, 24).filter(t => t.type === "shaping_event_count"), text, 0, new Map([[0, { start: 0, end: text.length }]]), contextFor(text, 1, 2)).map(s => s.rescaled);
+    assert.deepEqual(stamp("Repeat the last round 2 (3) more times."), [0]);
+    assert.deepEqual(stamp("Repeat the last round another 2 (3) times."), [0]);
+    assert.deepEqual(stamp("Work the decrease round 2 (3) times."), []);
+    assert.deepEqual(stamp("Repeat the last round 2 (3) more times.", 20), [2]);
+    // No shaping left at all, so the round written out would be wrong too.
+    assert.deepEqual(stamp("Repeat the last round 2 (3) more times.", 1), []);
 });
