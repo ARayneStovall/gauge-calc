@@ -14,10 +14,15 @@ import { fileURLToPath } from "url";
 //   npm run score -- --from scoreRuns/2026-11-24-01
 //                                         re-score saved parses without calling the LLM
 //                                         (a testRuns/ folder works too)
+//
+// It also stamps each pattern that has a stamp key in finetuneData/stamps/ (see
+// build_stamp_key.mjs) and scores the numbers on the PDF. That's reported
+// separately: a parse can be mostly right and still leave numbers unstamped.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
 const answerKeyDir = path.join(repoRoot, "finetuneData", "raw");
+const stampKeyDir = path.join(repoRoot, "finetuneData", "stamps");
 const sampleDir = path.join(repoRoot, "samplePatterns");
 const scoreRunsDir = path.join(repoRoot, "scoreRuns");
 
@@ -233,25 +238,32 @@ async function savedSizes(dir) {
   return sizes;
 }
 
+const runNumber = name => parseInt(/\d+/.exec(name)[0]);
+
+async function readRuns(dir, pattern) {
+  let names;
+  try {
+    names = await fs.readdir(dir);
+  } catch {
+    return null;
+  }
+  const runFiles = names.filter(n => pattern.test(n)).sort((a, b) => runNumber(a) - runNumber(b));
+  const runs = [];
+  for (const name of runFiles) runs.push({ parse: JSON.parse(await fs.readFile(path.join(dir, name), "utf8")) });
+  return runs;
+}
+
 async function loadSavedParses(dir, entry, sizes) {
   const savedSize = sizes.get(entry.file);
   if (savedSize !== undefined && savedSize !== String(entry.preferredSizeLabel)) {
     return { skipped: `parsed at size "${savedSize}", answer key is size "${entry.preferredSizeLabel}"` };
   }
-  let names;
-  try {
-    names = await fs.readdir(path.join(dir, entry.base));
-  } catch {
-    return { skipped: "not in that folder" };
-  }
-  const runFiles = names.filter(n => /^run-\d+-parse\.json$/.test(n)).sort((a, b) => parseInt(a.slice(4)) - parseInt(b.slice(4)));
-  if (runFiles.length === 0) return { skipped: "no saved parses" };
-  const runs = [];
-  for (const name of runFiles) runs.push({ parse: JSON.parse(await fs.readFile(path.join(dir, entry.base, name), "utf8")) });
-  return { runs };
+  const runs = await readRuns(path.join(dir, entry.base), /^run-\d+-parse\.json$/);
+  if (!runs) return { skipped: "not in that folder" };
+  return runs.length ? { runs } : { skipped: "no saved parses" };
 }
 
-async function parseLive(entry, repeat, runDir, parsePattern) {
+async function parseLive(entry, size, prefix, repeat, runDir, parsePattern) {
   let pdf;
   try {
     pdf = await fs.readFile(path.join(sampleDir, entry.file));
@@ -263,8 +275,8 @@ async function parseLive(entry, repeat, runDir, parsePattern) {
   const runs = [];
   for (let i = 1; i <= repeat; i++) {
     try {
-      const parse = await parsePattern(pdf, entry.preferredSizeLabel);
-      await fs.writeFile(path.join(fileDir, `run-${i}-parse.json`), JSON.stringify(parse, null, 2));
+      const parse = await parsePattern(pdf, size);
+      await fs.writeFile(path.join(fileDir, `${prefix}run-${i}-parse.json`), JSON.stringify(parse, null, 2));
       runs.push({ parse });
     } catch (err) {
       runs.push({ error: `${err?.status ? `${err.status} ` : ""}${err?.message ?? err}`.slice(0, 300) });
@@ -272,6 +284,27 @@ async function parseLive(entry, repeat, runDir, parsePattern) {
   }
   return { runs };
 }
+
+// --- Stamps ---------------------------------------------------------------
+
+async function loadStampKeys(file) {
+  let names;
+  try {
+    names = (await fs.readdir(stampKeyDir)).filter(n => n.endsWith(".json")).sort();
+  } catch {
+    return [];
+  }
+  const keys = [];
+  for (const name of names) {
+    const key = JSON.parse(await fs.readFile(path.join(stampKeyDir, name), "utf8"));
+    if (key.file === file && [...key.stamps, ...key.notes].some(e => e.approved)) keys.push(key);
+  }
+  return keys;
+}
+
+// A key's size can be one the answer key doesn't use: "S" isn't a size of every
+// pattern. Those need parses of their own, saved as stamps-<size>-run-1-parse.json.
+const stampPrefix = size => `stamps-${size.replace(/[^\w.-]+/g, "_")}-`;
 
 // --- Reporting ------------------------------------------------------------
 
@@ -303,7 +336,9 @@ function formatReport(fileResults, overall, source) {
   lines.push(`Runs scored: ${overall.runsScored}, failed: ${overall.runsFailed}, files skipped: ${overall.filesSkipped}`);
   lines.push("");
 
+  const stampLines = formatStamps(fileResults);
   const width = Math.max(...fileResults.map(f => f.file.length));
+  lines.push("Parse accuracy by pattern:");
   for (const f of fileResults) {
     if (f.skipped) {
       lines.push(`${f.file.padEnd(width)}  skipped: ${f.skipped}`);
@@ -318,13 +353,45 @@ function formatReport(fileResults, overall, source) {
     if (failed) cell += `  ${failed} run(s) failed`;
     lines.push(`${f.file.padEnd(width)}  ${cell}`);
   }
-  return lines.join("\n");
+  return [...lines, "", ...stampLines].join("\n");
+}
+
+// A change that shouldn't be there costs a point, as an extra section does.
+const stampAccuracy = s => (s.expected + s.extra ? s.right / (s.expected + s.extra) : 0);
+
+function addStamps(scores) {
+  const sum = field => scores.reduce((acc, s) => acc + s[field], 0);
+  return { expected: sum("expected"), right: sum("right"), wrong: sum("wrong"), missing: sum("missing"), extra: sum("extra") };
+}
+
+function formatStamps(fileResults) {
+  const results = fileResults.flatMap(f => f.stamps);
+  const overall = addStamps(results.flatMap(r => r.scores ?? []));
+  if (results.length === 0) return ["Stamps: no approved stamp keys for these patterns."];
+  const lines = [
+    `Stamps right:          ${pct(stampAccuracy(overall))}   (numbers and notes on the PDF, ${overall.right} of ${overall.expected})`,
+    `Wrong: ${overall.wrong}, missing: ${overall.missing}, extra: ${overall.extra}`,
+    "",
+    "Stamps by pattern:",
+  ];
+  const width = Math.max(...results.map(r => r.label.length));
+  for (const r of results) {
+    if (r.skipped) {
+      lines.push(`${r.label.padEnd(width)}  skipped: ${r.skipped}`);
+      continue;
+    }
+    const total = addStamps(r.scores);
+    let cell = pct(stampAccuracy(total)).padStart(6);
+    if (r.scores.length > 1) cell += `  (runs: ${r.scores.map(s => pct(stampAccuracy(s))).join(", ")})`;
+    if (r.failed) cell += `  ${r.failed} run(s) failed`;
+    lines.push(`${r.label.padEnd(width)}  ${cell}`);
+  }
+  return lines;
 }
 
 function formatMistakes(fileResults) {
   const lines = [];
   for (const f of fileResults) {
-    if (f.skipped) continue;
     const runLines = [];
     f.runs.forEach((r, i) => {
       if (r.error) runLines.push(`  run ${i + 1}: FAILED (${r.error})`);
@@ -333,6 +400,13 @@ function formatMistakes(fileResults) {
         for (const m of r.score.mistakes) runLines.push(`    - ${m}`);
       }
     });
+    for (const { label, scores = [] } of f.stamps) {
+      scores.forEach((s, i) => {
+        if (!s.mistakes.length) return;
+        runLines.push(`  stamps, ${label}, run ${i + 1}: ${s.right}/${s.expected + s.extra}`);
+        for (const m of s.mistakes) runLines.push(`    - ${m}`);
+      });
+    }
     if (runLines.length) {
       lines.push(`${f.file} (size ${f.preferredSizeLabel})`);
       lines.push(...runLines, "");
@@ -352,7 +426,8 @@ async function main() {
   }
 
   await loadDotEnv();
-  const { parsePattern, keepOnlyPrintedRowCounts } = await import("../extractStampText.js");
+  const { extractPatternText, parsePattern, keepOnlyPrintedRowCounts, stampPattern } = await import("../extractStampText.js");
+  const { scoreStamps, staleEntries } = await import("../stampScore.js");
   // Uses the answer key's saved pattern text for both sides, so the same
   // section ranges and size list decide what counts as printed.
   const applyRowRule = (entry, parse) => keepOnlyPrintedRowCounts(parse, entry.patternText, entry.preferredSizeLabel);
@@ -360,22 +435,65 @@ async function main() {
   let outDir;
   let source;
   let getRuns;
+  // The same, for a stamp key's size when it isn't the answer key's.
+  let getStampRuns;
   if (opts.from) {
     outDir = opts.from;
     source = `saved parses in ${path.relative(repoRoot, opts.from)}`;
     const sizes = await savedSizes(opts.from);
     getRuns = entry => loadSavedParses(opts.from, entry, sizes);
+    getStampRuns = async (entry, size) => {
+      const pattern = sizes.get(entry.file) === size ? /^run-\d+-parse\.json$/ : new RegExp(`^${stampPrefix(size).replaceAll(".", "\\.")}run-\\d+-parse\\.json$`);
+      const runs = await readRuns(path.join(opts.from, entry.base), pattern);
+      return runs?.length ? { runs } : { skipped: `no saved parses at size "${size}"` };
+    };
   } else {
     outDir = path.join(scoreRunsDir, await nextRunFolderName());
     await fs.mkdir(outDir, { recursive: true });
     source = `live parses, ${opts.repeat} run(s) per pattern, saved to ${path.relative(repoRoot, outDir)}`;
-    getRuns = entry => parseLive(entry, opts.repeat, outDir, parsePattern);
+    getRuns = entry => parseLive(entry, entry.preferredSizeLabel, "", opts.repeat, outDir, parsePattern);
+    getStampRuns = (entry, size) => parseLive(entry, size, stampPrefix(size), opts.repeat, outDir, parsePattern);
+  }
+
+  async function scoreEntryStamps(entry, main) {
+    const keys = await loadStampKeys(entry.file);
+    if (keys.length === 0) return [];
+    let pdf;
+    try {
+      pdf = await fs.readFile(path.join(sampleDir, entry.file));
+    } catch {
+      return keys.map(key => ({ label: `${entry.base}, ${key.size}`, skipped: "its PDF isn't in samplePatterns/" }));
+    }
+    const { patternText } = await extractPatternText(pdf);
+    const bySize = new Map([[String(entry.preferredSizeLabel), main]]);
+    const results = [];
+    for (const key of keys) {
+      const { sts, rows } = key.knitter;
+      const label = `${entry.base}, ${key.size} at ${sts}x${rows}`;
+      const stale = staleEntries(key, patternText);
+      if (stale.length) {
+        results.push({ label, skipped: `${stale.length} of its numbers have moved in the pattern's text, so the key needs redoing` });
+        continue;
+      }
+      if (!bySize.has(key.size)) bySize.set(key.size, await getStampRuns(entry, key.size));
+      const { runs, skipped } = bySize.get(key.size);
+      const parses = (runs ?? []).filter(r => r.parse);
+      if (parses.length === 0) {
+        results.push({ label, skipped: skipped ?? "every parse failed" });
+        continue;
+      }
+      const scores = [];
+      for (const { parse } of parses) scores.push(scoreStamps(key, await stampPattern(pdf, sts, rows, 0, key.size, parse)));
+      results.push({ label, scores, failed: runs.length - parses.length });
+    }
+    return results;
   }
 
   console.log(`Scoring ${entries.length} reviewed pattern(s): ${source}\n`);
   const fileResults = [];
   for (const entry of entries) {
-    const { runs, skipped } = await getRuns(entry);
+    const main = await getRuns(entry);
+    const { runs, skipped } = main;
     const result = { file: entry.file, preferredSizeLabel: entry.preferredSizeLabel };
     if (skipped) {
       result.skipped = skipped;
@@ -386,10 +504,12 @@ async function main() {
       const summary = result.runs.map(r => (r.error ? "failed" : pct(r.score.accuracy))).join(", ");
       console.log(`[${entry.file}] ${summary}`);
     }
+    result.stamps = await scoreEntryStamps(entry, main);
+    for (const s of result.stamps) if (s.scores) console.log(`    stamps, ${s.label}: ${s.scores.map(x => pct(stampAccuracy(x))).join(", ")}`);
     fileResults.push(result);
   }
 
-  const overall = summarize(fileResults);
+  const overall = { ...summarize(fileResults), stamps: addStamps(fileResults.flatMap(f => f.stamps.flatMap(s => s.scores ?? []))) };
   const report = formatReport(fileResults, overall, source);
   console.log(`\n${report}`);
 
