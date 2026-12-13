@@ -1271,9 +1271,17 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         for (const at of [total.offset, ...mentions]) context.taken!.add(at);
         return false;
     });
-    const sections = patternResults.sections.sections.map((s: any) => {
+    const sections = patternResults.sections.sections.map((s: any, i: number) => {
         const count = yoke?.counts.get(Number(s.stitch_count));
-        return count === undefined ? s : { ...s, new_stitch_count: count };
+        const within = yoke?.countsWithin;
+        const range = ranges.get(i);
+        if (count === undefined) return s;
+        if (within && range) {
+            if (range.end <= within.start || range.start >= within.end) return s;
+            // Its count isn't for a piece after this one, either.
+            ranges.set(i, { ...range, end: Math.min(range.end, within.end) });
+        }
+        return { ...s, new_stitch_count: count };
     }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
     const sock = alignSock(sections, ranges, context);
     const sectionList = alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context);
