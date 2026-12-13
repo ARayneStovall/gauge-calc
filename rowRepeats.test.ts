@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findSizeListSlots } from "./matchRules.js";
-import { checkRowMultiple, rescaleSpelledRepeats } from "./rowRepeats.js";
+import { numberAt, readNumber } from "./numberWords.js";
+import { checkRowMultiple, findSpelledRepeats } from "./rowRepeats.js";
 
 const check = (patternText: string, rows: number, multiple: number, position = 3, totalSizes = 6) => checkRowMultiple(rows, multiple, { start: 0, end: patternText.length }, {
     patternText, slots: findSizeListSlots(patternText), resolved: { position, totalSizes, labels: [], matchedLabel: null },
@@ -23,34 +24,61 @@ test("plain rib in rounds is the same every round", () => {
     assert.equal(check("in rounds in rib stitch (k2, p2). Continue until 10 rounds have been worked", 10, 2), 1);
     // Flat, it has a right and a wrong side.
     assert.equal(check("Continue in rib stitch pattern [k1, p1] until 20 rows have been completed", 20, 2), 2);
+    assert.equal(check("Work 10 rnds in 1x1 rib (k1, p1)", 10, 2), 1);
+    assert.equal(check("Work 1x1 rib (k1, p1) for 10 rounds", 10, 2), 1);
     // Broken rib and the like do repeat.
+    for (const name of ["broken", "twisted", "fisherman's", "half", "broken 1x1"]) {
+        assert.equal(check(`Work in ${name} rib (k1, p1) pattern for 20 rounds`, 20, 2), 2, name);
+        assert.equal(check(`Work 20 rounds in ${name} rib (k1, p1)`, 20, 2), 2, name);
+    }
     assert.equal(check("Round 1: [k1, p1]. Round 2: knit. Work 20 rounds in broken rib", 20, 2), 2);
     assert.equal(check("Work 20 rounds in lace", 20, 4), 4);
 });
 
+test("rib nearby doesn't make the next stitch pattern rib", () => {
+    assert.equal(check("Work 1 inch in rib [k2, p2]. Change to the lace chart and work 24 rounds.", 24, 8), 8);
+    assert.equal(check("Work in rib (k1, p1) for 2 inches, then work the cable chart for 24 rounds.", 24, 8), 8);
+    assert.equal(check("Work the chart for 24 rounds, then finish in rib (k1, p1).", 24, 8), 8);
+});
+
 const GAUGE = { sts: 32, rows: 48 };
-const repeats = (text: string, rows: number) => rescaleSpelledRepeats(text, GAUGE, { sts: 20, rows }).map(({ offset, from, to }) => {
-    assert.ok(/^(?:\d+|[a-z-]+)/.test(text.slice(offset)));
-    return [from, to];
+const repeats = (text: string, rows: number) => findSpelledRepeats(text, GAUGE, { sts: 20, rows }).filter(r => r.canChange).map(({ word, total }) => {
+    assert.ok(text.slice(total.offset).startsWith(String(total.from)));
+    assert.equal(readNumber(numberAt(text, word.offset)!), word.from);
+    return [word.from, word.to, total.from, total.to];
 });
 
 test("a spelled-out repeat agrees with the total beside it", () => {
     // Broken Record, with the "ti" of "times" missing from its font.
-    const cuff = "Repeat Round 1 nineteen more �mes (20 rounds total).";
-    const leg = "Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total), or until";
-    assert.deepEqual(repeats(cuff, 28), [[19, 11], [20, 12]]);
-    assert.deepEqual(repeats(leg, 28), [[29, 17], [60, 36]]);
+    const cuff = "Round 1: *k1, p1; repeat from * across round. Repeat Round 1 nineteen more \uFFFDmes (20 rounds total).";
+    const leg = "Round 1: k2, *p1, k3; repeat from *. Round 2: Knit. Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total), or until";
+    assert.deepEqual(repeats(cuff, 28), [[19, 11, 20, 12]]);
+    assert.deepEqual(repeats(leg, 28), [[29, 17, 60, 36]]);
     for (let rows = 5; rows <= 80; rows++) {
-        const [[, more], [, total]] = repeats(leg, rows) as [[number, number], [number, number]];
+        const [[, more, , total]] = repeats(leg, rows) as [[number, number, number, number]];
         assert.equal(total, 2 * (more + 1));
         assert.ok(more >= 1);
         assert.ok(total === 4 || Math.abs(total - 60 * rows / 48) <= 1, `${rows}: ${total}`);
     }
-    assert.deepEqual(repeats(leg, 48), [[29, 29], [60, 60]]);
+    assert.deepEqual(repeats(leg, 48), [[29, 29, 60, 60]]);
+    assert.deepEqual(repeats(cuff.toUpperCase().replace("\uFFFDMES", "TIMES"), 28), [[19, 11, 20, 12]]);
+    assert.deepEqual(repeats("Rnd 1: k1, p1. Repeat Rnd 1 nineteen more times (20 rnds total)", 28), [[19, 11, 20, 12]]);
 });
 
-test("a spelled-out repeat that doesn't add up is left alone", () => {
-    assert.deepEqual(repeats("Repeat Rounds 1 and 2 nineteen more times (20 rounds total)", 28), []);
-    assert.deepEqual(repeats("Repeat Round 1 nineteen more times", 28), []);
-    assert.deepEqual(rescaleSpelledRepeats("Repeat Round 1 nineteen more times (20 rounds total)", GAUGE, { sts: 20, rows: 0 }), []);
+test("a spelled-out repeat that isn't clearly even knitting is left as printed", () => {
+    const leftAlone = (text: string, rows = 28) => {
+        const found = findSpelledRepeats(text, GAUGE, { sts: 20, rows });
+        assert.deepEqual(found.map(f => f.canChange), [false], text);
+    };
+    leftAlone("Round 1: knit. Round 2: purl. Repeat Rounds 1 and 2 nineteen more times (20 rounds total)");
+    leftAlone("Round 1: knit. Repeat Round 1 nineteen more times (20 rounds total)", 0);
+    for (const shaping of ["k2tog, knit to end", "knit to last 3 sts, SSK, k1", "(4 sts decreased)", "kfb, knit to end", "M1L, knit", "increase 1 st at each end"]) {
+        leftAlone(`Round 1: ${shaping}. Round 2: knit. Repeat Rounds 1 and 2 nine more times (20 rounds total)`);
+        // Round 2 can say "as Round 1" without hiding what Round 1 is.
+        leftAlone(`Round 1: ${shaping}. Round 2: work as for Round 1 to end. Repeat Rounds 1 and 2 nine more times (20 rounds total)`);
+    }
+    leftAlone("SWATCH Cast on 30. Row 1: knit. Row 2: purl. Repeat Rows 1 and 2 nineteen more times (40 rows total)");
+    // The rounds aren't written out, so they could be anything.
+    leftAlone("Repeat Round 1 nineteen more times (20 rounds total)");
+    assert.deepEqual(findSpelledRepeats("Round 1: knit. Repeat Round 1 nineteen more times", GAUGE, GAUGE), []);
 });

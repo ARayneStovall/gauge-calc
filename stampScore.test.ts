@@ -194,6 +194,10 @@ test("a stamp that may be a lost entry's isn't called extra", () => {
     const k = { ...key, stamps: [entry(72, 92)], notes: [], lost: [entry(25, 31), key.notes[0]!] };
     assert.equal(scoreStamps(k, { stamps: [stamp(72, 92), stamp(25, 31)], notes: [note] }).extra, 0);
     assert.equal(scoreStamps(k, { stamps: [stamp(72, 92), stamp(52, 66)], notes: [{ ...note, text: "other" }] }).extra, 2);
+    // Only one of them can be it, and the likeliest is the one that fits.
+    const several = scoreStamps(k, { stamps: [40, 31, 40].map((to, i) => ({ ...stamp(25, to), numberOffset: 100 + i })), notes: [note, note] });
+    assert.equal(several.extra, 3);
+    assert.ok(!several.mistakes.some(m => m.includes("got 31")));
 });
 
 test("an entry doesn't move to another copy of its words", () => {
@@ -205,8 +209,11 @@ test("an entry doesn't move to another copy of its words", () => {
     // Both copies still there, and one of them gone.
     assert.equal(followMovedEntries(one, "New. " + twice).stamps[0]!.offset, twice.indexOf("52") + 5);
     assert.equal(followMovedEntries(one, "New. " + line).lost?.length, 1);
-    // Drafting again fills in the copy for an older key.
+    // Drafting again fills in the copy for an older key, or an entry added by
+    // hand. Until then it can only follow words that aren't repeated.
     const { copy, copies, ...older } = one.stamps[0]!;
+    assert.equal(followMovedEntries({ ...one, stamps: [older] }, "New. " + twice).lost?.length, 1);
+    assert.equal(followMovedEntries({ ...one, stamps: [older] }, "New. " + line).stamps[0]!.offset, line.indexOf("52") + 5);
     assert.equal(draftStampKey(key, first, twice, { ...one, stamps: [older] }).stamps[0]!.copies, 2);
 });
 

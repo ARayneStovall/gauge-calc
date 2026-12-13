@@ -14,6 +14,13 @@ export function toNumberWord(value: number): string {
     return TENS[Math.floor(value / 10)]! + (ones ? `-${ONES[ones]}` : "");
 }
 
+// A number's word in the same capitals as the one it replaces.
+export function toNumberWordLike(value: number, printed: string): string {
+    const word = toNumberWord(value);
+    if (printed === printed.toUpperCase()) return word.toUpperCase();
+    return /^[A-Z]/.test(printed) ? word[0]!.toUpperCase() + word.slice(1) : word;
+}
+
 // The value of a number in digits or words, or NaN.
 export function readNumber(text: string): number {
     if (/^\d+$/.test(text)) return Number(text);
@@ -25,7 +32,7 @@ export function readNumber(text: string): number {
     return tens > 1 && unit >= 0 && unit < 10 && rest.length === 0 && second !== "zero" ? 10 * tens + unit : NaN;
 }
 
-const NUMBER_AT = new RegExp(`\\d+|\\b${NUMBER_WORD}`, "y");
+const NUMBER_AT = new RegExp(`\\d+|\\b${NUMBER_WORD}`, "iy");
 
 // The whole number starting at an offset, as printed.
 export function numberAt(text: string, offset: number): string | undefined {
@@ -35,5 +42,5 @@ export function numberAt(text: string, offset: number): string | undefined {
 }
 
 export function allNumbers(text: string): { offset: number; text: string }[] {
-    return [...text.matchAll(new RegExp(NUMBER_AT.source, "g"))].map(m => ({ offset: m.index, text: m[0] }));
+    return [...text.matchAll(new RegExp(NUMBER_AT.source, "gi"))].map(m => ({ offset: m.index, text: m[0] }));
 }

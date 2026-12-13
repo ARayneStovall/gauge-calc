@@ -10,9 +10,15 @@ import type { Gauge, PlacedCount } from "./placements.js";
 
 const gcd = (a: number, b: number): number => b === 0 ? a : gcd(b, a % b);
 
-// Rib with each knit and purl column as wide as the other: "in rib stitch
-// (k1, p1)". Worked in rounds, every round of it is the same.
-const PLAIN_RIB_REGEX = /\brib\b[^.()[\]]{0,30}[([]\s*k\s?(\d)\s*,\s*p\s?\1\s*[)\]]/i;
+// Rib named with its stitches, each knit column as wide as the purl ones: "in rib
+// stitch (k1, p1)". Anything else before "rib" could make it one that isn't the
+// same every round, like broken or twisted rib.
+const PLAIN_RIB = String.raw`\b(?:in|of|work|working|the|established)\s+(?:(?:the|established|plain|regular|\d\s*x\s*\d)\s+)*rib(?:bing)?(?:\s+(?:stitch|st|pattern))*\s*[([]\s*k\s?(\d)\s*,\s*p\s?\1\s*[)\]]`;
+// Only these words can come between the rib and how long it goes on, so that
+// "in rib [k2, p2]. Change to the lace chart and work 24 rounds" isn't rib.
+const RIB_THEN_COUNT = new RegExp(String.raw`${PLAIN_RIB}[\s.,;]*(?:(?:continue|work|working|in|this|the|rib|ribbing|stitch|pattern|as|established|straight|for|until|a|total|of|another)[\s.,;]+)*$`, "i");
+const COUNT_THEN_RIB = new RegExp(String.raw`^[\s)\]]*(?:rounds?|rnds?)\s+${PLAIN_RIB}`, "i");
+const ROUNDS = /^[\s)\]]*(?:rounds?|rnds?)\b/i;
 
 // The rows in a repeat, given a section's row count and the LLM's answer.
 export function checkRowMultiple(rowCount: number, multiple: number, range: { start: number; end: number } | undefined, context: MatchContext): number {
@@ -24,7 +30,11 @@ export function checkRowMultiple(rowCount: number, multiple: number, range: { st
         const slot = slots.get(at);
         const start = slot?.listStart ?? at;
         const end = slot?.listEnd ?? at + numberText.length;
-        if (/^[\s)\]]*rounds?\b/i.test(patternText.slice(end)) && PLAIN_RIB_REGEX.test(patternText.slice(Math.max(range.start, start - 80), Math.min(range.end, end + 40)))) return 1;
+        const before = patternText.slice(Math.max(range.start, start - 120), start);
+        const after = patternText.slice(end, Math.min(range.end, end + 80));
+        // Worked in rounds, every round of plain rib is the same. Flat, it has a
+        // right and a wrong side.
+        if (ROUNDS.test(after) && (RIB_THEN_COUNT.test(before) || COUNT_THEN_RIB.test(after))) return 1;
         // Every size ends at the same point of the repeat, so their counts are
         // whole repeats apart: "5 (5) 6 (6) 7 (7) rows" can't be 2-row repeats.
         const sizes = slot ? [...patternText.slice(start, end).matchAll(/\d+/g)].map(m => Number(m[0])) : [];
@@ -33,22 +43,51 @@ export function checkRowMultiple(rowCount: number, multiple: number, range: { st
     return multiple;
 }
 
-const SPELLED_REPEAT_REGEX = new RegExp(String.raw`\brepeat\s+(?:rounds?|rows?)\s+(\d+)(?:\s*(?:and|to|&|-|–)\s*(\d+))?\s+(${NUMBER_WORD})\s+more\s+(?:ti|�)mes\s*\(\s*(\d+)\s+(?:rounds|rows)\s+total\s*\)`, "dgi");
+const SPELLED_REPEAT_REGEX = new RegExp(String.raw`\brepeat\s+(round|rnd|row)s?\s+(\d+)(?:\s*(?:and|to|&|-|–)\s*(?:(?:round|rnd|row)\s+)?(\d+))?\s+(${NUMBER_WORD})\s+more\s+(?:ti|\uFFFD)mes\s*\(\s*(\d+)\s+(?:rounds|rnds|rows)\s+total\s*\)`, "dgi");
+
+// Anything that changes the stitch count, whose repeats have to come from the
+// stitches instead. Lace uses some of these too and keeps its count, but there's
+// no telling the two apart here.
+const SHAPING_REGEX = /\b(?:dec|inc)(?:s|\.|rease[sd]?|reasing)?\b|tog\b|\b(?:ss[kp]|sssk|skp|s2kp2?|sk2p|s[kl]?2?kpo|psso|cdd|cdi|yo|yarn over|[kp]fb|kfbf|m1[lrp]*|make (?:one|1)|bo|co)\b|\b(?:bind|cast|bound)\s+(?:off|on)\b/i;
+
+export interface SpelledRepeat {
+    // Where the line starts.
+    offset: number;
+    // Where the rounds it repeats are written out, or -1 if they aren't.
+    repeatsFrom: number;
+    // The word and the total, and what they become.
+    word: PlacedCount;
+    total: PlacedCount;
+    // False if the line is better left as it's printed, total and all.
+    canChange: boolean;
+}
 
 // "Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total)": the word and
-// the total, which have to agree. Only where the pattern's own numbers do.
-export function rescaleSpelledRepeats(patternText: string, pattern: Gauge, knitter: Gauge): PlacedCount[] {
-    if (!(pattern.rows > 0 && knitter.rows > 0)) return [];
-    return [...patternText.matchAll(SPELLED_REPEAT_REGEX)].flatMap(match => {
-        const rounds = match[2] ? Number(match[2]) - Number(match[1]) + 1 : 1;
-        const more = readNumber(match[3]!);
-        const total = Number(match[4]);
-        if (!(rounds > 0) || total !== rounds * (more + 1)) return [];
+// the total have to agree, so they change together or not at all. They're left
+// alone if the pattern's own numbers don't agree, in a gauge swatch, and where
+// the rounds repeated are shaping or a heel.
+export function findSpelledRepeats(patternText: string, pattern: Gauge, knitter: Gauge): SpelledRepeat[] {
+    return [...patternText.matchAll(SPELLED_REPEAT_REGEX)].map(match => {
+        const [, , first, last, printed, printedTotal] = match;
+        const rounds = last ? Number(last) - Number(first) + 1 : 1;
+        const more = readNumber(printed!);
+        const total = Number(printedTotal);
+        const addsUp = rounds > 0 && total === rounds * (more + 1);
         // At least one repeat after the first, or the line makes no sense.
-        const newTotal = Math.max(2 * rounds, rescaleCount(pattern.rows, knitter.rows, total, rounds, "repeat", "rows"));
-        return [
-            { offset: match.indices![3]![0], from: more, to: newTotal / rounds - 1 },
-            { offset: match.indices![4]![0], from: total, to: newTotal },
-        ];
+        const newTotal = addsUp && pattern.rows > 0 && knitter.rows > 0 ? Math.max(2 * rounds, rescaleCount(pattern.rows, knitter.rows, total, rounds, "repeat", "rows")) : 0;
+
+        // The rounds being repeated, from the last time the first one is written
+        // out ("Round 1: ..."). Without that, there's no telling what they are.
+        const before = patternText.slice(0, match.index);
+        const label = [...before.matchAll(new RegExp(String.raw`\b(?:round|rnd|row)s?\s+${first}(?:\s*[-–]\s*\d+)?\s*(?:\([^)]*\)\s*)?[:.–-]`, "gi"))].at(-1);
+        const repeated = label ? before.slice(label.index) : "";
+        const isSwatch = /\b(?:swatch|gauge|tension)\b/i.test(before.slice(-200));
+        return {
+            offset: match.index,
+            repeatsFrom: label?.index ?? -1,
+            word: { offset: match.indices![4]![0], from: more, to: newTotal / rounds - 1 },
+            total: { offset: match.indices![5]![0], from: total, to: newTotal },
+            canChange: newTotal > 0 && label !== undefined && !SHAPING_REGEX.test(repeated) && !isSwatch,
+        };
     });
 }
