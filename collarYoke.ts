@@ -54,16 +54,18 @@ export function collarYokeCounts(y: CollarYoke) {
 
 // A gauge above this is a slip of the keyboard, and too many rows to search.
 const MOST_PER_4_INCHES = 200;
-// Underarms and fronts can be this far off in inches before it counts against a
-// yoke. They're only a few stitches, so closer than this is down to rounding.
+// Underarms, fronts and the neck edge can be this far off in inches before it counts against a
+// yoke. Closer than this is down to rounding to whole stitches.
 const ROUNDING_OFF = 0.4;
 // How far past their part of the sleeve the decreases may run, in inches.
 const MOST_OVERRUN = 0.25;
 // Furthest the yoke may end up from the pattern's depth, in inches.
 const MOST_OFF = 2.2;
 // Leaving out rows 5-8 changes how the pattern is knit, so it's only done when
-// the yoke's depth or its start would otherwise be more than this far off.
+// the yoke's depth or its start would otherwise be more than this far off, and
+// comes at least this much closer without them.
 const MOST_OFF_WITH_FAST_ROWS = 0.4;
+const LEAST_GAIN = 0.1;
 
 const evenNear = (ideal: number, spread: number, smallest: number) => {
     const found: number[] = [];
@@ -74,7 +76,8 @@ const evenNear = (ideal: number, spread: number, smallest: number) => {
 // The yoke nearest the pattern's size at the knitter's gauge. Stitch counts stay
 // even, so the sleeves can be decreased two at a time and the underarm halves.
 // The depth and the sleeves count double, since those are the least forgiving.
-export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gauge): CollarYoke | null {
+// With `keepFast`, rows 5-8 are never left out.
+export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gauge, keepFast = false): CollarYoke | null {
     if (!(pattern.sts > 0 && pattern.rows > 0 && knitter.sts > 0 && knitter.rows > 0)) return null;
     if (knitter.sts > MOST_PER_4_INCHES || knitter.rows > MOST_PER_4_INCHES) return null;
     const stitches = knitter.sts / pattern.sts;
@@ -112,6 +115,8 @@ export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gaug
                             const underarmOff = stsOff(underarm, old.underarm);
                             const error = soFar + (2 * stsOff(now.top, was.top)) ** 2 + stsOff(now.full, was.full) ** 2
                                 + stsOff(now.end.back, was.end.back) ** 2 + rowsOff(now.neckRows, was.neckRows) ** 2
+                                // Two sleeves and the back, rounded the same way, add up.
+                                + (2 * tooFar(stsOff(now.pickUp, was.pickUp))) ** 2
                                 + stsOff(backStart, old.backStart) ** 2 + (0.7 * underarmOff) ** 2 + (2 * tooFar(underarmOff)) ** 2;
                             if (error < bestError - 1e-9) [best, bestError] = [option, error];
                         }
@@ -124,9 +129,12 @@ export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gaug
 
     // Child sizes have no rows 5-8 to work.
     let best = old.fast > 0 ? search(1, Infinity) : search(0, 0);
-    const isOff = (y: CollarYoke) => [rowsOff(collarYokeCounts(y).yokeRows, was.yokeRows), stsOff(y.sleeveStart, old.sleeveStart), stsOff(y.backStart, old.backStart)]
-        .some(off => Math.abs(off) > MOST_OFF_WITH_FAST_ROWS);
-    if (old.fast > 0 && (!best || isOff(best))) best = search(0, Infinity);
+    const howFarOff = (y: CollarYoke) => [rowsOff(collarYokeCounts(y).yokeRows, was.yokeRows), stsOff(y.sleeveStart, old.sleeveStart), stsOff(y.backStart, old.backStart)].map(Math.abs);
+    if (old.fast > 0 && !keepFast) {
+        const without = search(0, Infinity);
+        const off = without && howFarOff(without);
+        if (!best || (off && howFarOff(best).some((kept, i) => kept > MOST_OFF_WITH_FAST_ROWS && off[i]! <= kept - LEAST_GAIN))) best = without;
+    }
     if (!best) return null;
 
     const { top } = collarYokeCounts(best);
@@ -256,7 +264,7 @@ export function readCollarYoke(context: MatchContext, pattern: Gauge, knitter: G
     // Every size has to add up, or this isn't what was read.
     for (let other = 1; other <= covered; other++) if (!readSize(context, other)) return null;
     const { yoke: old, lines, rate, fast, cuff } = found;
-    const fresh = rescaleCollarYoke(old, pattern, knitter);
+    const fresh = rescaleCollarYoke(old, pattern, knitter, context.keepAllRows);
     if (!fresh) return null;
 
     const was = collarYokeCounts(old);

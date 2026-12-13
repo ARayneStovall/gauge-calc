@@ -28,6 +28,9 @@ export interface MatchContext {
     // Offsets of numbers already handled by position (see yoke.ts), which
     // nothing else may match.
     taken?: Set<number>;
+    // Set when the page has no room for the note a 0 needs, so rows can't be
+    // left out (see collarYoke.ts).
+    keepAllRows?: boolean;
 }
 
 // A number, a decimal, or an ordinal ("4th" in "every 4th (4th, 6th) round").
