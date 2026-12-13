@@ -125,10 +125,13 @@ export function rescaleVNeckSleeve(old: VNeckSleeve, newArm: number, pattern: Ga
 // "pick up 22 (26) 30 ... 46 [page footer] (52) sts under the sleeve": the list
 // can be split by a page break, so it's put back together from both ends.
 function readUnderarmPickUp(context: MatchContext): Printed | null {
-    const match = /\bpick\s+up\s((?:[\s,()]*\d+)+)(?![\d-])([^]{0,400}?)\s*sts\s+under\s+the\s+sleeve/di.exec(context.patternText);
+    // Each number needs a separator before it. With an optional one, "104" could
+    // be read as several numbers, and a long list that doesn't match takes
+    // minutes to give up on.
+    const match = /\bpick\s+up\s+(\d+(?:[\s,()]+\d+)*)(?![\d-])([^]{0,400}?)sts\s+under\s+the\s+sleeve/di.exec(context.patternText);
     if (!match) return null;
     const numbers = (text: string, start: number) => [...text.matchAll(/\d+/g)].map(m => ({ value: Number(m[0]), offset: start + m.index }));
-    const tail = /(?:[\s,()]*\(\d+\))*$/.exec(match[2]!)!;
+    const tail = /(?:\s*\(\d+\))*\s*$/.exec(match[2]!)!;
     const list = [...numbers(match[1]!, match.indices![1]![0]), ...numbers(tail[0], match.indices![2]![0] + tail.index)];
     const { position, totalSizes } = context.resolved!;
     return list.length === totalSizes ? list[position - 1]! : null;

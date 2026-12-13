@@ -169,10 +169,12 @@ test("stitches being worked are never a row count", () => {
     for (const text of ["K3, P to the last 3 sts, K3", "*P 6, k3* rep", "Sl 3, turn", "Cast on 3", "Bind off 3 (4), turn", "Knit 3 (4), pm"]) {
         assert.equal(find(text, "3", "rows"), -1, text);
     }
-    for (const text of ["Knit 28 (32) rows", "Purl 28 rounds", "Work 28 rows", "Repeat for 28 (32) rounds"]) {
+    for (const text of ["Knit 28 (32) rows", "Purl 28 rounds", "Work 28 rows", "Repeat for 28 (32) rounds", "Knit 28 more rounds", "Purl 28 (32) more rows", "Knit 28 garter stitch rows"]) {
         assert.equal(find(text, "28", "rows"), text.indexOf("28"), text);
     }
     assert.equal(find("Cast on 48 (52)", "48", "stitches"), 8);
+    // The round is where to stop, not what the 28 counts.
+    assert.equal(find("Knit 28 to end of round", "28", "rows"), -1);
 });
 
 test("an ordinal is never a row or stitch count, but can be a shaping interval", () => {
@@ -185,4 +187,10 @@ test("an ordinal is never a row or stitch count, but can be a shaping interval",
     assert.equal(find("Decrease every 4th (6th) round", "4", "shaping_interval"), 15);
     assert.equal(find("Work 4 rows", "4", "rows"), 5);
     assert.equal(find("Leave 4 st on hold", "4", "stitches"), 6);
+    for (const number of ["48", "21", "72"]) assert.equal(find(`Cast on ${number} st`, number, "stitches"), 8);
+    for (const number of ["48", "11", "111"]) assert.equal(find(`Cast on ${number}st.`, number, "stitches"), 8);
+    for (const text of ["the 21st row", "the 22nd row", "the 13th row", "the 11 th row", "the 84nd row", "the 92th row"]) {
+        const number = /\d+/.exec(text)![0];
+        assert.equal(find(text, number, "rows"), -1, text);
+    }
 });

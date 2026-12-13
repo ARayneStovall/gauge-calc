@@ -332,7 +332,7 @@ function readCardigan(context: MatchContext, pattern: Gauge, knitter: Gauge): Yo
         [old.castOn, fresh.castOn], [old.total, fresh.total], [old.body, fresh.body],
         [old.sleeve + UNDERARM_PICKUP, fresh.sleeve + UNDERARM_PICKUP], [old.cuff, fresh.cuff],
     ], steps.length ? [{ offset: total!.offset, text: steps.join(", ") }] : []);
-    return found && { ...found, settled: [{ start: castOn.start, end: girl.end }, { start: held.start, end: cuff.end }] };
+    return found && { ...found, settled: [{ start: castOn.start, end: girl.end }, { start: buttonholes.start, end: buttonholes.end }, { start: held.start, end: cuff.end }] };
 }
 
 // Counts that have to agree before a size is read off them.

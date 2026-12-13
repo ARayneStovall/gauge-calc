@@ -147,3 +147,11 @@ test("a cardigan yoke that finishes too shallow says how many plain rows to add"
     // 32 rows at 27 are 44 at 37, and the increases take 38.
     assert.deepEqual(found.notes.map(n => n.text), ["stop after row 7, + 6 plain rows before dividing"]);
 });
+
+test("every size's buttonhole spacing is off limits to the general rules", () => {
+    const { settled } = find(CARDIGAN, 3, 3, CARDIGAN_GAUGE, { sts: 22, rows: 31 })!;
+    for (const number of ["8 th", "10 th", "12 th"]) {
+        const offset = CARDIGAN.indexOf(number);
+        assert.ok(settled!.some(({ start, end }) => offset >= start && offset < end), number);
+    }
+});

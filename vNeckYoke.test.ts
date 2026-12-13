@@ -92,3 +92,10 @@ test("every part adds up and stays close to its ideal size at any gauge", () => 
         }
     });
 });
+
+test("a long size list that isn't this pattern's is given up on quickly", () => {
+    const sizes = Array.from({ length: 40 }, (_, i) => 104 + 4 * i);
+    const started = Date.now();
+    assert.equal(find(1, { sts: 24, rows: 32 }, `pick up ${sizes[0]} (${sizes.slice(1).join(", ")}) sts evenly around the neck.`), null);
+    assert.ok(Date.now() - started < 1000);
+});
