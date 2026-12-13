@@ -1393,7 +1393,10 @@ export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number
             if (!anchor) continue;
             const size = Math.max(7, 0.9 * anchor.size);
             const spot = placeNote(anchor, textBoxes, font.widthOfTextAtSize(note.text, size), size);
-            if (spot) currentPage.drawText(note.text, { ...spot, size, font, color: rgb(1, 0, 0) });
+            if (!spot) continue;
+            currentPage.drawText(note.text, { ...spot, size, font, color: rgb(1, 0, 0) });
+            // So the next note by the same number goes somewhere else.
+            textBoxes.push({ ...spot, width: font.widthOfTextAtSize(note.text, size), size });
         }
     }
 
