@@ -1263,7 +1263,8 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         const itemsAt = (at: number, length: number) => textItems.map(items => findWordItems(items, at, length)).find(found => found)?.length ?? 0;
         // Digits are only replaced when they're all in one piece of text.
         const onPage = printed !== undefined && itemsAt(word.offset, printed.length) > 0 && itemsAt(total.offset, String(total.from).length) === 1
-            && (extraS === undefined || itemsAt(extraS, 1) > 0);
+            && (extraS === undefined || itemsAt(extraS, 1) > 0)
+            && mentions.every(at => itemsAt(at, String(total.from).length) === 1);
         if (canChange && onPage && section && !section.shaping_phases?.length && !section.heel_turns?.length && !/\bheel\b/i.test(section.name ?? "")) return true;
         // Nothing else may change the total either.
         for (const at of [total.offset, ...mentions]) context.taken!.add(at);
