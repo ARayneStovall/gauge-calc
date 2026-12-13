@@ -71,6 +71,8 @@ export interface YokeResult {
     notes: YokeNote[];
     // New counts for the sections that sit on one of the yoke's totals.
     counts: Map<number, number>;
+    // The part of the text those counts are for, when there can be other pieces.
+    countsWithin?: { start: number; end: number };
     // Stretches of the text where every number has been dealt with, including
     // the ones that stay as they are ("K3, P to the last 3 sts").
     settled?: Array<{ start: number; end: number }>;
