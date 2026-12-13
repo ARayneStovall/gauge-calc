@@ -1,6 +1,7 @@
 import type { MatchContext } from "./matchRules.js";
 import { readCollarYoke } from "./collarYoke.js";
 import { readHatCrown } from "./hatCrown.js";
+import { readMeasuredRaglan } from "./measuredRaglan.js";
 import { FEWEST_PLAIN_ROUNDS, Placements, plainRoundsToAdd, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
 import { rescaleCount } from "./rescale.js";
 import { readSplitBody } from "./splitBody.js";
@@ -439,8 +440,8 @@ function sizeFromCounts(context: MatchContext, counts: number[]): { position: nu
 // pattern. `counts` are the stitch counts the parser read for the knitter's size.
 export function findYoke(context: MatchContext, counts: number[], pattern: Gauge, knitter: Gauge): YokeResult | null {
     // A hat's crown doesn't depend on the rows, or on finding a size: a needle
-    // "size 7/8" can look like two of them.
-    return findSized(context, counts, pattern, knitter) ?? readHatCrown(context, pattern, knitter);
+    // "size 7/8" can look like two of them. A one-size raglan has no sizes either.
+    return findSized(context, counts, pattern, knitter) ?? readHatCrown(context, pattern, knitter) ?? readMeasuredRaglan(context, pattern, knitter);
 }
 
 function findSized(context: MatchContext, counts: number[], pattern: Gauge, knitter: Gauge): YokeResult | null {
