@@ -1,14 +1,18 @@
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
+import { runsAtSize, savedSizes } from "../savedParses.js";
+import { draftStampKey, followMovedEntries, parseStampKey } from "../stampScore.js";
 
 // Drafts a stamp key: every number that gets changed on one pattern's PDF, for
 // one size and gauge, for you to check. npm run score compares stamps with it.
 //
 //   npm run stamp-key -- --file Petty --size S --sts 20 --row 28 --from testRuns/2026-12-12-06
 //
-// It stamps from a saved parse, so there are no LLM calls. Nothing counts until
-// its "approved" is set to true, and approved entries are never overwritten.
+// It stamps from a saved parse made at that size, so there are no LLM calls.
+// Nothing counts until its "approved" is set to true, and approved entries are
+// never overwritten. If the pattern's text has shifted since, they follow their
+// numbers, and any that can't be found are listed to check again.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
@@ -43,27 +47,40 @@ async function main() {
   const [file] = matches;
   const base = file.replace(/\.pdf$/i, "");
   const { checkPreferredSize, extractPatternText, stampPattern } = await import("../extractStampText.js");
-  const { draftStampKey } = await import("../stampScore.js");
 
   const pdf = await fs.readFile(path.join(sampleDir, file));
   await checkPreferredSize(pdf, opts.size);
-  const parse = JSON.parse(await fs.readFile(path.join(path.resolve(opts.from), base, `run-${opts.run}-parse.json`), "utf8"));
+  const from = path.resolve(opts.from);
+  const runs = await runsAtSize(from, file, opts.size, await savedSizes(from));
+  const parse = runs.find(r => r.run === opts.run)?.parse;
+  if (!parse) {
+    const found = runs.length ? `only runs ${runs.map(r => r.run).join(", ")}` : "none";
+    console.error(`No run ${opts.run} of ${file} parsed at size "${opts.size}" in ${opts.from} (${found} at that size).`);
+    process.exit(1);
+  }
   const { patternText } = await extractPatternText(pdf);
   const stamped = await stampPattern(pdf, opts.sts, opts.row, 0, opts.size, parse);
 
   const keyPath = path.join(keyDir, `${base}--${opts.size.replace(/[^\w.-]+/g, "_")}--${opts.sts}x${opts.row}.json`);
   let existing;
   try {
-    existing = JSON.parse(await fs.readFile(keyPath, "utf8"));
+    existing = parseStampKey(await fs.readFile(keyPath, "utf8"));
   } catch (err) {
     if (err.code !== "ENOENT") throw err;
   }
+  let lost = [];
+  if (existing) ({ key: existing, lost } = followMovedEntries(existing, patternText));
   const key = draftStampKey({ file, size: opts.size, knitter: { sts: opts.sts, rows: opts.row } }, stamped, patternText, existing);
   await fs.mkdir(keyDir, { recursive: true });
   await fs.writeFile(keyPath, JSON.stringify(key, null, 2) + "\n");
 
   for (const { page, from, to, near, approved } of key.stamps) console.log(`${approved ? "approved" : "check   "}  p${page}  ${from} -> ${to}  ${near}`);
   for (const { page, text, approved } of key.notes) console.log(`${approved ? "approved" : "check   "}  p${page}  note: ${text}`);
+  const lostApproved = lost.filter(e => e.approved);
+  if (lostApproved.length) {
+    console.log("\nApproved before, but not found in the pattern's text any more. Check these again:");
+    for (const e of lostApproved) console.log(`  p${e.page}  ${e.text === undefined ? `${e.from} -> ${e.to}  ${e.near}` : `note: ${e.text}`}`);
+  }
   const unchecked = [...key.stamps, ...key.notes].filter(e => !e.approved).length;
   console.log(`\n${path.relative(repoRoot, keyPath)}: ${unchecked} to check. Set "approved" to true on each one that's right, and fix "to" first on any that isn't.`);
 }

@@ -69,6 +69,7 @@ Free tier caveats: the service spins down after inactivity, so the first request
 - `resolveSize.ts` — finds the pattern's size list and where the knitter's size sits in it.
 - `stampLayout.ts` — where a new number or note goes on the page.
 - `stampScore.ts` — compares what was stamped with a checked stamp key, for `npm run score`.
+- `savedParses.ts` — finds the parses saved in a `scoreRuns/` or `testRuns/` folder, by pattern and size.
 - `promptingGemini.ts` — sends pattern text to Gemini and returns structured gauge/section data.
 - `extractStampText.ts` — the core pipeline: extracts text + positions, calls the parser, matches each section to its location in the text, rescales, and stamps the corrected numbers onto the PDF. Also exports `extractStampDiagnostics`, a non-mutating variant that returns the same match/position data for debugging instead of writing to the PDF.
 - `server.ts` — Express API exposing the pipeline over HTTP.
@@ -156,6 +157,6 @@ To make a key, draft it from a saved parse and check it by hand:
 npm run stamp-key -- --file Petty --size S --sts 20 --row 28 --from testRuns/2026-12-12-06
 ```
 
-It lists every number that changes. Work out what each should be from the pattern, not from the draft, fix any that are wrong, add any that are missing, and set `"approved": true`. Only approved entries are scored, and running it again keeps them.
+It lists every number that changes. Work out what each should be from the pattern, not from the draft, fix any that are wrong, add any that are missing, and set `"approved": true`. Only approved entries are scored, and running it again keeps them. If the pattern's text has shifted since, approved entries follow their numbers, and any that can't be found are listed to check again. The folder has to hold a parse made at that size.
 
 **The row-count rule.** A section's `row_count` is the row or round number printed in that section's own text that sets how long it is ("work 24 rounds", "until you have worked 78 rows"), and 0 when there isn't one: the length is a measurement, only a total you'd have to work out from repeats, or a repeat count ("work rounds 1-2 a total of 10 times"). Stamping can only replace a number printed on the page, so `keepOnlyPrintedRowCounts()` in `extractStampText.ts` zeroes any row count that isn't printed in the knitter's size slot within its section. It runs on every parse, on the answer key and parses when scoring, and on the fine-tuning examples, so all of them follow the same rule. The stamped PDF doesn't change.
