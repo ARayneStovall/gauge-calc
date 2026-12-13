@@ -26,6 +26,10 @@ export interface MeasuredRaglan {
 const LINE = 2;
 // Furthest an underarm may be stretched past the pattern's, in inches.
 const MOST_WIDER = 1.1;
+// And how much narrower one may be, or the body be off either way. Past these
+// the gauge is an unlikely one, or its two numbers were swapped.
+const MOST_NARROWER = 2;
+const MOST_OFF = 5;
 // A gauge above this is a slip of the keyboard.
 const MOST_PER_4_INCHES = 200;
 
@@ -85,7 +89,8 @@ export function rescaleMeasuredRaglan(old: MeasuredRaglan, pattern: Gauge, knitt
     });
     if (underarm === undefined) return null;
 
-    const { top } = raglanCounts({ ...yoke, underarm });
+    const { top, body } = raglanCounts({ ...yoke, underarm });
+    if (Math.abs(off(body, was.body)) > MOST_OFF || off(underarm, old.underarm) < -MOST_NARROWER) return null;
     const decreases = Math.max(1, Math.round((top - was.cuff * stitches) / 2));
     const every = Math.max(2, Math.round(old.decreases * old.every * rows / decreases));
     const shortRows = Math.max(2, 2 * Math.round(old.shortRows * rows / 2));
@@ -175,7 +180,7 @@ export function readMeasuredRaglan(context: MatchContext, pattern: Gauge, knitte
     if (p.placed.some(count => slots.has(count.offset))) return null;
 
     const text = shortRowNote(old.shortRows, fresh.shortRows);
-    const notes: YokeNote[] = text ? [{ offset: shortRows[0]!.offset, text }] : [];
+    const notes: YokeNote[] = text ? [{ offset: shortRows[0]!.offset, text, needed: true }] : [];
     const placed = result(p, [[was.castOn, now.castOn], [was.body, now.body], [held[0]!.value, newHeld]], notes);
     return placed && { ...placed, settled: [{ start: castOn.offset, end }], countsWithin: { start: castOn.offset, end } };
 }

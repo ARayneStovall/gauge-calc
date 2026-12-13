@@ -34,7 +34,7 @@ function find(knitter: Gauge, patternText = TEXT) {
 test("matches the approved stamps at 20x28", () => {
     const { to, notes } = find({ sts: 20, rows: 28 })!;
     assert.deepEqual(to, [11, 6, 5, 114, 19, 19, 38, 19, 19, 6, 22, 22, 89, 276, 89, 22, 5, 6, 6, 27, 5, 11]);
-    assert.deepEqual(notes, [{ offset: TEXT.indexOf("6- Work"), text: "work rounds 5 and 6 once more" }]);
+    assert.deepEqual(notes, [{ offset: TEXT.indexOf("6- Work"), text: "work rounds 5 and 6 once more", needed: true }]);
 });
 
 test("matches the approved gauge table", () => {
@@ -120,6 +120,23 @@ test("numbers that don't add up, or weren't expected, are left to the general ru
 
 test("a missing or mistyped gauge is left to the general rules", () => {
     for (const knitter of [{ sts: 20, rows: 0 }, { sts: 0, rows: 28 }, { sts: 20, rows: 2800 }, { sts: 2000, rows: 28 }]) assert.equal(find(knitter), null);
+});
+
+test("a gauge the sweater can't be fitted to is left to the general rules", () => {
+    // Swapped, and so tall that the underarm all but disappears.
+    for (const knitter of [{ sts: 22, rows: 14 }, { sts: 28, rows: 20 }, { sts: 14, rows: 32 }]) assert.equal(find(knitter), null, `${knitter.sts}x${knitter.rows}`);
+    // Unusual, but believable.
+    for (const knitter of [{ sts: 20, rows: 24 }, { sts: 18, rows: 22 }, { sts: 16, rows: 30 }]) assert.ok(find(knitter), `${knitter.sts}x${knitter.rows}`);
+    // Whatever is worked out, the body and cuff are near the pattern's.
+    for (let sts = 8; sts <= 40; sts++) {
+        for (let rows = 8; rows <= 60; rows++) {
+            const fresh = rescaleMeasuredRaglan(OLD, PATTERN, { sts, rows });
+            if (!fresh) continue;
+            const { body, cuff } = raglanCounts(fresh);
+            assert.ok(Math.abs(body / sts * 4 - 56) <= 5, `${sts}x${rows} body ${body}`);
+            assert.ok(Math.abs(cuff / sts * 4 - 66 / 14 * 4) <= 1, `${sts}x${rows} cuff ${cuff}`);
+        }
+    }
 });
 
 test("the general rules leave the whole sweater alone", () => {
