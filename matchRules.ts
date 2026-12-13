@@ -195,9 +195,12 @@ function isRoundShift(text: string, start: number): boolean {
 const NEEDLE_SIZE_REGEX = /(?:\b(?:US|UK)|\bsize|\bno\.|#)\s*$/i;
 const FRACTION = String.raw`(?:[¼½¾⅓⅔⅛⅜⅝⅞]|[-\s]\d\/\d)`;
 const MEASUREMENT_REGEX = new RegExp(String.raw`^(?:${FRACTION}|[\s)\]]*(?:mm\b|cm\b|inch(?:es)?\b|in\.|["”″]|''|’’))`, "i");
+// The name of a size to make: "4XL", "6-12 mo", "2-4 yrs", "12 Month". Not "2x",
+// which can mean twice, or "900 XL", where a table's next row starts.
+const SIZE_NAME_REGEX = /^(?:X+[SL]\b|(?:\s?[-–]\s?\d+)?\s?(?:mos?|mths?|months?|yrs?|years?)\b)/i;
 
 function isSizeOrMeasurement(text: string, start: number, end: number): boolean {
-    return NEEDLE_SIZE_REGEX.test(text.slice(Math.max(0, start - 8), start)) || MEASUREMENT_REGEX.test(text.slice(end, end + 12));
+    return SIZE_NAME_REGEX.test(text.slice(end, end + 16)) || NEEDLE_SIZE_REGEX.test(text.slice(Math.max(0, start - 8), start)) || MEASUREMENT_REGEX.test(text.slice(end, end + 12));
 }
 
 // "Round 5:", "Row 6- ", "back to row 4": which row it is, not how many. A

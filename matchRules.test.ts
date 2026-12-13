@@ -194,3 +194,18 @@ test("an ordinal is never a row or stitch count, but can be a shaping interval",
         assert.equal(find(text, number, "rows"), -1, text);
     }
 });
+
+test("the number in a size's name isn't a count", () => {
+    const ok = (text: string, number: string, at = text.indexOf(number)) => ["rows", "stitches"].map(type => isAcceptableMatch({ patternText: text, slots: findSizeListSlots(text), resolved: null }, at, number, type));
+    // Harvest, where 4XL became 6XL.
+    const heading = "3XL (4XL, 5XL, 6XL): Row 1 (RS): knit to marker";
+    for (const number of ["3", "4", "5", "6"]) assert.deepEqual(ok(heading, number), [false, false], number);
+    for (const [text, number] of [["Sizes 2XS and XS", "2"], ["0-6 mo (6-12 mo, 1-2 yrs)", "12"], ["0-6 mo (6-12 mo, 1-2 yrs)", "1"], ["Sizes 2-4 yrs:", "4"], ["Sizes 2 – 4 years:", "2"], ["NB (6 Month, 12 Month)", "12"]] as const) {
+        assert.deepEqual(ok(text, number), [false, false], `${number} in ${text}`);
+    }
+    // Counts beside a size, or a letter, still are.
+    for (const [text, number] of [["yardage 1200 XL 46", "1200"], ["Repeat 4x", "4"], ["Size XL: 40", "40"], ["4 more", "4"]] as const) {
+        assert.deepEqual(ok(text, number), [true, true], `${number} in ${text}`);
+    }
+    assert.deepEqual(ok("Work 12 rows", "12"), [true, false]);
+});
