@@ -1,5 +1,5 @@
 import type { MatchContext } from "./matchRules.js";
-import { Placements, plainRoundsToAdd, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
+import { FEWEST_PLAIN_ROUNDS, Placements, plainRoundsToAdd, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
 import { rescaleCount } from "./rescale.js";
 import { readVNeckYoke } from "./vNeckYoke.js";
 
@@ -78,6 +78,30 @@ export function rescaleSleeve(arm: number, newArm: number, decreases: number, ev
     return { decreases: newDecreases, every: Math.max(2, Math.round(rounds / newDecreases)), cuff: newArm - 2 * newDecreases };
 }
 
+// A knitter with fewer rows to the inch gets too deep a yoke when every increase
+// round has a plain one after it. This is how often to skip the plain round, and
+// how many that skips, or null if the yoke isn't too deep. They're spread evenly
+// so the raglan lines stay straight. `repeats` is how many increase rounds each
+// version of the yoke works that way: one with a shaped neck has fewer, but the
+// same number of plain rounds too many. The first version counts for more.
+export function plainRoundsToSkip(rows: number, newRows: number, repeats: number[], pattern: Gauge, knitter: Gauge): { every: number; skipped: number[] } | null {
+    const extra = Math.round(newRows - rows * knitter.rows / pattern.rows);
+    if (extra < FEWEST_PLAIN_ROUNDS) return null;
+    let best: { every: number; skipped: number[] } | null = null;
+    let bestError = Infinity;
+    for (let every = 2; every <= Math.min(...repeats); every++) {
+        const skipped = repeats.map(times => Math.floor(times / every));
+        const error = skipped.reduce((sum, count, i) => sum + Math.abs(count - extra) * (i === 0 ? 1 : 0.5), 0);
+        if (error < bestError) [best, bestError] = [{ every, skipped }, error];
+    }
+    return best;
+}
+
+function ordinal(n: number): string {
+    const ending = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+    return `${n}${ending}`;
+}
+
 // Step by Step: "k 11 (13, 15), place marker, k2, place marker, k 6 (4, 2), ..."
 function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     const gap = ",? place marker, k2, place marker, k";
@@ -105,9 +129,11 @@ function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): 
     [0, 4].forEach(i => p.add(setup[i], yoke.frontStart / 2, fresh.frontStart / 2));
     [1, 3].forEach(i => p.add(setup[i], yoke.sleeveStart, fresh.sleeveStart));
     p.add(setup[2], yoke.frontStart, fresh.frontStart);
-    p.add(plain[1], 2 * yoke.rounds, 2 * fresh.rounds);
     // With the short-row neck, its own increase rows replace some rounds.
-    for (const [repeat] of everyRepeat) p.add(repeat, repeat!.value, fresh.rounds - (yoke.rounds - repeat!.value));
+    const repeats = everyRepeat.map(([repeat]) => fresh.rounds - (yoke.rounds - repeat!.value));
+    everyRepeat.forEach(([repeat], i) => p.add(repeat, repeat!.value, repeats[i]!));
+    const skip = plainRoundsToSkip(2 * yoke.rounds, 2 * fresh.rounds, repeats, pattern, knitter);
+    p.add(plain[1], 2 * yoke.rounds, 2 * fresh.rounds - (skip?.skipped[0] ?? 0));
     p.add(total[0], yoke.total, fresh.total);
     for (const [sleeve] of held) p.add(sleeve, yoke.sleeve, fresh.sleeve);
     for (const [underarm] of underarms) p.add(underarm, yoke.underarm, fresh.underarm);
@@ -117,9 +143,12 @@ function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): 
     const sleeve = rescaleSleeve(yoke.arm, fresh.arm, decreases[0]!.value, every[0]!.value, pattern, knitter);
     p.add(every[0], every[0]!.value, sleeve.every);
     p.add(decreases[0], decreases[0]!.value, sleeve.decreases);
-    // FLAX needs no note: it says to work on until the yoke measures enough.
+    // FLAX needs no note either way: it says to work on until the yoke measures
+    // enough, and its increases don't go past that depth.
     const plainRounds = plainRoundsToAdd(2 * yoke.rounds, 2 * fresh.rounds, pattern, knitter);
-    const notes = plainRounds ? [{ offset: total[0]!.offset, text: `+ ${plainRounds} plain rounds before dividing` }] : [];
+    const notes = plainRounds ? [{ offset: total[0]!.offset, text: `+ ${plainRounds} plain rounds before dividing` }]
+        : skip ? everyRepeat.map(([repeat]) => ({ offset: repeat!.offset, text: `skip round 2 every ${ordinal(skip.every)} time` }))
+        : [];
     return result(p, [[yoke.start, fresh.start], [yoke.total, fresh.total], [yoke.body, fresh.body], [yoke.sleeve, fresh.sleeve]], notes);
 }
 
@@ -208,6 +237,9 @@ export interface Cardigan {
     back: number;
     body: number;
     cuff: number;
+    // With fewer rows to the inch, some wrong-side rows increase as well: every
+    // how many, at the raglan markers only.
+    wrongSideEvery?: number;
 }
 
 const BAND = 3;
@@ -265,6 +297,44 @@ export function rescaleCardigan(old: Cardigan, pattern: Gauge, knitter: Gauge): 
     return best && best.cuff < best.sleeve + UNDERARM_PICKUP ? best : null;
 }
 
+// The same cardigan when its yoke comes out too deep, or null if it doesn't or
+// if this fits no better.
+// Every right-side row already increases, so a few wrong-side rows do too,
+// evenly spread to keep the raglan lines straight. The neck edges stay out of
+// those, which leaves the V at the pattern's slope. Depth, body and sleeves are
+// weighed together in inches, depth and sleeves double.
+export function rescaleDeepCardigan(old: Cardigan, fresh: Cardigan, pattern: Gauge, knitter: Gauge): Cardigan | null {
+    const idealRows = ROWS_PER_REPEAT * old.repeats * knitter.rows / pattern.rows;
+    if (Math.round(ROWS_PER_REPEAT * fresh.repeats - idealRows) < FEWEST_PLAIN_ROUNDS) return null;
+    const ratio = knitter.sts / pattern.sts;
+    const inches = (count: number, ideal: number) => (count - ideal) / knitter.sts;
+
+    const misfit = (rows: number, body: number, sleeve: number) =>
+        2 * ((rows - idealRows) / knitter.rows) ** 2 + inches(body, old.body * ratio) ** 2 + 2 * inches(sleeve, old.sleeve * ratio) ** 2;
+
+    let best: Cardigan | null = null;
+    let bestError = misfit(ROWS_PER_REPEAT * fresh.repeats, fresh.body, fresh.sleeve);
+    const nearest = Math.round(idealRows / 2);
+    // Each repeat has two right-side rows, and as many wrong-side ones.
+    for (let pairs = Math.max(2, nearest - 1); pairs <= nearest + 1; pairs++) {
+        // Not so few that plain rows would have to go back in.
+        if (plainRoundsToAdd(ROWS_PER_REPEAT * old.repeats, 2 * pairs, pattern, knitter)) continue;
+        for (let every = 2; every < pairs; every++) {
+            // The last wrong-side row takes the markers out, so it can't increase.
+            if (pairs % every === 0) continue;
+            const total = fresh.castOn + 2 * BAND + BOTH_INCREASES * Math.floor(pairs / 2) + FIRST_INCREASE * (pairs % 2 + Math.floor(pairs / every));
+            for (let sleeve = 2; 2 * sleeve < total; sleeve += 2) {
+                const body = total - 2 * sleeve;
+                const front = Math.round(old.front * body / old.body);
+                if (front <= BAND || body <= 2 * front || fresh.cuff >= sleeve + UNDERARM_PICKUP) continue;
+                const error = misfit(2 * pairs, body, sleeve);
+                if (error < bestError) [best, bestError] = [{ ...fresh, repeats: pairs / 2, total, front, sleeve, back: body - 2 * front, body, wrongSideEvery: every }, error];
+            }
+        }
+    }
+    return best;
+}
+
 // Oh Baby!: "K19(22, 25), place 32(36, 40) on holder, K40(44, 48), ...", with
 // the cast-on and neckline the same for every size.
 function readCardigan(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
@@ -305,8 +375,9 @@ function readCardigan(context: MatchContext, pattern: Gauge, knitter: Gauge): Yo
         front: front!.value, sleeve: held.numbers[0]!.value, back: back!.value, body: 2 * front!.value + back!.value, cuff: cuff.numbers[0]!.value,
     };
     const addsUp = values.reduce((sum, n) => sum + n, 0) === old.castOn && Number.isInteger(old.repeats) && old.body + 2 * old.sleeve === old.total;
-    const fresh = addsUp ? rescaleCardigan(old, pattern, knitter) : null;
-    if (!fresh) return null;
+    const usual = addsUp ? rescaleCardigan(old, pattern, knitter) : null;
+    if (!usual) return null;
+    const fresh = rescaleDeepCardigan(old, usual, pattern, knitter) ?? usual;
 
     const p = new Placements();
     const all = (found: { numbers: Printed[] }, counts: (c: Cardigan) => number[]) => found.numbers.forEach((n, i) => p.add(n, counts(old)[i]!, counts(fresh)[i]!));
@@ -328,10 +399,15 @@ function readCardigan(context: MatchContext, pattern: Gauge, knitter: Gauge): Yo
     const newRows = ROWS_PER_REPEAT * fresh.repeats;
     const plainRows = 2 * Math.round(plainRoundsToAdd(rows, newRows, pattern, knitter) / 2);
     const steps = [...(Number.isInteger(fresh.repeats) ? [] : ["stop after row 7"]), ...(plainRows ? [`+ ${plainRows} plain rows before dividing`] : [])];
+    // Row 5 is a wrong-side row too, so the note says where to count from.
+    const notes = [
+        ...(steps.length ? [steps.join(", ")] : []),
+        ...(fresh.wrongSideEvery ? [`every ${ordinal(fresh.wrongSideEvery)} wrong-side row (row 7 is 1st): Pfb (purl front and back) before and after each marker`] : []),
+    ];
     const found = result(p, [
         [old.castOn, fresh.castOn], [old.total, fresh.total], [old.body, fresh.body],
         [old.sleeve + UNDERARM_PICKUP, fresh.sleeve + UNDERARM_PICKUP], [old.cuff, fresh.cuff],
-    ], steps.length ? [{ offset: total!.offset, text: steps.join(", ") }] : []);
+    ], notes.map(text => ({ offset: total!.offset, text })));
     return found && { ...found, settled: [{ start: castOn.start, end: girl.end }, { start: buttonholes.start, end: buttonholes.end }, { start: held.start, end: cuff.end }] };
 }
 
