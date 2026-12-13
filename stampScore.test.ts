@@ -198,6 +198,8 @@ test("a stamp that may be a lost entry's isn't called extra", () => {
     const several = scoreStamps(k, { stamps: [40, 31, 40].map((to, i) => ({ ...stamp(25, to), numberOffset: 100 + i })), notes: [note, note] });
     assert.equal(several.extra, 3);
     assert.ok(!several.mistakes.some(m => m.includes("got 31")));
+    // Any change to a number that should stay is wrong, wherever it went.
+    assert.equal(scoreStamps({ ...k, lost: [entry(25, 25)] }, { stamps: [stamp(72, 92), stamp(25, 31)], notes: [] }).extra, 1);
 });
 
 test("an entry doesn't move to another copy of its words", () => {

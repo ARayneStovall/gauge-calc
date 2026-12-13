@@ -18,6 +18,9 @@ const PLAIN_RIB = String.raw`\b(?:in|of|work|working|the|established)\s+(?:(?:th
 // "in rib [k2, p2]. Change to the lace chart and work 24 rounds" isn't rib.
 const RIB_THEN_COUNT = new RegExp(String.raw`${PLAIN_RIB}[\s.,;]*(?:(?:continue|work|working|in|this|the|rib|ribbing|stitch|pattern|as|established|straight|for|until|a|total|of|another)[\s.,;]+)*$`, "i");
 const COUNT_THEN_RIB = new RegExp(String.raw`^[\s)\]]*(?:rounds?|rnds?)\s+${PLAIN_RIB}`, "i");
+// What a size list has to be followed by to be a row count, or a count of repeats.
+const ROWS = /^[\s)\]]*(?:(?:more|total)\s+)?(?:rows?|rounds?|rnds?)\b/i;
+const TIMES = /^[\s)\]]*(?:more\s+)?times\b/i;
 const ROUNDS = /^[\s)\]]*(?:rounds?|rnds?)\b/i;
 
 // The rows in a repeat, given a section's row count and the LLM's answer.
@@ -25,6 +28,7 @@ export function checkRowMultiple(rowCount: number, multiple: number, range: { st
     if (!range || range.start < 0 || !(rowCount > 1 && multiple > 1)) return multiple;
     const { patternText, slots } = context;
     const numberText = String(rowCount);
+    let fromTimes: number | undefined;
     for (let at = patternText.indexOf(numberText, range.start); at !== -1 && at < range.end; at = patternText.indexOf(numberText, at + 1)) {
         if (!isAcceptableMatch(context, at, numberText, "rows")) continue;
         const slot = slots.get(at);
@@ -37,18 +41,28 @@ export function checkRowMultiple(rowCount: number, multiple: number, range: { st
         if (ROUNDS.test(after) && (RIB_THEN_COUNT.test(before) || COUNT_THEN_RIB.test(after))) return 1;
         // Every size ends at the same point of the repeat, so their counts are
         // whole repeats apart: "5 (5) 6 (6) 7 (7) rows" can't be 2-row repeats.
+        // A list of anything else, like stitches, says nothing about the rows.
         const sizes = slot ? [...patternText.slice(start, end).matchAll(/\d+/g)].map(m => Number(m[0])) : [];
-        return sizes.reduce((repeat, size) => gcd(repeat, Math.abs(size - rowCount)), multiple);
+        const fits = sizes.reduce((repeat, size) => gcd(repeat, Math.abs(size - rowCount)), multiple);
+        if (ROWS.test(after)) return fits;
+        // A page break can come between the list and "times".
+        if (TIMES.test(after) || /\btotal\s+of\s+$/i.test(before)) fromTimes ??= fits;
     }
-    return multiple;
+    return fromTimes ?? multiple;
 }
 
 const SPELLED_REPEAT_REGEX = new RegExp(String.raw`\brepeat\s+(round|rnd|row)s?\s+(\d+)(?:\s*(?:and|to|&|-|–)\s*(?:(?:round|rnd|row)\s+)?(\d+))?\s+(${NUMBER_WORD})\s+more\s+(?:ti|\uFFFD)me(s)\s*\(\s*(\d+)\s+(?:rounds|rnds|rows)\s+total\s*\)`, "dgi");
 
-// Anything that changes the stitch count, whose repeats have to come from the
-// stitches instead. Lace uses some of these too and keeps its count, but there's
-// no telling the two apart here.
-const SHAPING_REGEX = /\b(?:dec|inc)(?:s|\.|rease[sd]?|reasing)?\b|tog\b|\b(?:ss[kp]|sssk|skp|s2kp2?|sk2p|s[kl]?2?kpo|psso|cdd|cdi|yo|yarn over|[kp]fb|kfbf|m1[lrp]*|make (?:one|1)|bo|co)\b|\b(?:bind|cast|bound)\s+(?:off|on)\b/i;
+// The only words allowed in rounds that are rescaled by row gauge: plain knits and
+// purls. There are too many ways to write a decrease or increase to list them
+// ("k2tog", "knit 2 together", "slip, slip, knit"), and lace can't be told from
+// shaping, so anything else leaves the repeat as it's printed.
+const PLAIN_WORD_REGEX = /^(?:\d+|[kp]\d*|knit|purl|rounds?|rnds?|rows?|repeat|rep|from|to|the|and|across|around|all|last|remaining|end|sts?|stitch|stitches|times|rs|ws)$/i;
+
+function isPlainKnitting(instructions: string): boolean {
+    const words = instructions.replace(/�/g, "ti").split(/[\s*:;,.()[\]–—-]+/).filter(Boolean);
+    return words.every(word => PLAIN_WORD_REGEX.test(word));
+}
 
 export interface SpelledRepeat {
     // Where the line starts.
@@ -67,7 +81,7 @@ export interface SpelledRepeat {
 // "Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total)": the word and
 // the total have to agree, so they change together or not at all. They're left
 // alone if the pattern's own numbers don't agree, in a gauge swatch, and where
-// the rounds repeated are shaping or a heel.
+// the rounds repeated aren't written out or aren't plain knits and purls.
 export function findSpelledRepeats(patternText: string, pattern: Gauge, knitter: Gauge): SpelledRepeat[] {
     return [...patternText.matchAll(SPELLED_REPEAT_REGEX)].map(match => {
         const [, , first, last, printed, , printedTotal] = match;
@@ -81,10 +95,12 @@ export function findSpelledRepeats(patternText: string, pattern: Gauge, knitter:
         const newMore = newTotal / rounds - 1;
 
         // The rounds being repeated, from the last time the first one is written
-        // out ("Round 1: ..."). Without that, there's no telling what they are.
+        // out ("Round 1: ...") and not only mentioned ("work as for Round 1").
+        // Without that, there's no telling what they are.
         const before = patternText.slice(0, match.index);
-        const label = [...before.matchAll(new RegExp(String.raw`\b(?:round|rnd|row)s?\s+${first}(?:\s*[-–]\s*\d+)?\s*(?:\([^)]*\)\s*)?[:.–-]`, "gi"))].at(-1);
+        const label = [...before.matchAll(new RegExp(String.raw`(?<!\b(?:as|for|of|like|in|work|repeat)\s+)\b(?:round|rnd|row)s?\s+${first}\b[^:.;]{0,30}:`, "gi"))].at(-1);
         const repeated = label ? before.slice(label.index) : "";
+        const hasLast = !last || new RegExp(String.raw`\b${last}\b[^:.;]{0,30}:`).test(repeated);
         const isSwatch = /\b(?:swatch|gauge|tension)\b/i.test(before.slice(-200));
         return {
             offset: match.index,
@@ -92,7 +108,7 @@ export function findSpelledRepeats(patternText: string, pattern: Gauge, knitter:
             word: { offset: match.indices![4]![0], from: more, to: newMore },
             total: { offset: match.indices![6]![0], from: total, to: newTotal },
             ...(newMore === 1 ? { extraS: match.indices![5]![0] } : {}),
-            canChange: newTotal > 0 && label !== undefined && !SHAPING_REGEX.test(repeated) && !isSwatch,
+            canChange: newTotal > 0 && label !== undefined && hasLast && isPlainKnitting(repeated) && !isSwatch,
         };
     });
 }

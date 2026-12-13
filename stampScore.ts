@@ -89,7 +89,8 @@ export function scoreStamps(key: StampKey, stamped: Stamped): StampScore {
     // One of them may be a number that went missing, so there's no telling if
     // it's right. Each missing number accounts for one at most.
     for (const entry of key.lost ?? []) {
-        if ("text" in entry) continue;
+        // One that should stay was never going to be stamped.
+        if ("text" in entry || entry.to === entry.from) continue;
         const same = extras.filter(s => readNumber(s.originalNumber) === entry.from);
         const likeliest = same.find(s => s.rescaledNumber === entry.to && s.page === entry.page) ?? same.find(s => s.rescaledNumber === entry.to) ?? same[0];
         if (likeliest) extras.splice(extras.indexOf(likeliest), 1);

@@ -19,6 +19,17 @@ test("sizes that end at different points of the repeat rule it out", () => {
     assert.equal(check("Work 14 (16) 18 (20) 24 (26) rounds even", 18, 4), 2);
 });
 
+test("only lists of rows or repeats say how long the repeat is", () => {
+    const first = (text: string, rows: number, multiple: number) => check(text, rows, multiple, 1, 3);
+    assert.equal(first("Place a marker after 24 (28, 30), then work the lace chart for 24 (32, 40) rounds", 24, 8), 8);
+    assert.equal(first("Place a marker after 24 (28, 30), then work the lace chart", 24, 8), 8);
+    assert.equal(first("Work 24 (28, 32) rounds of the chart", 24, 8), 4);
+    // Maddy counts repeats, not rows. A count of rows comes first.
+    assert.equal(first("Repeat from row 9 to row 12 a total of 11 (12, 13) times", 11, 4), 1);
+    assert.equal(first("Repeat from round 5 to round 8 a total of 16 (17, 18) Maddy - Top | Hobbii 2026 times", 16, 4), 1);
+    assert.equal(first("Repeat 24 (25, 26) times. Work 24 (32, 40) rounds", 24, 8), 8);
+});
+
 test("plain rib in rounds is the same every round", () => {
     assert.equal(check("Work in rib stitch pattern [k1, p1] until 20 rounds have been completed", 20, 2), 1);
     assert.equal(check("in rounds in rib stitch (k2, p2). Continue until 10 rounds have been worked", 10, 2), 1);
@@ -72,14 +83,18 @@ test("a spelled-out repeat that isn't clearly even knitting is left as printed",
     };
     leftAlone("Round 1: knit. Round 2: purl. Repeat Rounds 1 and 2 nineteen more times (20 rounds total)");
     leftAlone("Round 1: knit. Repeat Round 1 nineteen more times (20 rounds total)", 0);
-    for (const shaping of ["k2tog, knit to end", "knit to last 3 sts, SSK, k1", "(4 sts decreased)", "kfb, knit to end", "M1L, knit", "increase 1 st at each end"]) {
+    for (const shaping of ["k2tog, knit to end", "knit to last 3 sts, SSK, k1", "(4 sts decreased)", "kfb, knit to end", "M1L, knit", "increase 1 st at each end",
+        "knit 2 together, knit", "k2 together, knit", "k2togtbl, knit", "dec1, knit", "inc1, knit", "k1f&b, knit", "slip, slip, knit", "knit into front and back", "k1, p1 in next st, knit", "k1, yo, knit", "work the chart"]) {
         leftAlone(`Round 1: ${shaping}. Round 2: knit. Repeat Rounds 1 and 2 nine more times (20 rounds total)`);
         // Round 2 can say "as Round 1" without hiding what Round 1 is.
-        leftAlone(`Round 1: ${shaping}. Round 2: work as for Round 1 to end. Repeat Rounds 1 and 2 nine more times (20 rounds total)`);
+        for (const mention of ["Round 2: work as for Round 1 to end.", "Round 2: work as for Round 1.", "Round 2: knit. Work Rounds 1-2 once.", "Round 2: knit. Work Rounds 1-2: once."]) {
+            leftAlone(`Round 1: ${shaping}. ${mention} Repeat Rounds 1 and 2 nine more times (20 rounds total)`);
+        }
     }
     leftAlone("SWATCH Cast on 30. Row 1: knit. Row 2: purl. Repeat Rows 1 and 2 nineteen more times (40 rows total)");
     // The rounds aren't written out, so they could be anything.
     leftAlone("Repeat Round 1 nineteen more times (20 rounds total)");
+    leftAlone("Round 1: knit. Repeat Rounds 1 and 2 nine more times (20 rounds total)");
     assert.deepEqual(findSpelledRepeats("Round 1: knit. Repeat Round 1 nineteen more times", GAUGE, GAUGE), []);
 });
 
