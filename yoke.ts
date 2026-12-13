@@ -1,6 +1,7 @@
 import type { MatchContext } from "./matchRules.js";
 import { FEWEST_PLAIN_ROUNDS, Placements, plainRoundsToAdd, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
 import { rescaleCount } from "./rescale.js";
+import { readSplitBody } from "./splitBody.js";
 import { readVNeckYoke } from "./vNeckYoke.js";
 
 // Top-down raglan yokes: cast on, increase eight stitches every second round,
@@ -432,12 +433,12 @@ function sizeFromCounts(context: MatchContext, counts: number[]): { position: nu
     return { position, totalSizes };
 }
 
-// The yoke's new numbers, or null for any other pattern. `counts` are the
+// The new numbers for a yoke, or a body split in half, or null for any other pattern. `counts` are the
 // stitch counts the parser read for the knitter's size.
 export function findYoke(context: MatchContext, counts: number[], pattern: Gauge, knitter: Gauge): YokeResult | null {
     if (!(pattern.sts > 0 && pattern.rows > 0 && knitter.sts > 0 && knitter.rows > 0)) return null;
     const size = context.resolved ?? sizeFromCounts(context, counts);
     if (!size) return null;
     const sized = { ...context, resolved: { ...context.resolved, ...size } as MatchContext["resolved"] };
-    return readMarkedYoke(sized, pattern, knitter) ?? readPanelYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter);
+    return readMarkedYoke(sized, pattern, knitter) ?? readPanelYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter) ?? readSplitBody(sized, pattern, knitter);
 }
