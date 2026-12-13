@@ -202,6 +202,10 @@ const MEASUREMENT_REGEX = new RegExp(String.raw`^(?:${FRACTION}|[\s)\]]*(?:mm\b|
 // which can mean twice, or "900 XL", where a table's next row starts.
 const SIZE_NAME_REGEX = /^(?:X+[SL]\b|(?:\s?[-–]\s?\d+)?\s?(?:mos?|mths?|months?|yrs?|years?)\b)/i;
 
+// "K to 2 stitches before M4": a marker's name, or "M1" for make one. Not "M 4",
+// which can be size M and a count.
+const MARKER_NAME_REGEX = /(?:^|[^A-Za-z])M$/i;
+
 function isSizeOrMeasurement(text: string, start: number, end: number): boolean {
     return SIZE_NAME_REGEX.test(text.slice(end, end + 16)) || NEEDLE_SIZE_REGEX.test(text.slice(Math.max(0, start - 8), start)) || MEASUREMENT_REGEX.test(text.slice(end, end + 12));
 }
@@ -291,6 +295,7 @@ export function isAcceptableMatch(context: MatchContext, offset: number, numberT
     if (!slot && isRowLabel(patternText, offset, offset + numberText.length)) return false;
     const start = slot ? slot.listStart : offset;
     const end = slot ? slot.listEnd : offset + numberText.length;
+    if (MARKER_NAME_REGEX.test(patternText.slice(Math.max(0, start - 2), start))) return false;
     if (isSizeOrMeasurement(patternText, start, end) || hasOtherUnit(patternText, end, type)) return false;
     if (type === "rows" && isStitchInstruction(patternText, start, end)) return false;
     if ((type === "rows" || type === "stitches") && isOrdinal(patternText, offset + numberText.length, numberText)) return false;

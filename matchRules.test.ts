@@ -209,3 +209,13 @@ test("the number in a size's name isn't a count", () => {
     }
     assert.deepEqual(ok("Work 12 rows", "12"), [true, false]);
 });
+
+test("a marker's name isn't a count", () => {
+    const ok = (text: string, number: string) => ["rows", "stitches"].map(type => isAcceptableMatch({ patternText: text, slots: findSizeListSlots(text), resolved: null }, text.indexOf(number), number, type));
+    // Roomy Raglan, where M4 became M5 at 20x28.
+    for (const text of ["P to M4 remove marker", "stopping 2 stitches before M4. Using", "K14, place M4, K13", "(M4)", "M4: slip it"]) assert.deepEqual(ok(text, "4"), [false, false], text);
+    assert.deepEqual(ok("K13, M1R, K2", "1"), [false, false]);
+    // A count after a size, or one that only follows a word ending in m.
+    for (const text of ["Size M 40 sts", "cm40 sts"]) assert.deepEqual(ok(text, "40"), [false, true], text);
+    assert.deepEqual(ok("Place M4, K14", "14"), [false, true]);
+});
