@@ -1,4 +1,6 @@
 import type { PlacedCount, YokeNote } from "./placements.js";
+import { numberAt, toNumberWord } from "./numberWords.js";
+import { checkRowMultiple, rescaleSpelledRepeats } from "./rowRepeats.js";
 import { findYoke } from "./yoke.js";
 import { addsUp, knitBeforeFirstHole, knitToCenterHole, lastStitchesBeforeSecondHole, rescaleArmHoles } from "./armHoles.js";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -1230,10 +1232,10 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
     const sections = patternResults.sections.sections.map((s: any) => {
         const count = yoke?.counts.get(Number(s.stitch_count));
         return count === undefined ? s : { ...s, new_stitch_count: count };
-    });
+    }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
     const sock = alignSock(sections, ranges, context);
     const sectionList = alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context);
-    const placedTargets = (yoke?.placed ?? []).map(({ offset, from, to }: PlacedCount) => {
+    const placedTargets = [...(yoke?.placed ?? []), ...rescaleSpelledRepeats(context.patternText, pattern, knitter)].map(({ offset, from, to }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: (index !== undefined && sectionList[index]?.name) || "yoke", sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset };
     });
@@ -1403,6 +1405,48 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
                 if (DEBUG) console.log("STAMP", { page: pageIndex, text: str, original: originalNumberText, rescaled: stsRescaled, ...layout });
             }
         });
+
+        // Numbers written as words are placed by offset, and can be split over
+        // two text items ("nine" + "teen"), so they're laid out across both.
+        for (const { offset, precomputedRescaled, sectionName } of placedTargets) {
+            const word = numberAt(patternText, offset);
+            if (!word || /^\d/.test(word)) continue;
+            const parts = textContent.items.flatMap((item: any, idx: number) => {
+                const start = pageItemInfos[idx]?.offset ?? -1;
+                return "str" in item && start >= 0 && start < offset + word.length && start + item.str.length > offset ? [{ item, start }] : [];
+            });
+            const first = parts[0];
+            if (!first || first.start > offset || parts.reduce((length: number, p: any) => length + p.item.str.length, 0) < offset - first.start + word.length) continue;
+            if (parts.some((p: any) => Math.abs(p.item.transform[5] - first.item.transform[5]) > 0.5)) continue;
+            const fontSize = Math.hypot(first.item.transform[0], first.item.transform[1]) || 10;
+            const str = parts.map((p: any) => p.item.str).join("");
+            const edges = parts.flatMap(({ item }: any, i: number) => {
+                const own = characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), char => font.widthOfTextAtSize(char === "\uFFFD" ? " " : char, fontSize));
+                return (i === parts.length - 1 ? own : own.slice(0, -1)).map(x => x + item.transform[4] - first.item.transform[4]);
+            });
+            const from = offset - first.start;
+            // A longer word than there's room for goes in as digits.
+            const spelled = toNumberWord(precomputedRescaled);
+            const text = font.widthOfTextAtSize(spelled, fontSize) <= 1.2 * (edges[from + word.length]! - edges[from]!) ? spelled : String(precomputedRescaled);
+            const layout = layoutStamp(str, from, from + word.length, edges, first.item.transform[4], first.item.transform[5], fontSize, font.widthOfTextAtSize(text, fontSize));
+            // Letters like "y" hang lower than digits do.
+            layout.cover.y -= 0.06 * fontSize;
+            layout.cover.height += 0.06 * fontSize;
+            candidates.push({ layout, baselineY: first.item.transform[5], stsRescaled: text });
+            stamps.push({
+                page: pageIndex,
+                text: str,
+                originalNumber: word,
+                rescaledNumber: precomputedRescaled,
+                sectionName,
+                type: "placed",
+                x: layout.textX + (stampDx || 0),
+                y: first.item.transform[5],
+                fontSize: layout.fontSize,
+                offset: first.start,
+                numberOffset: offset
+            });
+        }
 
         // Second pass: hide every old number, then draw every new one, so a
         // box can't cover a new number beside it. `stampDx` is an optional
