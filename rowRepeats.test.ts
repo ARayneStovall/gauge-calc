@@ -82,3 +82,11 @@ test("a spelled-out repeat that isn't clearly even knitting is left as printed",
     leftAlone("Repeat Round 1 nineteen more times (20 rounds total)");
     assert.deepEqual(findSpelledRepeats("Round 1: knit. Repeat Round 1 nineteen more times", GAUGE, GAUGE), []);
 });
+
+test("a repeat that drops to one takes the s off times", () => {
+    const line = "Round 1: knit. Repeat Round 1 three more times (4 rounds total)";
+    const [found] = findSpelledRepeats(line, GAUGE, { sts: 20, rows: 28 });
+    assert.deepEqual([found!.word.to, found!.total.to, found!.canChange], [1, 2, true]);
+    assert.equal(line.slice(0, found!.extraS) + line.slice(found!.extraS! + 1), line.replace("times", "time"));
+    assert.equal(findSpelledRepeats(line, GAUGE, GAUGE)[0]!.extraS, undefined);
+});

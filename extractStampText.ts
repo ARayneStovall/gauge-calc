@@ -1239,7 +1239,7 @@ export function findWordItems(items: TextItemInfo[], offset: number, length: num
 
 // Every adjustment that makes one section's numbers agree with another's. Later
 // ones build on the counts earlier ones settle.
-function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaugeRow: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext, textItems: TextItemInfo[][]): { sectionList: any[]; placedTargets: any[]; notes: YokeNote[] } {
+function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaugeRow: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext, textItems: TextItemInfo[][]): { sectionList: any[]; placedTargets: any[]; extraLetters: number[]; notes: YokeNote[] } {
     const pattern = { sts: Number(patternResults.stitches_per_4in || 0), rows: Number(patternResults.rows_per_4in || 0) };
     const knitter = { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) };
     const yoke = findYoke(context, patternResults.sections.sections.map((s: any) => Number(s.stitch_count)), pattern, knitter);
@@ -1251,28 +1251,31 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         for (const m of context.patternText.slice(start, end).matchAll(/\d+/g)) context.taken.add(start + m.index);
     }
     const sectionAt = (offset: number) => [...ranges].find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
-    const spelled = findSpelledRepeats(context.patternText, pattern, knitter).filter(({ offset, repeatsFrom, word, total, canChange }) => {
+    const spelled = findSpelledRepeats(context.patternText, pattern, knitter).filter(({ offset, repeatsFrom, word, total, extraS, canChange }) => {
         const index = sectionAt(offset) ?? -1;
         // The rounds it repeats have to be in the same section.
         const section = repeatsFrom >= (ranges.get(index)?.start ?? Infinity) ? patternResults.sections.sections[index] : undefined;
         const printed = numberAt(context.patternText, word.offset);
-        const onPage = printed !== undefined && textItems.some(items => findWordItems(items, word.offset, printed.length));
+        const itemsAt = (at: number, length: number) => textItems.map(items => findWordItems(items, at, length)).find(found => found)?.length ?? 0;
+        // Digits are only replaced when they're all in one piece of text.
+        const onPage = printed !== undefined && itemsAt(word.offset, printed.length) > 0 && itemsAt(total.offset, String(total.from).length) === 1
+            && (extraS === undefined || itemsAt(extraS, 1) > 0);
         if (canChange && onPage && section && !section.shaping_phases?.length && !section.heel_turns?.length && !/\bheel\b/i.test(section.name ?? "")) return true;
         // Nothing else may change the total either.
         context.taken!.add(total.offset);
         return false;
-    }).flatMap(({ word, total }) => [word, total]);
+    });
     const sections = patternResults.sections.sections.map((s: any) => {
         const count = yoke?.counts.get(Number(s.stitch_count));
         return count === undefined ? s : { ...s, new_stitch_count: count };
     }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
     const sock = alignSock(sections, ranges, context);
     const sectionList = alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context);
-    const placedTargets = [...(yoke?.placed ?? []), ...spelled].map(({ offset, from, to }: PlacedCount) => {
+    const placedTargets = [...(yoke?.placed ?? []), ...spelled.flatMap(({ word, total }) => [word, total])].map(({ offset, from, to }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: (index !== undefined && sectionList[index]?.name) || "yoke", sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset };
     });
-    return { sectionList, placedTargets, notes: yoke?.notes ?? [] };
+    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: yoke?.notes ?? [] };
 }
 
 export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any) {
@@ -1302,7 +1305,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
 
     const rangeByIndex = computeSectionRanges(patternText, patternResults.sections.sections);
     const matchContext = buildMatchContext(patternText, preferredSize);
-    const { sectionList, placedTargets, notes } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
+    const { sectionList, placedTargets, extraLetters, notes } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
 
     const stamps: StampDiagnostic[] = [];
     const stampedNotes: StampedNote[] = [];
@@ -1441,27 +1444,32 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
 
         // Numbers written as words are placed by offset, and can be split over
         // two text items ("nine" + "teen"), so they're laid out across both.
-        for (const { offset, precomputedRescaled, sectionName } of placedTargets) {
-            const word = numberAt(patternText, offset);
-            if (!word || /^\d/.test(word)) continue;
-            const parts = (findWordItems(pageItemInfos, offset, word.length) ?? []).map(idx => ({ item: textContent.items[idx] as any, start: pageItemInfos[idx]!.offset }));
+        const measureWord = (offset: number, length: number) => {
+            const parts = (findWordItems(pageItemInfos, offset, length) ?? []).map(idx => ({ item: textContent.items[idx] as any, start: pageItemInfos[idx]!.offset }));
             const first = parts[0];
-            if (!first) continue;
+            if (!first) return null;
             const fontSize = Math.hypot(first.item.transform[0], first.item.transform[1]) || 10;
             const str = parts.map((p: any) => p.item.str).join("");
             const edges = parts.flatMap(({ item }: any, i: number) => {
                 const own = characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), char => font.widthOfTextAtSize(char === "\uFFFD" ? " " : char, fontSize));
                 return (i === parts.length - 1 ? own : own.slice(0, -1)).map(x => x + item.transform[4] - first.item.transform[4]);
             });
-            const from = offset - first.start;
+            return { str, edges, fontSize, from: offset - first.start, start: first.start, x: first.item.transform[4], y: first.item.transform[5] };
+        };
+        for (const { offset, precomputedRescaled, sectionName } of placedTargets) {
+            const word = numberAt(patternText, offset);
+            if (!word || /^\d/.test(word)) continue;
+            const measured = measureWord(offset, word.length);
+            if (!measured) continue;
+            const { str, edges, fontSize, from, start, x, y } = measured;
             // A longer word than there's room for goes in as digits.
             const spelled = toNumberWordLike(precomputedRescaled, word);
             const text = font.widthOfTextAtSize(spelled, fontSize) <= 1.2 * (edges[from + word.length]! - edges[from]!) ? spelled : String(precomputedRescaled);
-            const layout = layoutStamp(str, from, from + word.length, edges, first.item.transform[4], first.item.transform[5], fontSize, font.widthOfTextAtSize(text, fontSize));
+            const layout = layoutStamp(str, from, from + word.length, edges, x, y, fontSize, font.widthOfTextAtSize(text, fontSize));
             // Letters like "y" hang lower than digits do.
             layout.cover.y -= 0.06 * fontSize;
             layout.cover.height += 0.06 * fontSize;
-            candidates.push({ layout, baselineY: first.item.transform[5], stsRescaled: text });
+            candidates.push({ layout, baselineY: y, stsRescaled: text });
             stamps.push({
                 page: pageIndex,
                 text: str,
@@ -1470,11 +1478,18 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
                 sectionName,
                 type: "placed",
                 x: layout.textX + (stampDx || 0),
-                y: first.item.transform[5],
+                y,
                 fontSize: layout.fontSize,
-                offset: first.start,
+                offset: start,
                 numberOffset: offset
             });
+        }
+        // The "s" of "times" is covered, with nothing in its place.
+        for (const offset of extraLetters) {
+            const measured = measureWord(offset, 1);
+            if (!measured) continue;
+            const { str, edges, fontSize, from, x, y } = measured;
+            candidates.push({ layout: layoutStamp(str, from, from + 1, edges, x, y, fontSize, 0), baselineY: y, stsRescaled: "" });
         }
 
         // Second pass: hide every old number, then draw every new one, so a

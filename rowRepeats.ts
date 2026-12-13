@@ -43,7 +43,7 @@ export function checkRowMultiple(rowCount: number, multiple: number, range: { st
     return multiple;
 }
 
-const SPELLED_REPEAT_REGEX = new RegExp(String.raw`\brepeat\s+(round|rnd|row)s?\s+(\d+)(?:\s*(?:and|to|&|-|–)\s*(?:(?:round|rnd|row)\s+)?(\d+))?\s+(${NUMBER_WORD})\s+more\s+(?:ti|\uFFFD)mes\s*\(\s*(\d+)\s+(?:rounds|rnds|rows)\s+total\s*\)`, "dgi");
+const SPELLED_REPEAT_REGEX = new RegExp(String.raw`\brepeat\s+(round|rnd|row)s?\s+(\d+)(?:\s*(?:and|to|&|-|–)\s*(?:(?:round|rnd|row)\s+)?(\d+))?\s+(${NUMBER_WORD})\s+more\s+(?:ti|\uFFFD)me(s)\s*\(\s*(\d+)\s+(?:rounds|rnds|rows)\s+total\s*\)`, "dgi");
 
 // Anything that changes the stitch count, whose repeats have to come from the
 // stitches instead. Lace uses some of these too and keeps its count, but there's
@@ -58,6 +58,8 @@ export interface SpelledRepeat {
     // The word and the total, and what they become.
     word: PlacedCount;
     total: PlacedCount;
+    // The "s" to take off "times" when it becomes one more time.
+    extraS?: number;
     // False if the line is better left as it's printed, total and all.
     canChange: boolean;
 }
@@ -68,13 +70,15 @@ export interface SpelledRepeat {
 // the rounds repeated are shaping or a heel.
 export function findSpelledRepeats(patternText: string, pattern: Gauge, knitter: Gauge): SpelledRepeat[] {
     return [...patternText.matchAll(SPELLED_REPEAT_REGEX)].map(match => {
-        const [, , first, last, printed, printedTotal] = match;
+        const [, , first, last, printed, , printedTotal] = match;
         const rounds = last ? Number(last) - Number(first) + 1 : 1;
         const more = readNumber(printed!);
         const total = Number(printedTotal);
         const addsUp = rounds > 0 && total === rounds * (more + 1);
         // At least one repeat after the first, or the line makes no sense.
         const newTotal = addsUp && pattern.rows > 0 && knitter.rows > 0 ? Math.max(2 * rounds, rescaleCount(pattern.rows, knitter.rows, total, rounds, "repeat", "rows")) : 0;
+
+        const newMore = newTotal / rounds - 1;
 
         // The rounds being repeated, from the last time the first one is written
         // out ("Round 1: ..."). Without that, there's no telling what they are.
@@ -85,8 +89,9 @@ export function findSpelledRepeats(patternText: string, pattern: Gauge, knitter:
         return {
             offset: match.index,
             repeatsFrom: label?.index ?? -1,
-            word: { offset: match.indices![4]![0], from: more, to: newTotal / rounds - 1 },
-            total: { offset: match.indices![5]![0], from: total, to: newTotal },
+            word: { offset: match.indices![4]![0], from: more, to: newMore },
+            total: { offset: match.indices![6]![0], from: total, to: newTotal },
+            ...(newMore === 1 ? { extraS: match.indices![5]![0] } : {}),
             canChange: newTotal > 0 && label !== undefined && !SHAPING_REGEX.test(repeated) && !isSwatch,
         };
     });
