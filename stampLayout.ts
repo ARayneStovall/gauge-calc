@@ -164,3 +164,16 @@ export function placeNote(anchor: TextBox, boxes: TextBox[], width: number, size
     }
     return null;
 }
+
+// Room for a note above everything on the page, or below it, lined up with the
+// text. `bottom` and `top` are the page's edges. Null if neither margin fits it.
+export function placeInMargin(boxes: TextBox[], width: number, size: number, bottom: number, top: number): { x: number; y: number } | null {
+    const texts = boxes.filter(box => box.width > 0);
+    if (texts.length === 0) return null;
+    const right = Math.max(...texts.map(box => box.x + box.width));
+    const x = Math.max(0, Math.min(Math.min(...texts.map(box => box.x)), right - width));
+    const above = Math.max(...texts.map(box => box.y + box.size)) + 0.5 * size;
+    if (above + 1.5 * size <= top) return { x, y: above };
+    const below = Math.min(...texts.map(box => box.y - 0.3 * box.size)) - 1.5 * size;
+    return below - size >= bottom ? { x, y: below } : null;
+}

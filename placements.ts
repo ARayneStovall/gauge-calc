@@ -50,6 +50,9 @@ function knittersNumber(context: MatchContext, start: number, end: number): Prin
 export interface YokeNote {
     offset: number;
     text: string;
+    // The new number makes no sense without it, so with no room close by it goes
+    // in the page's margin.
+    needed?: boolean;
 }
 
 // Fewer than this is too little depth to matter.
