@@ -21,7 +21,9 @@ Gauges are stitches x rows per 4 inches.
 | Real Easy Raglan | The yoke depth note sits across the gap between the two columns. It also doesn't say to skip the extra rounds and go on. | XL at 28x38, page 3 | 2026-12-13 |
 | Real Easy Raglan | Still accepts some gauges that are probably typing mistakes, in the two smallest sizes. Swapped gauges were fixed in 835be83. | XS at 200x28: cast on 940 | 2026-12-13 |
 | Real Easy Raglan | The sleeve decreases sometimes use a spacing that's less close than the next one. Rare and small. | M at 16x19: every 5th round ends 2.1 cm too low, every 4th would end 1.1 cm too high | 2026-12-13 |
-| All (stamping) | A number that gains a digit is cramped, and can shrink and touch or cover the punctuation beside it. | Harvest L at 26x30: 84 to 122. Baker's Hat at 24x32: "CO112sts". Real Easy Raglan XXL at 30x36: 9 to 14 covers part of the bracket | 2026-12-13 |
+| Maddy | In XS, the ruffle's pick-up usually differs from the cast-on by up to 3 stitches, and the page doesn't say why. PR #19 lists it as a known limit. Using "P 7" for XS, as the other sizes do, would make them match. | XS at 24x34: cast on 128, pick up 126 | 2026-12-14 |
+| Maddy | Accepts gauges that are probably typing mistakes. | S at 4x28: the front ends up 6 stitches wide. S at 20x280: 182 body repeats | 2026-12-14 |
+| All (stamping) | A number that gains a digit is cramped, and can shrink and touch or cover the punctuation beside it. | Harvest L at 26x30: 84 to 122. Baker's Hat at 24x32: "CO112sts". Real Easy Raglan XXL at 30x36: 9 to 14 covers part of the bracket. Maddy L at 28x36: "68th,100th" | 2026-12-13 |
 | All (stamping) | Slivers of the old digits show beside new numbers in slanted text. | Harvest S at 20x28, pick-up rate line | 2026-12-13 |
 
 ## Not confirmed
