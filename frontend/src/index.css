@@ -75,3 +75,14 @@ body {
 .about strong {
   color: var(--text);
 }
+
+.about .made-by {
+  margin-top: 48px;
+  padding-top: 20px;
+  border-top: 1px solid var(--c-wine);
+  font-size: 0.95rem;
+}
+
+.about a {
+  color: var(--c-coral);
+}
