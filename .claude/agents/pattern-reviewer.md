@@ -61,7 +61,7 @@ There's no PDF-to-image tool on this Mac besides `sips`, which only converts a f
 - `row_count` is the row number printed in the section that sets its length. It is 0 when the length is a measurement, a worked-out total or a repeat count.
 
 **It fits and keeps its shape**
-- Measure the neck, yoke depth, body, sleeve, underarm and cuff in inches against the pattern's size, at each gauge. Report the worst case and its gauge for anything over 1 inch.
+- Measure the neck, yoke depth, body, sleeve, underarm and cuff in inches against the pattern's size, at each gauge. Report the worst case and its gauge for anything over 1 inch, or over 1/2 inch for small parts such as underarms and cuffs.
 - When a count has to move, it goes to the nearest one that works. If the stitch pattern and the shaping conflict, the stitch pattern wins and the shaping adjusts.
 - The pattern's slope is kept. Extra or skipped rounds are spread evenly through the shaping, not bunched at one end.
 - Any stitch or instruction the pattern doesn't use is explained in a note.
@@ -75,6 +75,7 @@ There's no PDF-to-image tool on this Mac besides `sips`, which only converts a f
 - At the pattern's own gauge nothing changes, apart from corrections to mistakes in the pattern.
 - Needle sizes, marker names (M4), round labels, years and links are never stamped.
 - The module doesn't take over other patterns. Numbers that don't add up, and gauges that can't be fitted or are mistyped, go to the general rules.
+- A mistyped gauge doesn't hold up the server. Time the module on a few, such as 20x280, 20x500, 200x28 and 28x20 (swapped), with a time limit on the script. Report any that take over half a second, or that get stamped with a bad fit.
 
 ## Already accepted
 
