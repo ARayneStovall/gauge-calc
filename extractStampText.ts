@@ -39,6 +39,7 @@ export class UnknownSizeError extends Error {
 // conservative floor that only catches near-empty extractions, not
 // legitimately short patterns.
 const MIN_PATTERN_TEXT_LENGTH = 200;
+const NO_TEXT_MESSAGE = "Couldn't find any readable text in this PDF — it may be a scanned image with no selectable text, which this tool can't currently read. Try a PDF with real (selectable) text.";
 
 // Which LLM actually does the extraction — set LLM_PROVIDER=claude to use
 // promptingClaude.ts instead of the Gemini default. Both share the same
@@ -1157,9 +1158,17 @@ function prepareParse(parsed: any, patternText: string, preferredSize: string) {
 export async function parsePattern(pdfBuffer: Buffer, preferredSize: string = "3") {
     const { patternText } = await extractPatternText(pdfBuffer);
     if (patternText.trim().length < MIN_PATTERN_TEXT_LENGTH) {
-        throw new InsufficientPatternTextError("Couldn't find any readable text in this PDF — it may be a scanned image with no selectable text, which this tool can't currently read. Try a PDF with real (selectable) text.");
+        throw new InsufficientPatternTextError(NO_TEXT_MESSAGE);
     }
     return prepareParse(await prompting(patternText, preferredSize), patternText, preferredSize);
+}
+
+// The pattern's sizes, for the website to offer, or null if it has no size list
+// that can be read. Doesn't call the LLM.
+export async function readPatternSizes(pdfBuffer: Buffer): Promise<string[] | null> {
+    const { patternText } = await extractPatternText(pdfBuffer);
+    if (patternText.trim().length < MIN_PATTERN_TEXT_LENGTH) throw new InsufficientPatternTextError(NO_TEXT_MESSAGE);
+    return sizesToChooseFrom(patternText, "");
 }
 
 // Checks the size before the pattern is sent to the LLM, so a wrong one is
@@ -1313,7 +1322,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
 
     const { patternText, pageTextInfoArrays, pdf } = await extractPatternText(pdfBuffer);
     if (patternText.trim().length < MIN_PATTERN_TEXT_LENGTH) {
-        throw new InsufficientPatternTextError("Couldn't find any readable text in this PDF — it may be a scanned image with no selectable text, which this tool can't currently read. Try a PDF with real (selectable) text.");
+        throw new InsufficientPatternTextError(NO_TEXT_MESSAGE);
     }
 
     const parse = parsed ?? await prompting(patternText, preferredSize);
