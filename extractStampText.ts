@@ -1386,12 +1386,12 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         // count of 0 or ±1 is too common/ambiguous a token to search for in
         // free-form pattern prose (a section whose real row count is "1"
         // would otherwise match nearly every "1" digit anywhere in its text).
+        // One with a known offset isn't searched for, so it can be either.
         // This also naturally drops shaping targets for sections with no
         // periodic shaping (buildShapingTargets() returns [] for an empty
         // shaping_phases array).
         const filteredGaugeInfo = gaugeInfoArray.filter((entry: any) =>
             entry.repeatMultiple !== 0 &&
-            entry.numStsPtrn !== 0 &&
             (Math.abs(entry.numStsPtrn) > 1 || entry.offset !== undefined) &&
             !Number.isNaN(entry.numStsPtrn) &&
             entry.sectionName

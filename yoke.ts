@@ -1,4 +1,5 @@
 import type { MatchContext } from "./matchRules.js";
+import { readChartYoke } from "./chartYoke.js";
 import { readCollarYoke } from "./collarYoke.js";
 import { readHatCrown } from "./hatCrown.js";
 import { readMeasuredRaglan } from "./measuredRaglan.js";
@@ -450,5 +451,5 @@ function findSized(context: MatchContext, counts: number[], pattern: Gauge, knit
     const size = context.resolved ?? sizeFromCounts(context, counts);
     if (!size) return null;
     const sized = { ...context, resolved: { ...context.resolved, ...size } as MatchContext["resolved"] };
-    return readMarkedYoke(sized, pattern, knitter) ?? readPanelYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter) ?? readSplitBody(sized, pattern, knitter) ?? readCollarYoke(sized, pattern, knitter) ?? readRibRaglan(sized, pattern, knitter);
+    return readMarkedYoke(sized, pattern, knitter) ?? readPanelYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter) ?? readSplitBody(sized, pattern, knitter) ?? readCollarYoke(sized, pattern, knitter) ?? readRibRaglan(sized, pattern, knitter) ?? readChartYoke(sized, pattern, knitter);
 }
