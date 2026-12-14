@@ -254,7 +254,7 @@ function isRowLabel(text: string, start: number, end: number): boolean {
 // "K3, P to the last 3 sts, K3", "cast on 48": stitches being worked, so never a
 // row count, unless the unit says so ("knit 28 (32) rows", "knit 12 more rounds").
 const STITCH_INSTRUCTION_REGEX = /(?:^|[^A-Za-z])(?:k|p|knit|purl|sl|slip|co|bo|cast\s+on|bind\s+off)\s*$/i;
-const WORKED_ROWS_REGEX = /^[\s)\]]*(?:(?:more|additional|further|extra|plain|even|straight|full|garter|stockinette|stocking|reverse|rib|ribbed|ribbing|stitch)\s+){0,4}(?:rows?|rounds?|rnds?)\b(?!\s*[:\d])/i;
+export const WORKED_ROWS_REGEX = /^[\s)\]]*(?:(?:more|additional|further|extra|plain|even|straight|full|garter|stockinette|stocking|reverse|rib|ribbed|ribbing|stitch)\s+){0,4}(?:rows?|rounds?|rnds?)\b(?!\s*[:\d])/i;
 
 export function isStitchInstruction(text: string, start: number, end: number): boolean {
     return STITCH_INSTRUCTION_REGEX.test(text.slice(Math.max(0, start - 12), start)) && !WORKED_ROWS_REGEX.test(text.slice(end, end + 60));
