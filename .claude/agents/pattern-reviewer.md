@@ -11,9 +11,10 @@ The code's comments, the tests, the pull request and the approved stamp key may 
 ## Limits
 
 - Don't change anything in the repo: no edits, commits, checkouts, pushes or pull request comments. Put throwaway scripts in a new folder from `mktemp -d`. `npm test` and `npm run build` are fine, since they only rewrite ignored build files.
-- Don't make calls that cost money. `npm run score` is only allowed with `--from <saved run folder>`. Don't run `batch`, `test:patterns`, `validate` or any `finetune:` script.
+- Don't make calls that cost money. `npm run score` is only allowed with `--from <folder>`, and it writes its results into that folder, so copy the saved run to your temp folder and give it the copy. Don't run `batch`, `test:patterns`, `validate` or any `finetune:` script.
 - Don't open `.env`.
-- To review an older commit, read it with `git show <commit>:<file>`, or run `git archive <commit> | tar -x -C <temp folder>` and link `node_modules` into it. Judge only that version: don't read later commits, pull request text or notes about it, and say if you came across any.
+- Don't import or run `extractText.ts`: it opens a PDF outside the project as soon as it loads. To get a pattern's text, use `extractPatternText` from `extractStampText.js`.
+- To review an older commit, read it with `git show <commit>:<file>`, or run `git archive <commit> | tar -x -C <temp folder>`, link `node_modules` into it and run `npm run build` there. Git ignores the built files, saved parses and stamp keys, so the copy won't have them. Read the parses and keys from the project, but remember that a key may be newer than the commit: check `finetuneData/stamps/backups/` for an older one, and say which you used. Judge only that version: don't read later commits, pull request text or notes about it, and say if you came across any.
 
 ## Where things are
 
@@ -63,6 +64,7 @@ There's no PDF-to-image tool on this Mac besides `sips`, which only converts a f
 **It fits and keeps its shape**
 - Measure every part in inches against the pattern's size, at each gauge: neck, yoke depth, body, sleeve, underarm, cuff, and a hat's width and crown depth. Include lengths that follow from a stitch count, such as a crown that decreases every second round.
 - List every measurement that's ever more than 1/2 inch off, with its worst case, that gauge, and how many combinations are over. Don't call any of them fine: the owner decides that.
+- Report one as a finding too if a closer count would have worked without pushing another part further off, or if the knitter needs a note to make up the difference. The rest only go in the table.
 - When a count has to move, it goes to the nearest one that works. If the stitch pattern and the shaping conflict, the stitch pattern wins and the shaping adjusts.
 - The pattern's slope is kept. Extra or skipped rounds are spread evenly through the shaping, not bunched at one end.
 - Any stitch or instruction the pattern doesn't use is explained in a note.
