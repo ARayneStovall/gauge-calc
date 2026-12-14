@@ -1,0 +1,33 @@
+// A panel down the front of a sock ("k6 (7, 8), p18 (18, 20), knit to end", as in
+// tin can knits' RYE). It sits in the middle of the half that becomes the top of
+// the foot, so it's worked out from the new cast-on: scaled on its own it could
+// end up off-center, or wider than the half it's on.
+import { everySize, readPhrase, type PlacedCount, type Printed } from "./placements.js";
+import type { MatchContext } from "./matchRules.js";
+
+// The stitches on each side of the panel, and the panel itself. The two sides
+// have to match, so the panel takes the rounding. Null if there's no room.
+export function rescalePanel(side: number, panel: number, newRound: number): { side: number; panel: number } | null {
+    const half = 2 * side + panel;
+    const newHalf = newRound / 2;
+    if (!(side > 0 && panel > 0) || !Number.isInteger(newHalf)) return null;
+    const newSide = Math.max(1, Math.round(side * newHalf / half));
+    const newPanel = newHalf - 2 * newSide;
+    return newPanel > 0 ? { side: newSide, panel: newPanel } : null;
+}
+
+// `newRoundFor` gives the new count for the round that's cast on. Nothing is
+// placed unless the panel is in the middle of half the round in every size.
+export function findCuffPanel(context: MatchContext, newRoundFor: (round: number) => number | undefined): PlacedCount[] {
+    const castOns = readPhrase(context, "cast on#sts").map(([castOn]) => castOn!);
+    return readPhrase(context, "k#, p#, knit to end").flatMap(([side, panel]) => {
+        const castOn = castOns.filter(({ offset }) => offset < side!.offset).at(-1);
+        if (!castOn) return [];
+        const [rounds, sides, panels] = [castOn, side!, panel!].map(printed => everySize(context, printed)) as [number[], number[], number[]];
+        if (rounds.length !== context.resolved?.totalSizes || sides.length !== rounds.length || panels.length !== rounds.length) return [];
+        if (!rounds.every((round, i) => 2 * (2 * sides[i]! + panels[i]!) === round)) return [];
+        const fresh = rescalePanel(side!.value, panel!.value, newRoundFor(castOn.value) ?? 0);
+        if (!fresh) return [];
+        return [{ offset: side!.offset, from: side!.value, to: fresh.side }, { offset: panel!.offset, from: panel!.value, to: fresh.panel }];
+    });
+}

@@ -135,3 +135,9 @@ export function pick(text: string, { start, end }: TextRange, position: number):
     const own = all.length === 1 ? all[0] : all[position - 1];
     return own && own[0] !== "-" ? { value: Number(own[0]), offset: start + own.index } : undefined;
 }
+
+// The number for every size in the list a number is from.
+export function everySize(context: MatchContext, printed: Printed): number[] {
+    const slot = context.slots.get(printed.offset);
+    return slot ? [...context.patternText.slice(slot.listStart, slot.listEnd).matchAll(/\d+/g)].map(m => Number(m[0])) : [];
+}
