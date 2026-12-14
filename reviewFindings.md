@@ -18,10 +18,10 @@ Gauges are stitches x rows per 4 inches.
 | Copper Crest | Rounds 4 and 5 end on the wrong stitches. It's a mistake in the pattern, and needs two notes: "end with k2, no p1" and "then k2, p1". | Every size and gauge | 2026-12-13 |
 | Lavender Field | Size 1 never gets the note that the chart makes the yoke too deep. There's no room for it on the page, and it's dropped without a warning. | Size 1 at 16x22: about 10.7" deep, the pattern's is 10.25" | 2026-12-13, by the plain agent in a test |
 | Lavender Field | Accepts gauges that are probably typing mistakes. | Size 3 at 200x28: cast on 1,080 | 2026-12-13 |
-| Real Easy Raglan (PR #30, not merged) | With few rows for the stitches, the yoke comes out too deep and the neck too wide. The PR lists the neck as a known limit, but not the yoke. | S at 18x21: yoke 2.5 cm too deep. M at 17x20: neck 3.3 cm too wide | 2026-12-13 |
-| Real Easy Raglan (PR #30, not merged) | The yoke depth note sits across the gap between the two columns. It also doesn't say to skip the extra rounds and go on. | XL at 28x38, page 3 | 2026-12-13 |
-| Real Easy Raglan (PR #30, not merged) | Still accepts some gauges that are probably typing mistakes, in the two smallest sizes. Swapped gauges were fixed in 835be83. | XS at 200x28: cast on 940 | 2026-12-13 |
-| Real Easy Raglan (PR #30, not merged) | The sleeve decreases sometimes use a spacing that's less close than the next one. Rare and small. | M at 16x19: every 5th round ends 2.1 cm too low, every 4th would end 1.1 cm too high | 2026-12-13 |
+| Real Easy Raglan | With few rows for the stitches, the yoke comes out too deep and the neck too wide. PR #30 lists the neck as a known limit, but not the yoke. | S at 18x21: yoke 2.5 cm too deep. M at 17x20: neck 3.3 cm too wide | 2026-12-13 |
+| Real Easy Raglan | The yoke depth note sits across the gap between the two columns. It also doesn't say to skip the extra rounds and go on. | XL at 28x38, page 3 | 2026-12-13 |
+| Real Easy Raglan | Still accepts some gauges that are probably typing mistakes, in the two smallest sizes. Swapped gauges were fixed in 835be83. | XS at 200x28: cast on 940 | 2026-12-13 |
+| Real Easy Raglan | The sleeve decreases sometimes use a spacing that's less close than the next one. Rare and small. | M at 16x19: every 5th round ends 2.1 cm too low, every 4th would end 1.1 cm too high | 2026-12-13 |
 | All (stamping) | A number that gains a digit is cramped, and can shrink and touch or cover the punctuation beside it. | Harvest L at 26x30: 84 to 122. Baker's Hat at 24x32: "CO112sts". Real Easy Raglan XXL at 30x36: 9 to 14 covers part of the bracket | 2026-12-13 |
 | All (stamping) | Slivers of the old digits show beside new numbers in slanted text. | Harvest S at 20x28, pick-up rate line | 2026-12-13 |
 
