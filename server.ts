@@ -29,8 +29,15 @@ app.get("/", function (req, res) {
 
 // Hosts like Render assign the port via PORT; 3001 remains the local default.
 const port = Number(process.env.PORT) || 3001;
-app.listen(port, function () {
+const server = app.listen(port, function () {
     console.log(`Server running on port ${port}`);
+});
+
+// Render sends this when a new version takes over. Without it, Node stops at
+// once and cuts off anyone who is partway through a recalculation.
+process.on("SIGTERM", function () {
+    console.log("Shutting down once current requests finish");
+    server.close(() => process.exit(0));
 });
 
 // What pdfjs throws for a file it can't open.
