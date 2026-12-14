@@ -13,6 +13,7 @@ The code's comments, the tests, the pull request and the approved stamp key may 
 - Don't change anything in the repo: no edits, commits, checkouts, pushes or pull request comments. Put throwaway scripts in a new folder from `mktemp -d`. `npm test` and `npm run build` are fine, since they only rewrite ignored build files.
 - Don't make calls that cost money. `npm run score` is only allowed with `--from <folder>`, and it writes its results into that folder, so copy the saved run to your temp folder and give it the copy. Don't run `batch`, `test:patterns`, `validate` or any `finetune:` script.
 - Don't open `.env`.
+- Don't read `reviewFindings.md` before your report is done. It lists what earlier reviews found, and your own look should come first.
 - Don't import or run `extractText.ts`: it opens a PDF outside the project as soon as it loads. To get a pattern's text, use `extractPatternText` from `extractStampText.js`.
 - To review an older commit, read it with `git show <commit>:<file>`, or run `git archive <commit> | tar -x -C <temp folder>`, link `node_modules` into it and run `npm run build` there. Git ignores the built files, saved parses and stamp keys, so the copy won't have them. Read the parses and keys from the project, but remember that a key may be newer than the commit: check `finetuneData/stamps/backups/` for an older one, and say which you used. Judge only that version: don't read later commits, pull request text or notes about it, and say if you came across any.
 
@@ -35,8 +36,9 @@ The code's comments, the tests, the pull request and the approved stamp key may 
    - Don't call the module's counting helpers (such as `ribRaglanCounts`) in a check, and don't copy the tests' assertions. If a helper is wrong, a check that uses it will agree with it.
    - First run your checks on the printed numbers of every size. They should pass, apart from the pattern's own mistakes.
 5. **Follow the knitter.** For one size at the pattern's gauge, one tighter and one looser, read the instructions from start to finish with the new numbers in place. This is where leftover printed numbers and contradictions show up.
-6. **Look at the stamped pages.** Reading the stamped text isn't enough. Stamp the PDF at two gauges, one tighter and one looser, including one that adds a note if there is one. Turn every page with a stamp or note into an image, and open each image with Read. See "Making page images" below.
-7. **Try to disprove each finding.** Work the failing case by hand before you report it.
+6. **Compare what's worked out with what's drawn.** A module can work out the right number or note and the page still never shows it, so checking the module alone isn't enough. For every size, at about six gauges including a loose one, a tight one and the pattern's own, compare the two with a script. See "Comparing worked out with drawn" below.
+7. **Look at the stamped pages.** Reading the stamped text isn't enough. Stamp the PDF at two gauges, one tighter and one looser, including one that adds a note if there is one. Turn every page with a stamp or note into an image, and open each image with Read. See "Making page images" below.
+8. **Try to disprove each finding.** Work the failing case by hand before you report it.
 
 ### Making page images
 
@@ -44,7 +46,16 @@ There's no PDF-to-image tool on this Mac besides `sips`, which only converts a f
 
 - Import `stampPattern` from the built `extractStampText.js` and call `stampPattern(pdfBuffer, sts, rows, 0, size, parse)`. Always pass `parse`: without it the app makes a paid AI call. Use a `run-*-parse.json` made at that size, from the pattern's folder in `testRuns/` or `scoreRuns/`. If there isn't one, write a small parse by hand with the pattern's gauge and one section, and say so in the report.
 - It returns `pdfBytes`, `stamps` and `notes`. Each stamp and note has a `page`, counted from 1.
-- Copy each of those pages into a new PDF with `pdf-lib`, then run `sips -s format png --resampleWidth 1600 page-4.pdf --out page-4.png`.
+- With `pdf-lib`, put each of those pages in its own new PDF, on a white background: some patterns' pages are transparent, and their images come out black. Use `embedPages` to bring the page in, add a page the same size, draw a white rectangle over all of it, then draw the embedded page on top.
+- Then run `sips -s format png --resampleWidth 1600 page-4.pdf --out page-4.png`.
+
+### Comparing worked out with drawn
+
+- Worked out: call `findYoke(context, [], patternGauge, knitterGauge)` from `yoke.js`, with gauges as `{ sts, rows }`. The context is `{ patternText, slots: findSizeListSlots(patternText), resolved: resolveSizePosition(patternText, size) }`, from `matchRules.js` and `resolveSize.js`. It returns `placed` (each with `offset`, `from` and `to`) and `notes` (each with `offset` and `text`). If it returns nothing, no module took the pattern at that gauge, so say so and skip it.
+- Drawn: call `stampPattern` as in "Making page images", with a fresh `structuredClone` of the parse each time. One saved parse of the pattern will do for every size here.
+- Numbers: wherever `to` differs from `from`, there should be a stamp whose `numberOffset` equals the `offset` and whose `rescaledNumber` equals `to`.
+- Notes: each one should be in the drawn `notes`, with the same `offset` and `text`.
+- Report anything that's missing or different, then look at that page to see what the knitter is left with. Each run stamps the whole PDF, so this can take a few minutes.
 
 ## What to check
 
@@ -92,7 +103,7 @@ A limit written only in the code or tests hasn't been accepted. Judge it like an
 
 ## Report
 
-Your report goes to the main session, which passes it on to the project's owner. Put findings first, worst first. For each one:
+Your report goes to the main session, which checks it, passes it on to the project's owner and adds what holds up to `reviewFindings.md`. Put findings first, worst first. For each one:
 
 - **What goes wrong**, in knitting terms, in one or two sentences.
 - **Example:** size, gauge, the numbers stamped, and what they should be.
