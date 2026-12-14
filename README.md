@@ -53,7 +53,7 @@ With both running, open the frontend in your browser, upload a pattern PDF, ente
 The frontend (static) and backend (needs a running Node process + your Gemini API key kept secret) are hosted separately, both on free tiers.
 
 **Backend — [Render](https://render.com):**
-1. New → Blueprint, connect this repo. Render will read `render.yaml` and set up the build (`npm install --include=dev && npm run build`) and start (`npm start`) commands automatically.
+1. New → Blueprint, connect this repo. Render will read `render.yaml` and set up the build (`npm install --include=dev && npm run build`) and start (`node server.js`) commands automatically.
 2. When prompted for env vars, set `GEMINI_API_KEY` (required) and `FRONTEND_ORIGIN` (optional — the deployed frontend's URL, once you have it, to restrict CORS instead of allowing any origin). When set, CORS also automatically allows any Vercel preview URL for this same project (matched by a `gaugecalculator-*.vercel.app` pattern in `server.ts`) so preview deployments can hit the same shared backend — update that pattern if you rename the Vercel project.
 3. Note the resulting service URL (`https://<name>.onrender.com`) — the frontend needs it.
 
