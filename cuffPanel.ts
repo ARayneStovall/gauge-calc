@@ -16,24 +16,47 @@ export function rescalePanel(side: number, panel: number, newRound: number): { s
     return newPanel > 0 ? { side: newSide, panel: newPanel } : null;
 }
 
-// `newRoundFor` gives the new count for the round that's cast on. That's placed
-// as well, since the parse can miss the cuff, and a new panel doesn't fit the
-// old cast-on. Nothing is placed unless the panel is in the middle of half the round in every size.
-export function findCuffPanel(context: MatchContext, newRoundFor: (castOn: Printed) => number | undefined): PlacedCount[] {
-    const castOns = readPhrase(context, "cast on#(?:sts|stitches)").map(([castOn]) => castOn!);
-    const placed = readPhrase(context, "k#, p#, knit to end").flatMap(([side, panel]) => {
+interface CuffPanel {
+    castOn: Printed;
+    side: Printed;
+    panel: Printed;
+}
+
+// Only panels in the middle of half the round in every size.
+function readCuffPanels(context: MatchContext): CuffPanel[] {
+    const castOns = readPhrase(context, "cast on#(?:sts|s(?:ti|\uFFFD)tches)").map(([castOn]) => castOn!);
+    return readPhrase(context, "k#, p#, knit to end").flatMap(([side, panel]) => {
         const castOn = castOns.filter(({ offset }) => offset < side!.offset).at(-1);
         if (!castOn) return [];
         const [rounds, sides, panels] = [castOn, side!, panel!].map(printed => everySize(context, printed)) as [number[], number[], number[]];
         if (rounds.length !== context.resolved?.totalSizes || sides.length !== rounds.length || panels.length !== rounds.length) return [];
-        if (!rounds.every((round, i) => 2 * (2 * sides[i]! + panels[i]!) === round)) return [];
+        return rounds.every((round, i) => 2 * (2 * sides[i]! + panels[i]!) === round) ? [{ castOn, side: side!, panel: panel! }] : [];
+    });
+}
+
+// The parse can give a round with a panel an odd multiple, or none once the cuff
+// is missing, and half of an odd round isn't a whole number of stitches. Every
+// section on that round needs the same even one.
+export function keepPanelRoundsEven(sections: any[], context: MatchContext): any[] {
+    const rounds = new Set(readCuffPanels(context).map(({ castOn }) => castOn.value));
+    return sections.map((s: any) => {
+        const multiple = Number(s.repeat_multiple ?? 1) || 1;
+        return rounds.has(Number(s.stitch_count)) && multiple % 2 ? { ...s, repeat_multiple: 2 * multiple } : s;
+    });
+}
+
+// `newRoundFor` gives the new count for the round that's cast on. That's placed
+// as well, since the parse can miss the cuff, and a new panel doesn't fit the
+// old cast-on.
+export function findCuffPanel(context: MatchContext, newRoundFor: (castOn: Printed) => number | undefined): PlacedCount[] {
+    const placed = readCuffPanels(context).flatMap(({ castOn, side, panel }) => {
         const newRound = newRoundFor(castOn) ?? 0;
-        const fresh = rescalePanel(side!.value, panel!.value, newRound);
+        const fresh = rescalePanel(side.value, panel.value, newRound);
         if (!fresh) return [];
         return [
             { offset: castOn.offset, from: castOn.value, to: newRound },
-            { offset: side!.offset, from: side!.value, to: fresh.side },
-            { offset: panel!.offset, from: panel!.value, to: fresh.panel },
+            { offset: side.offset, from: side.value, to: fresh.side },
+            { offset: panel.offset, from: panel.value, to: fresh.panel },
         ];
     });
     // Each round the panel is in comes with the same cast-on.

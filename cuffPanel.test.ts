@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { findCuffPanel, rescalePanel } from "./cuffPanel.js";
+import { findCuffPanel, keepPanelRoundsEven, rescalePanel } from "./cuffPanel.js";
 import { stampPattern } from "./extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "./matchRules.js";
 
@@ -68,7 +68,8 @@ test("a panel that isn't in the middle of half the round in every size is left a
 });
 
 test("the cast-on can say stitches", () => {
-    assert.deepEqual(find(5, 38, TEXT.replace("72) sts, PM", "72) stitches, PM")), [38, 4, 11, 4, 11]);
+    // Some PDFs' fonts can't decode the "ti".
+    for (const unit of ["stitches", "s\uFFFDtches"]) assert.deepEqual(find(5, 38, TEXT.replace("72) sts, PM", `72) ${unit}, PM`)), [38, 4, 11, 4, 11], unit);
 });
 
 const section = (name: string, source_quote: string, stitch_count: number, repeat_multiple: number) => ({ name, source_quote, stitch_count, row_count: 0, repeat_multiple, row_repeat_multiple: 1 });
@@ -76,16 +77,21 @@ const CUFF = section("cuff", "cuff: Using smaller", 60, 2);
 const HEEL = section("heel flap", "heel flap: Set-up", 30, 1);
 const FOOT = section("foot", "foot: Work in pattern", 60, 2);
 
-// Size S at 20x28, with whatever sections the parse found.
-async function stamp(sections: object[]) {
+// Real parses come with the heel turn, which resets the foot to a multiple of 1
+// when there's no cuff before it.
+const TURN = { ...section("heel turn", "heel flap: Set-up", 18, 1), heel_turns: [{ heel_stitches: 30, held_stitches: 30, flap_row_stitches: 0, flap_rows_before_repeat: 0, flap_repeat_count: 14, turn_first_knit: 16, turn_center_stitches: 5, stitches_remaining: 18 }] };
+
+// Size S, with whatever sections the parse found.
+async function stampAll(sections: object[], sts = 20) {
     const doc = await PDFDocument.create();
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const page = doc.addPage([900, 800]);
     ["sizing: Newborn (Baby, Toddler, Child, Adult S, M, L).", ...`${TEXT} foot: Work in pattern over 36 (40, 44, 52, 60, 64, 72) sts.`.split(/(?<=\.) |(?=Round \d:)/)].forEach((line, i) => page.drawText(line, { x: 40, y: 700 - 20 * i, size: 8, font }));
     const parsed = { stitches_per_4in: 32, rows_per_4in: 46, stitch_count: 60, sections: { sections } };
-    const { stamps } = await stampPattern(Buffer.from(await doc.save()), 20, 28, 0, "S", parsed);
-    return stamps.sort((a, b) => a.numberOffset - b.numberOffset).map(s => [s.originalNumber, s.rescaledNumber]);
+    const { stamps } = await stampPattern(Buffer.from(await doc.save()), sts, 28, 0, "S", parsed);
+    return stamps.sort((a, b) => a.numberOffset - b.numberOffset);
 }
+const stamp = async (sections: object[], sts = 20) => (await stampAll(sections, sts)).map(s => [s.originalNumber, s.rescaledNumber]);
 const PANEL_STAMPS = [["6", 4], ["18", 11], ["6", 4], ["18", 11]];
 
 test("the new numbers are drawn on the page", async () => {
@@ -104,4 +110,29 @@ test("the panel never changes without its cast-on", async () => {
 test("the cast-on goes by its own section's multiple", async () => {
     // A multiple of 8 would give 36 for both.
     assert.deepEqual((await stamp([{ ...FOOT, repeat_multiple: 8 }, CUFF, HEEL])).slice(0, 5), [["60", 38], ...PANEL_STAMPS]);
+});
+
+test("the round stays even, so it can be halved, whatever the parse says", async () => {
+    const cases = { "no cuff": [HEEL, TURN, FOOT], "no count": [{ ...CUFF, stitch_count: 0 }, HEEL, TURN, FOOT], "a multiple of 1": [{ ...CUFF, repeat_multiple: 1 }, HEEL, TURN, FOOT] };
+    for (const [name, sections] of Object.entries(cases)) for (let sts = 16; sts <= 44; sts++) {
+        const stamps = await stamp(sections, sts);
+        const [castOn, side, panel] = stamps.map(([, to]) => Number(to)) as [number, number, number];
+        assert.deepEqual(stamps.slice(0, 5).map(([from]) => from), ["60", "6", "18", "6", "18"], `${name} ${sts}`);
+        assert.equal(2 * (2 * side + panel), castOn, `${name} ${sts}`);
+        // The foot is the same round.
+        assert.deepEqual(stamps.at(-1), ["60", castOn], `${name} ${sts}`);
+    }
+});
+
+test("only sections on the panel's round are kept even", () => {
+    const context: MatchContext = { patternText: TEXT, slots: findSizeListSlots(TEXT), resolved: { position: 5, totalSizes: 7, labels: NAMES, matchedLabel: null } };
+    // 18 is the panel's own count, and here what's left of the heel.
+    const sections = [60, 30, 18, 60].map((stitch_count, i) => ({ stitch_count, repeat_multiple: i === 3 ? 3 : 1 }));
+    assert.deepEqual(keepPanelRoundsEven(sections, context).map(s => s.repeat_multiple), [2, 1, 1, 6]);
+    assert.deepEqual(keepPanelRoundsEven([{ stitch_count: 60, repeat_multiple: 4 }], context), [{ stitch_count: 60, repeat_multiple: 4 }]);
+});
+
+test("the panel's numbers are listed under the cuff, even when the parse misses it", async () => {
+    const stamps = await stampAll([HEEL, TURN, FOOT]);
+    assert.deepEqual(new Set(stamps.slice(0, 5).map(s => s.sectionName)), new Set(["cuff"]));
 });
