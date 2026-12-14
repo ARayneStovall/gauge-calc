@@ -1,7 +1,9 @@
 // Round yokes worked from a chart. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { afterAdds, afterRound, chartYokeCounts, rescaleChartYoke, setupAdds, setupRound, type ChartYoke, type ChartYokeShape } from "./chartYoke.js";
+import { stampPattern } from "./extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "./matchRules.js";
 import type { Gauge } from "./placements.js";
 import { findYoke } from "./yoke.js";
@@ -200,6 +202,9 @@ test("numbers that don't add up, or weren't expected, are left to the general ru
         // In another size than the knitter's.
         ["45, -, -) sts inc'd", "44, -, -) sts inc'd"], ["(K2, kfb) x 6", "(K2, kfb) x 5"], ["until 11 sts remain", "until 12 sts remain"],
         ["All sizes resume Work in Stockinette", "All sizes resume Work 12 rounds in Stockinette"],
+        // Around the increase rounds.
+        ["Size 1 only Next", "Work 8 rounds in ribbing. Size 1 only Next"], ["knit 1 round on all sts.", "knit 1 round on all sts. Work 8 more rounds."],
+        ["Sizes 1, 4, 5, 6 and 7 only", "Work 8 rounds. Sizes 1, 4, 5, 6 and 7 only"], ["YOKE All sizes resume:", "YOKE All sizes resume: Work 8 rounds."],
     ] as const) {
         assert.ok(TEXT.includes(from), from);
         assert.equal(find(3, { sts: 24, rows: 32 }, TEXT.replace(from, to)), null, to);
@@ -216,4 +221,33 @@ test("the general rules leave the sweater alone, and a second piece keeps its ow
     const cowl = text.indexOf("COWL");
     assert.ok(found.placed.every(p => p.offset < cowl));
     assert.ok(found.settled!.every(s => s.end < cowl) && found.countsWithin!.end < cowl);
+});
+
+// Prints the text a sentence to a line and stamps it for one size.
+async function stampText(size: number, knitter: Gauge) {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const page = doc.addPage([3000, 1200]);
+    `SIZES 1 (2, 3, 4, 5) (6, 7, 8, 9). ${TEXT}`.split(/(?<=\.) /).forEach((line, i) => page.drawText(line, { x: 40, y: 1150 - 15 * i, size: 6, font }));
+    const section = (name: string, source_quote: string, stitch_count: number) => ({ name, source_quote, stitch_count, row_count: 0, repeat_multiple: 1, row_repeat_multiple: 1 });
+    const parsed = { stitches_per_4in: PATTERN.sts, rows_per_4in: PATTERN.rows, stitch_count: SIZES[size - 1]!.old.castOn, sections: { sections: [section("YOKE SET UP", "YOKE SET UP CO", SIZES[size - 1]!.old.castOn)] } };
+    const { stamps } = await stampPattern(Buffer.from(await doc.save()), knitter.sts, knitter.rows, 0, String(size), parsed);
+    return stamps.sort((a, b) => a.numberOffset - b.numberOffset).map(s => [Number(s.originalNumber), s.rescaledNumber]);
+}
+
+test("every number worked out is drawn on the page, even over a printed 0", async () => {
+    for (let size = 1; size <= 9; size++) {
+        const { from, to } = find(size, { sts: 24, rows: 32 })!;
+        assert.deepEqual(await stampText(size, { sts: 24, rows: 32 }), from.map((n, i) => [n, to[i]]), `size ${size}`);
+    }
+    // Size 7 starts its second increase round with K0.
+    assert.ok((await stampText(7, { sts: 24, rows: 32 })).some(([from, to]) => from === 0 && to === 2));
+});
+
+test("the cuff's count is found by the number that's printed", () => {
+    for (const [size, printed] of [[3, 76], [7, 106], [8, 114], [9, 118]] as const) {
+        const { placed, counts } = findResult(size, { sts: 24, rows: 32 })!;
+        const cuff = placed.filter(p => p.from === printed).at(-1)!;
+        assert.equal(counts.get(printed), cuff.to, `size ${size}`);
+    }
 });
