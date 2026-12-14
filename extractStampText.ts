@@ -1305,8 +1305,12 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
     const sock = alignSock(sections, ranges, context);
     const sectionList = alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context);
     const panel = findCuffPanel(context, castOn => {
-        const round = sectionList.find((s: any) => Number(s.stitch_count) === castOn);
-        return round && (round.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, castOn, Number(round.repeat_multiple ?? 1) || 1, round.name ?? "", "stitches"));
+        // Its own section's count, or if the parse has that wrong, another's
+        // that's worked on the same round.
+        const isRound = (s: any) => Number(s?.stitch_count) === castOn.value;
+        const own = sectionList[sectionAt(castOn.offset) ?? -1];
+        const round = isRound(own) ? own : sectionList.find(isRound);
+        return round && (round.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, castOn.value, Number(round.repeat_multiple ?? 1) || 1, round.name ?? "", "stitches"));
     });
     const placedTargets = [...(yoke?.placed ?? []), ...panel, ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
