@@ -5,9 +5,9 @@ import './App.css'
 // backend; falls back to the local dev server when unset.
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
-// Reading the sizes takes a second or two, so a longer wait means the free
-// server had gone to sleep.
-const WAKING_AFTER_MS = 4000;
+// Reading the sizes usually takes a few seconds. A longer wait can be a big PDF,
+// a slow connection or the free server waking up, which can take a minute.
+const STILL_READING_AFTER_MS = 4000;
 const SIZES_TIMEOUT_MS = 90000;
 const STILL_WORKING_AFTER_MS = 25000;
 
@@ -41,6 +41,15 @@ function useLongerThan(active: boolean, ms: number) {
   return isLonger;
 }
 
+// Names the new PDF after the pattern, size and gauge, so a knitter who tries
+// more than one can tell them apart: "Harvest-S-22x31.pdf".
+function downloadName(file: File, size: string, sts: string, rows: string) {
+  const pattern = file.name.replace(/\.pdf$/i, '');
+  // Sizes like "6-12 mo" or "S/M" have characters that don't suit a file name.
+  const sizePart = size.replace(/[^\p{L}\p{N}.]+/gu, '-').replace(/^-|-$/g, '');
+  return [pattern, sizePart, `${sts}x${rows}`].filter(Boolean).join('-') + '.pdf';
+}
+
 function App() {
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   // Tracked as strings (not numbers) starting empty rather than "0" — a
@@ -50,14 +59,15 @@ function App() {
   const [knitterGaugeRow, setKnitterGaugeRow] = useState('');
   const [preferredSize, setPreferredSize] = useState('');
 
-  const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  // Named when it's made, since the size and gauge can be changed afterwards.
+  const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [sizes, setSizes] = useState<Sizes>({ status: 'none' });
   const sizesRequest = useRef<AbortController | null>(null);
 
-  const isWaking = useLongerThan(sizes.status === 'reading', WAKING_AFTER_MS);
+  const isStillReading = useLongerThan(sizes.status === 'reading', STILL_READING_AFTER_MS);
   const isSlow = useLongerThan(loading, STILL_WORKING_AFTER_MS);
 
   // Starts waking the server while the knitter finds their pattern.
@@ -70,7 +80,7 @@ function App() {
     setPdfFile(file);
     setPreferredSize('');
     setError(null);
-    setDownloadUrl(null);
+    setDownload(null);
     sizesRequest.current?.abort();
     if (file) readSizes(file);
     else setSizes({ status: 'none' });
@@ -127,7 +137,7 @@ function App() {
     try {
       setError(null);
       // So a failed try can't leave the last size's pattern there to download.
-      setDownloadUrl(null);
+      setDownload(null);
       setLoading(true);
       console.log('Submitting PDF', { name: pdfFile.name, size: pdfFile.size, knitterGaugeSts, knitterGaugeRow });
       var formData = new FormData();
@@ -152,12 +162,13 @@ function App() {
 
       var pdfBlob = await response.blob();
       var url = URL.createObjectURL(pdfBlob);
-      setDownloadUrl(url);
+      const name = downloadName(pdfFile, preferredSize, knitterGaugeSts, knitterGaugeRow);
+      setDownload({ url, name });
 
       // auto-download
       const a = document.createElement('a');
       a.href = url;
-      a.download = 'rescaled-pattern.pdf';
+      a.download = name;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -175,7 +186,7 @@ function App() {
   const isSizeReady = sizes.status === 'unknown' || (sizes.status === 'listed' && preferredSize !== '');
 
   let sizeHint = '';
-  if (sizes.status === 'reading' && isWaking) sizeHint = 'Waking up the server. This can take up to a minute, so add your gauge while you wait.';
+  if (sizes.status === 'reading' && isStillReading) sizeHint = 'Still reading your pattern. This can take up to a minute, so add your gauge while you wait.';
   if (sizes.status === 'unknown') sizeHint = "We couldn't find a list of sizes. If your pattern has more than one, type yours. If not, leave this blank.";
 
   let progress = '';
@@ -190,16 +201,15 @@ function App() {
         <div className="field">
           <label htmlFor="pdf-input">Pattern PDF</label>
           <input id="pdf-input" type="file" accept="application/pdf" disabled={loading} onChange={handleFileChange} />
-          {pdfFile && <span className="file-name">{pdfFile.name}</span>}
         </div>
 
         <div className="field-row">
           <div className="field">
-            <label htmlFor="sts-input">Stitches / 4in</label>
+            <label htmlFor="sts-input">Stitches <span className="unit">per 4 in / 10 cm</span></label>
             <input id="sts-input" type="number" placeholder="e.g. 22" value={knitterGaugeSts} disabled={loading} onChange={handleStsChange} />
           </div>
           <div className="field">
-            <label htmlFor="row-input">Rows / 4in</label>
+            <label htmlFor="row-input">Rows <span className="unit">per 4 in / 10 cm</span></label>
             <input id="row-input" type="number" placeholder="e.g. 30" value={knitterGaugeRow} disabled={loading} onChange={handleRowChange} />
           </div>
         </div>
@@ -226,8 +236,8 @@ function App() {
 
         {error && <div className="error-banner">{error}</div>}
 
-        {downloadUrl !== null && (
-          <a className="download-link" href={downloadUrl} download="rescaled-pattern.pdf">Download rescaled pattern</a>
+        {download && (
+          <a className="download-link" href={download.url} download={download.name}>Download rescaled pattern</a>
         )}
       </div>
     </div>
