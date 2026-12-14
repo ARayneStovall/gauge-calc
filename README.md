@@ -72,6 +72,7 @@ Free tier caveats: the service spins down after inactivity, so the first request
 - `measuredRaglan.ts` — one-size raglans whose yoke is knit to a length (Roomy Raglan): how many increases fit in it at the knitter's gauge, the underarms that make up the rest of the width, and everything that follows.
 - `ribRaglan.ts` — raglans in k2, p2 rib from neck to hem (Copper Crest): the cast-on, increases and underarms are chosen together so the rib never breaks, and the pattern's own slips in Rounds 4–5 and size 4's sleeves are put right.
 - `chartYoke.ts` — round yokes worked from a chart (Lavender Field): how many times the chart is repeated, with the increase rounds before and after it chosen so they use up every stitch, and the body and sleeves that follow.
+- `shortRowRaglan.ts` — raglans with short rows at the back neck (Real Easy Raglan): the cast-on, short rows, increases and underarm chosen together, so both ribs and each size's own decrease round before the cuff come out even.
 - `resolveSize.ts` — finds the pattern's size list and where the knitter's size sits in it.
 - `stampLayout.ts` — where a new number or note goes on the page.
 - `stampScore.ts` — compares what was stamped with a checked stamp key, for `npm run score`.

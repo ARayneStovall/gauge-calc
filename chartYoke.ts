@@ -1,5 +1,5 @@
 import type { MatchContext } from "./matchRules.js";
-import { Placements, result, type Gauge, type Printed, type YokeNote, type YokeResult } from "./placements.js";
+import { findInText, pick, Placements, result, type Gauge, type Printed, type TextRange, type YokeNote, type YokeResult } from "./placements.js";
 
 // Round yokes worked from a chart, like Lavender Field: cast on, increase to
 // whole repeats of the chart, work it, increase again, then split into body and
@@ -193,26 +193,6 @@ export function rescaleChartYoke(old: ChartYoke, shape: ChartYokeShape, sleeve: 
     return { ...best, decreases };
 }
 
-// "#" stands for a list with a number (or "-") for every size, and "@" for one
-// number. Returns each as its place in the text.
-type Found = Array<{ start: number; end: number }>;
-function find(text: string, phrase: string, sizes: number, from = 0): { groups: Found; start: number; end: number } | null {
-    const number = String.raw`(?<![\d.])(?:-|\d+(?:\.\d+)?)(?![\d.])`;
-    const source = phrase.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`).replaceAll(" ", String.raw`\s+`)
-        .replaceAll("#", String.raw`((?:[\s,()]*${number}){${sizes}}\)?)`).replaceAll("@", String.raw`(\d+)`);
-    const regex = new RegExp(source, "dgi");
-    regex.lastIndex = from;
-    const match = regex.exec(text);
-    return match && { groups: match.indices!.slice(1).map(group => ({ start: group![0], end: group![1] })), start: match.index, end: match.index + match[0].length };
-}
-
-// One size's number in a list, or the number itself. Undefined for a "-".
-function pick(text: string, { start, end }: { start: number; end: number }, position: number): Printed | undefined {
-    const all = [...text.slice(start, end).matchAll(/\d+(?:\.\d+)?|-/g)];
-    const own = all.length === 1 ? all[0] : all[position - 1];
-    return own && own[0] !== "-" ? { value: Number(own[0]), offset: start + own.index } : undefined;
-}
-
 const SETUPS: Array<[Setup, string]> = [
     ["none", "K all."],
     ["each", "*K#, kfb; repeat from * until end. # sts inc'd, # sts on needles."],
@@ -237,7 +217,7 @@ function readRecipe<T extends string>(text: string, start: number, end: number, 
     // "306sts on needles" is missing its space.
     const recipe = text.slice(from, to);
     for (const [shape, phrase] of shapes) {
-        const match = find(recipe, phrase, sizes) ?? find(recipe, phrase.replace("@ sts on", "@sts on"), sizes);
+        const match = findInText(recipe, phrase, sizes) ?? findInText(recipe, phrase.replace("@ sts on", "@sts on"), sizes);
         if (!match || match.start !== 0 || /\d/.test(recipe.slice(match.end))) continue;
         const printed = match.groups.map(group => pick(recipe, group, position));
         if (printed.some(p => !p)) return null;
@@ -289,12 +269,12 @@ const SAME_AT_ANY_GAUGE = new RegExp([
     String.raw`\bShort-rows?\s+\d+(?:-\d+)?(?=\s+(?:\((?:RS|WS)\):|another))`, String.raw`\bWork\s+1\s+round\s+of\s+Stockinette\b`,
 ].join("|"), "gi");
 
-function readSize(text: string, position: number, sizes: number): (ReadSize & { read: Found }) | null {
-    const found = {} as Record<keyof typeof PHRASES, { groups: Found; start: number; end: number }>;
+function readSize(text: string, position: number, sizes: number): (ReadSize & { read: TextRange[] }) | null {
+    const found = {} as Record<keyof typeof PHRASES, { groups: TextRange[]; start: number; end: number }>;
     let at = 0;
     for (const [name, phrase] of Object.entries(PHRASES)) {
         // "every 3 cm / 1.25”" is the same in every size.
-        const match = find(text, name === "decreases" ? phrase.replace("@ cm / #”", "3 cm / 1.25”") : phrase, sizes, at);
+        const match = findInText(text, name === "decreases" ? phrase.replace("@ cm / #”", "3 cm / 1.25”") : phrase, sizes, at);
         if (!match) return null;
         found[name as keyof typeof PHRASES] = match;
         at = match.end;
