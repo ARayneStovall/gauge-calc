@@ -112,3 +112,26 @@ export function readNumber(context: MatchContext, phrase: string): Printed | nul
     const group = match?.indices?.[1];
     return group ? { value: Number(match![1]), offset: group[0] } : null;
 }
+
+// "#" stands for a list with a number (or "-") for every size, and "@" for one
+// number. Returns each as its place in the text.
+export interface TextRange {
+    start: number;
+    end: number;
+}
+export function findInText(text: string, phrase: string, sizes: number, from = 0): { groups: TextRange[]; start: number; end: number } | null {
+    const number = String.raw`(?<![\d.])(?:-|\d+(?:\.\d+)?)(?![\d.])`;
+    const source = phrase.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`).replaceAll(" ", String.raw`\s+`)
+        .replaceAll("#", String.raw`((?:[\s,()]*${number}){${sizes}}\)?)`).replaceAll("@", String.raw`(\d+)`);
+    const regex = new RegExp(source, "dgi");
+    regex.lastIndex = from;
+    const match = regex.exec(text);
+    return match && { groups: match.indices!.slice(1).map(group => ({ start: group![0], end: group![1] })), start: match.index, end: match.index + match[0].length };
+}
+
+// One size's number in a list, or the number itself. Undefined for a "-".
+export function pick(text: string, { start, end }: TextRange, position: number): Printed | undefined {
+    const all = [...text.slice(start, end).matchAll(/\d+(?:\.\d+)?|-/g)];
+    const own = all.length === 1 ? all[0] : all[position - 1];
+    return own && own[0] !== "-" ? { value: Number(own[0]), offset: start + own.index } : undefined;
+}
