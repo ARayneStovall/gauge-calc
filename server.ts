@@ -1,5 +1,5 @@
 import express from "express";
-import { checkPreferredSize, extractAndStamp, InsufficientPatternTextError, UnknownSizeError } from "./extractStampText.js";
+import { checkPreferredSize, extractAndStamp, InsufficientPatternTextError, readPatternSizes, UnknownSizeError } from "./extractStampText.js";
 import cors from "cors";
 import multer from "multer";
 // Uploaded files are buffered fully into memory (see extractAndStamp), so an
@@ -31,6 +31,32 @@ app.get("/", function (req, res) {
 const port = Number(process.env.PORT) || 3001;
 app.listen(port, function () {
     console.log(`Server running on port ${port}`);
+});
+
+// What pdfjs throws for a file it can't open.
+const UNREADABLE_PDF: Record<string, string> = {
+    InvalidPDFException: "This file couldn't be opened as a PDF. Try downloading the pattern again.",
+    PasswordException: "This PDF is locked with a password. Save an unlocked copy and try that."
+};
+
+// Takes just the pdf and returns its sizes, so the website can offer them as
+// soon as a pattern is chosen. `sizes` is null when there's no list to read.
+app.post("/api/sizes", upload.single("pdf"), async function (req, res) {
+    if (req.file === undefined) {
+        res.status(422).send("Choose a pattern PDF first.");
+        return;
+    }
+    try {
+        res.json({ sizes: await readPatternSizes(req.file.buffer) });
+    } catch (error) {
+        const message = error instanceof InsufficientPatternTextError ? error.message : UNREADABLE_PDF[(error as Error)?.name];
+        if (message) {
+            res.status(422).send(message);
+            return;
+        }
+        console.error("Error reading sizes:", error);
+        res.status(500).send("Error reading the pattern's sizes");
+    }
 });
 
 // Accepts a multipart upload (pdf + knitter's gauge, the size being made if the

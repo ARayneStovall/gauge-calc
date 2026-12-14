@@ -83,7 +83,7 @@ Free tier caveats: the service spins down after inactivity, so the first request
 - `savedParses.ts` — finds the parses saved in a `scoreRuns/` or `testRuns/` folder, by pattern and size.
 - `promptingGemini.ts` — sends pattern text to Gemini and returns structured gauge/section data.
 - `extractStampText.ts` — the core pipeline: extracts text + positions, calls the parser, matches each section to its location in the text, rescales, and stamps the corrected numbers onto the PDF. `stampPattern` does the work and returns the PDF with a list of every number and note drawn on it; `extractAndStamp` returns just the PDF, and `extractStampDiagnostics` just the numbers.
-- `server.ts` — Express API exposing the pipeline over HTTP.
+- `server.ts` — Express API exposing the pipeline over HTTP: `/api/sizes` lists a pattern's sizes as soon as it's chosen, and `/api/rescale` returns the stamped PDF.
 - `frontend/` — React upload form and download flow.
 - `scripts/` — CLI tooling for testing against `samplePatterns/` without going through the UI (see below).
 
