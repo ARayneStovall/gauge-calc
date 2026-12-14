@@ -13,6 +13,7 @@ The code's comments, the tests, the pull request and the approved stamp key may 
 - Don't change anything in the repo: no edits, commits, checkouts, pushes or pull request comments. Put throwaway scripts in a new folder from `mktemp -d`. `npm test` and `npm run build` are fine, since they only rewrite ignored build files.
 - Don't make calls that cost money. `npm run score` is only allowed with `--from <folder>`, and it writes its results into that folder, so copy the saved run to your temp folder and give it the copy. Don't run `batch`, `test:patterns`, `validate` or any `finetune:` script.
 - Don't open `.env`.
+- Don't read `reviewFindings.md` before your report is done. It lists what earlier reviews found, and your own look should come first.
 - Don't import or run `extractText.ts`: it opens a PDF outside the project as soon as it loads. To get a pattern's text, use `extractPatternText` from `extractStampText.js`.
 - To review an older commit, read it with `git show <commit>:<file>`, or run `git archive <commit> | tar -x -C <temp folder>`, link `node_modules` into it and run `npm run build` there. Git ignores the built files, saved parses and stamp keys, so the copy won't have them. Read the parses and keys from the project, but remember that a key may be newer than the commit: check `finetuneData/stamps/backups/` for an older one, and say which you used. Judge only that version: don't read later commits, pull request text or notes about it, and say if you came across any.
 
@@ -44,7 +45,8 @@ There's no PDF-to-image tool on this Mac besides `sips`, which only converts a f
 
 - Import `stampPattern` from the built `extractStampText.js` and call `stampPattern(pdfBuffer, sts, rows, 0, size, parse)`. Always pass `parse`: without it the app makes a paid AI call. Use a `run-*-parse.json` made at that size, from the pattern's folder in `testRuns/` or `scoreRuns/`. If there isn't one, write a small parse by hand with the pattern's gauge and one section, and say so in the report.
 - It returns `pdfBytes`, `stamps` and `notes`. Each stamp and note has a `page`, counted from 1.
-- Copy each of those pages into a new PDF with `pdf-lib`, then run `sips -s format png --resampleWidth 1600 page-4.pdf --out page-4.png`.
+- With `pdf-lib`, put each of those pages in its own new PDF, on a white background: some patterns' pages are transparent, and their images come out black. Use `embedPages` to bring the page in, add a page the same size, draw a white rectangle over all of it, then draw the embedded page on top.
+- Then run `sips -s format png --resampleWidth 1600 page-4.pdf --out page-4.png`.
 
 ## What to check
 
@@ -92,7 +94,7 @@ A limit written only in the code or tests hasn't been accepted. Judge it like an
 
 ## Report
 
-Your report goes to the main session, which passes it on to the project's owner. Put findings first, worst first. For each one:
+Your report goes to the main session, which checks it, passes it on to the project's owner and adds what holds up to `reviewFindings.md`. Put findings first, worst first. For each one:
 
 - **What goes wrong**, in knitting terms, in one or two sentences.
 - **Example:** size, gauge, the numbers stamped, and what they should be.
