@@ -76,6 +76,7 @@ Free tier caveats: the service spins down after inactivity, so the first request
 - `ribRaglan.ts` — raglans in k2, p2 rib from neck to hem (Copper Crest): the cast-on, increases and underarms are chosen together so the rib never breaks, and the pattern's own slips in Rounds 4–5 and size 4's sleeves are put right.
 - `chartYoke.ts` — round yokes worked from a chart (Lavender Field): how many times the chart is repeated, with the increase rounds before and after it chosen so they use up every stitch, and the body and sleeves that follow.
 - `shortRowRaglan.ts` — raglans with short rows at the back neck (Real Easy Raglan): the cast-on, short rows, increases and underarm chosen together, so both ribs and each size's own decrease round before the cuff come out even.
+- `cuffPanel.ts` — a panel down the front of a sock (RYE), kept in the middle of the half that becomes the top of the foot.
 - `resolveSize.ts` — finds the pattern's size list and where the knitter's size sits in it.
 - `missedNumbers.ts` — after stamping, lists the numbers for the knitter's size that are still at the pattern's gauge, with a rough suggestion for plain stitch counts. `stampPattern` returns them as `missed`.
 - `stampLayout.ts` — where a new number or note goes on the page.
