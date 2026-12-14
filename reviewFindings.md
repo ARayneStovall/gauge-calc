@@ -23,7 +23,11 @@ Gauges are stitches x rows per 4 inches.
 | Real Easy Raglan | The sleeve decreases sometimes use a spacing that's less close than the next one. Rare and small. | M at 16x19: every 5th round ends 2.1 cm too low, every 4th would end 1.1 cm too high | 2026-12-13 |
 | Maddy | In XS, the ruffle's pick-up usually differs from the cast-on by up to 3 stitches, and the page doesn't say why. PR #19 lists it as a known limit. Using "P 7" for XS, as the other sizes do, would make them match. | XS at 24x34: cast on 128, pick up 126 | 2026-12-14 |
 | Maddy | Accepts gauges that are probably typing mistakes. | S at 4x28: the front ends up 6 stitches wide. S at 20x280: 182 body repeats | 2026-12-14 |
-| All (stamping) | A number that gains a digit is cramped, and can shrink and touch or cover the punctuation beside it. | Harvest L at 26x30: 84 to 122. Baker's Hat at 24x32: "CO112sts". Real Easy Raglan XXL at 30x36: 9 to 14 covers part of the bracket. Maddy L at 28x36: "68th,100th" | 2026-12-13 |
+| Roomy Raglan | At some gauges with few rows for the stitches, the module gives up and the general rules change only three numbers, so the page can't be knitted. | 24x28: cast on 138, but the next round still adds up to 80 | 2026-12-14 |
+| Roomy Raglan | The body and upper sleeves often come out narrow, and the page doesn't say so. PR #22 lists it as a known limit, but it goes further than that says. Skipping some plain rounds might keep the width. | 20x26: body 2.4" narrow. 21x25: 4.95" | 2026-12-14 |
+| Roomy Raglan | The "skip rounds 5 and 6" note is printed after round 5, so it could be worked before the note is seen. | 12x17, and most bulky gauges | 2026-12-14 |
+| Roomy Raglan | The tip for longer sleeves still promises an extra 1.25", but the real length changes with the gauge. PR #22 lists it as a known limit. | 20x28: about 1.6" | 2026-12-14 |
+| All (stamping) | A number that gains a digit is cramped, and can shrink and touch or cover the punctuation beside it. | Harvest L at 26x30: 84 to 122. Baker's Hat at 24x32: "CO112sts". Real Easy Raglan XXL at 30x36: 9 to 14 covers part of the bracket. Maddy L at 28x36: "68th,100th". Roomy Raglan at 20x28: 7 to 11 touches both brackets | 2026-12-13 |
 | All (stamping) | Slivers of the old digits show beside new numbers in slanted text. | Harvest S at 20x28, pick-up rate line | 2026-12-13 |
 
 ## Not confirmed
