@@ -55,7 +55,8 @@ label {
 
 input[type='number'],
 input[type='text'],
-input[type='file'] {
+input[type='file'],
+select {
   width: 100%;
   background: var(--c-black);
   border: 1px solid var(--c-wine);
@@ -67,7 +68,36 @@ input[type='file'] {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
-input:focus {
+/* Our own arrow, since the browser's sits too close to the rounded edge. */
+select {
+  appearance: none;
+  padding-right: 38px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23ff8274' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+}
+
+select:disabled,
+input:disabled {
+  color: var(--text-muted);
+  /* Browsers fade these, which made the text too dark to read. */
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+/* What the form is waiting for. Takes no room while it's empty. */
+.hint {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.hint:empty {
+  margin: 0;
+}
+
+input:focus,
+select:focus {
   outline: none;
   border-color: var(--c-coral);
   box-shadow: 0 0 0 3px rgba(255, 130, 116, 0.25);
