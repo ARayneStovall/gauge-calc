@@ -24,7 +24,7 @@ const TEXT =
     "Row 3: [ 10 sts inc - 2 at each raglan marker, and 1 at each neckline ] Work rows 1-4 a total of 3 (3, 3, 3, 4, 4, 5,  4, 5, 5, 5, 6, 7, 6, 7, 8, 9, 8, 6) times. " +
     `[128 (138, 144, 152, 174, 178, 196,  178, 196, 210, 218, 234, 252, 238, 264, 288, 314, 300, 264) total sts, ${EDGES}, 12 (12, 12, 12, 15, 15, 18,  15, 18, 18, 18, 21, 24, 21, 24, 27, 30, 27, 21) sts at each front, ` +
     "26 (28, 28, 30, 34, 34, 38,  34, 38, 40, 42, 46, 50, 44, 50, 54, 58, 54, 44) sts at each sleeve, and 36 (42, 44, 48, 52, 56, 60,  56, 60, 66, 70, 72, 76, 76, 84, 94, 106, 106, 102) at back] " +
-    "Adult sizes: Work rows 5-8 a total of  1 (1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 5)  times. " +
+    "Child sizes: proceed to separate sleeves and body. Adult sizes: Row 5 (RS): knit to end [ 8 sts inc - 2 at each raglan marker ] Row 8 (WS): knit to end Work rows 5-8 a total of  1 (1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 5)  times. " +
     "[212 (230, 244, 252, 268, 286, 306, 332, 356, 382, 402, 434)  total sts, 12 (12, 14, 14, 14, 14, 16, 16, 16, 16, 16, 16)  sts at each garter edge, 20 (23, 23, 23, 26, 29, 31, 34, 37, 40, 42, 46)  sts at each front, " +
     "42 (46, 48, 50, 54, 58, 60, 66, 70, 74, 78, 84)  sts at each sleeve, and  64 (68, 74, 78, 80, 84, 92, 100, 110, 122, 130, 142)  at back] " +
     "Knit to marker  (left front), place the next 26 (28, 28, 30, 34, 34, 38,  42, 46, 48, 50, 54, 58, 60, 66, 70, 74, 78, 84) sts on hold  (left sleeve), " +
@@ -73,7 +73,7 @@ test("size S matches the approved gauge tables", () => {
     ] as Array<[number, number, number[]]>) {
         const { to, notes } = find(S, { sts, rows })!;
         assert.deepEqual([0, 3, 13, 19, 20, 26, 30, 33, 36, 35, 37, 29].map(i => to[i]), expected, `${sts}x${rows}`);
-        assert.deepEqual(notes, expected[3] === 0 ? [{ offset: TEXT.indexOf("1 (1, 1, 1, 1, 1, 2") + 3, text: "skip rows 5-8", needed: true }] : []);
+        assert.deepEqual(notes, expected[3] === 0 ? [{ offset: TEXT.indexOf("Adult sizes: Row 5"), text: "skip rows 5-8", needed: true }] : []);
     }
 });
 
@@ -144,6 +144,14 @@ test("rows 5-8 are kept unless the yoke would be too far off", () => {
     assert.equal(rescaleCollarYoke(old, PATTERN, { sts: 18, rows: 28 })!.fast, 0);
     assert.equal(rescaleCollarYoke(old, PATTERN, { sts: 20, rows: 0 }), null);
     assert.deepEqual(collarYokeCounts(old).end, { front: 23, sleeve: 46, back: 68, total: 230 });
+});
+
+test("the note to skip rows 5-8 comes before them", () => {
+    const noteAt = (text: string) => find(S, { sts: 18, rows: 28 }, text)!.notes.map(note => text.slice(note.offset, note.offset + 10));
+    assert.deepEqual(noteAt(TEXT), ["Adult size"]);
+    assert.deepEqual(noteAt(TEXT.replace("Adult sizes: Row 5", "Row 5")), ["Row 5 (RS)"]);
+    // With the rows not written out, it stays by their number of times.
+    assert.deepEqual(noteAt(TEXT.replace(/Adult sizes: Row 5.*?(?=Work rows 5-8)/, "")), ["1, 1, 1, 1"]);
 });
 
 test("rows 5-8 are kept when leaving them out wouldn't help", () => {
