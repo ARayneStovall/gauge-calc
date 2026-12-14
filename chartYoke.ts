@@ -228,7 +228,7 @@ const AFTERS: Array<[After, string]> = [
 ];
 
 // "Sizes 2, 3 and 6 only Increase Round: ...", up to the next size's.
-function readRecipe<T extends string>(text: string, start: number, end: number, sizes: number, position: number, shapes: Array<[T, string]>): { shape: T; printed: Printed[] } | null {
+function readRecipe<T extends string>(text: string, start: number, end: number, sizes: number, position: number, shapes: Array<[T, string]>): { shape: T; printed: Printed[]; start: number; end: number } | null {
     const parts = [...text.slice(start, end).matchAll(/\bSizes?\s+([\d,\s]+(?:and\s+\d+\s+)?)only\s+(?:Increase|Next)\s+Round:\s*/gi)];
     const i = parts.findIndex(part => (part[1]!.match(/\d+/g) ?? []).map(Number).includes(position));
     if (i < 0) return null;
@@ -241,7 +241,7 @@ function readRecipe<T extends string>(text: string, start: number, end: number, 
         if (!match || match.start !== 0 || /\d/.test(recipe.slice(match.end))) continue;
         const printed = match.groups.map(group => pick(recipe, group, position));
         if (printed.some(p => !p)) return null;
-        return { shape, printed: printed.map(p => ({ value: p!.value, offset: p!.offset + from })) };
+        return { shape, printed: printed.map(p => ({ value: p!.value, offset: p!.offset + from })), start: start + parts[i]!.index, end: from + match.end };
     }
     return null;
 }
@@ -253,6 +253,8 @@ interface ReadSize {
     yokeLength: Printed;
     // The round after the chart is printed with one increase too few.
     missesOne: boolean;
+    // As printed, which isn't always right.
+    cuff: number;
     lines: Array<[Printed, (y: ChartYoke, c: ReturnType<typeof chartYokeCounts>) => number]>;
     start: number;
     end: number;
@@ -353,8 +355,8 @@ function readSize(text: string, position: number, sizes: number): (ReadSize & { 
 
     const start = found.castOn.groups[0]!.start;
     return {
-        old, shape: { setup: setup.shape, after: after.shape }, sleeve: { length: sleeveLength.value, every: 1.25 }, yokeLength, missesOne, lines, start, end: found.neckband.end,
-        read: Object.values(found).map(({ start, end }) => ({ start, end })).concat({ start: found.castOn.end, end: found.start.start }, { start: found.end.groups[0]!.end, end: found.yokeLength.start }),
+        old, shape: { setup: setup.shape, after: after.shape }, sleeve: { length: sleeveLength.value, every: 1.25 }, yokeLength, missesOne, cuff: cuff!.value, lines, start, end: found.neckband.end,
+        read: Object.values(found).map(({ start, end }) => ({ start, end })).concat([setup, after].map(({ start, end }) => ({ start, end }))),
     };
 }
 
@@ -403,11 +405,12 @@ export function readChartYoke(context: MatchContext, pattern: Gauge, knitter: Ga
     const found = readSize(text, position, totalSizes);
     if (!found) return null;
     // Every size has to add up, or this isn't what was read.
-    for (let other = 1; other <= totalSizes; other++) if (!readSize(text, other, totalSizes)) return null;
-    const { old, shape, sleeve, yokeLength, missesOne, lines, start, end } = found;
+    const sizes = Array.from({ length: totalSizes }, (_, i) => readSize(text, i + 1, totalSizes));
+    if (!sizes.every(size => size !== null)) return null;
+    const { old, shape, sleeve, yokeLength, missesOne, cuff, lines, start, end } = found;
     // Any other number has to be one that stays.
     const rest = text.slice(start, end).split("");
-    for (const read of found.read) rest.fill(" ", Math.max(0, read.start - start), read.end - start);
+    for (const read of sizes.flatMap(size => size.read)) rest.fill(" ", Math.max(0, read.start - start), read.end - start);
     if (/\d/.test(rest.join("").replace(SAME_AT_ANY_GAUGE, " "))) return null;
 
     const fresh = rescaleChartYoke(old, shape, sleeve, pattern, knitter);
@@ -423,6 +426,6 @@ export function readChartYoke(context: MatchContext, pattern: Gauge, knitter: Ga
     const depth = (CHART.rounds + OTHER_YOKE_ROUNDS) / knitter.rows * 4;
     if (depth > yokeLength.value + TOO_DEEP) notes.push({ offset: yokeLength.offset, text: `the chart makes it about ${depth.toFixed(1)} inches at your gauge`, needed: true });
 
-    const placed = result(placements, [[old.castOn, fresh.castOn], [was.start, now.start], [was.end, now.end], [was.total, now.total], [was.body, now.body], [was.top, now.top], [was.cuff, now.cuff]], notes);
+    const placed = result(placements, [[old.castOn, fresh.castOn], [was.start, now.start], [was.end, now.end], [was.total, now.total], [was.body, now.body], [was.top, now.top], [cuff, now.cuff]], notes);
     return placed && { ...placed, settled: [{ start, end }], countsWithin: { start, end } };
 }
