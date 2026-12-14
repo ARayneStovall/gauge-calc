@@ -10,6 +10,7 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 const STILL_READING_AFTER_MS = 4000;
 const SIZES_TIMEOUT_MS = 90000;
 const STILL_WORKING_AFTER_MS = 25000;
+const LOST_CONNECTION = 'We lost the connection. Please try again.';
 
 // What's known about the chosen pattern's sizes. "unknown" is a pattern with no
 // size list that can be read, or a server that didn't answer: the knitter can
@@ -150,9 +151,11 @@ function App() {
       var response = await fetch(`${API_URL}/api/rescale`, {
           method: "POST",
           body: formData,
-      });
+      }).catch(() => { throw new Error(LOST_CONNECTION); });
 
       console.log('Response status', response.status, response.headers.get('content-type'));
+      // Sent by the host, not our server, when the server stops partway through.
+      if ([502, 504].includes(response.status)) throw new Error(LOST_CONNECTION);
       if (!response.ok) {
         const text = await response.text().catch(() => 'no body');
         // The backend writes these for the knitter; anything else is a fault.
@@ -160,7 +163,7 @@ function App() {
         throw new Error(isForKnitter ? text : `Server error: ${response.status} ${text}`);
       }
 
-      var pdfBlob = await response.blob();
+      var pdfBlob = await response.blob().catch(() => { throw new Error(LOST_CONNECTION); });
       var url = URL.createObjectURL(pdfBlob);
       const name = downloadName(pdfFile, preferredSize, knitterGaugeSts, knitterGaugeRow);
       setDownload({ url, name });
