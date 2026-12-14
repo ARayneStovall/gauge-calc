@@ -2,7 +2,7 @@
 
 A tool for knitters and crocheters: upload a PDF pattern and your actual gauge, get back the same PDF with stitch and row counts recalculated for your gauge — stamped directly over the original numbers. The original number is painted over with a white rectangle and the recalculated one is drawn on top in red, so the original isn't recoverable from the output PDF.
 
-Try it at [gaugecalculator.vercel.app](https://gaugecalculator.vercel.app/). Made by [Rayne Stovall](https://araynestovall.github.io/RaynesPortfolio/).
+Try it at [gaugecalculator.vercel.app](https://gaugecalculator.vercel.app/). Made by [Abby Rayne Stovall](https://araynestovall.github.io/RaynesPortfolio/).
 
 ## How it works
 
