@@ -92,10 +92,65 @@ test("ranges count as one number", () => {
     const text = "You should have approximately 90-92 (94-96, 98-100) sts.";
     const resolved = { position: 2, totalSizes: 3, labels: ["S", "M", "L"], matchedLabel: "M" };
     assert.deepEqual(brief(find(text, { resolved })), [["94-96", "stitches", null]]);
-    assert.deepEqual(find(text, { resolved, stamped: ["94-96"] }), []);
 });
 
 test("a pattern with no sizes can't be checked", () => {
     assert.equal(find("Cast on 80 sts.", { resolved: null }), null);
     assert.equal(resolveSizePosition("Cast on 80 sts.", "S"), null);
+});
+
+const THREE: ResolvedSize = { position: 2, totalSizes: 3, labels: ["S", "M", "L"], matchedLabel: "M" };
+
+test("a pattern with no row gauge is still checked", () => {
+    const text = "CO 80 (90, 100) sts. Knit 10 (12, 14) rows.";
+    const missed = findMissedNumbers({ patternText: text, slots: findSizeListSlots(text), resolved: THREE }, new Set(), { sts: 14, rows: 0 }, KNITTER);
+    assert.deepEqual(brief(missed), [["90", "stitches", 141], ["12", "rows", null]]);
+});
+
+test("a range with one end redrawn still has the other to do", () => {
+    const text = "You have 90-92 (94-96, 98-100) sts.";
+    assert.deepEqual(brief(find(text, { resolved: THREE, stamped: ["96, 98"] })), [["94", "stitches", null]]);
+    assert.deepEqual(brief(find(text, { resolved: THREE, stamped: ["94-96"] })), [["96", "stitches", null]]);
+    assert.deepEqual(find(text, { resolved: THREE, stamped: ["94-96", "96, 98"] }), []);
+});
+
+test("ranges can have any dash, and are listed once when there are two sizes", () => {
+    assert.deepEqual(brief(find("You have 90–92 (94–96, 98–100) sts.", { resolved: THREE })), [["94–96", "stitches", null]]);
+    const two = find("You have 90-92 (94-96) sts.", { resolved: { position: 2, totalSizes: 2, labels: ["S", "M"], matchedLabel: "M" } })!;
+    assert.deepEqual(two.map(({ original, text }) => [original, text]), [["94-96", "You have 94-96 sts"]]);
+});
+
+test("a heading with a place for every size isn't a count, and starts its own part", () => {
+    const text = "Sizes 1 (2) 3 (4) – (-) – (-) only Knit 20 (22) 24 (26) sts. Sizes - (-) - (-) 5 (6) – (-) only Knit 28 (30) sts. Sizes - (-) - (-) - (-) 7 (8) only Knit 32 (34) sts.";
+    const at = (position: number) => find(text, { resolved: { ...EIGHT, position } })!.map(({ original }) => original);
+    assert.deepEqual([1, 2, 4, 5, 6, 7, 8].map(at), [["20"], ["22"], ["26"], ["28"], ["30"], ["32"], ["34"]]);
+});
+
+test("rows go by the row gauge, and crochet stitches by the stitch gauge", () => {
+    const text = "Work 10 (12, 14) more rows. (Total: 50 (58, 66) sc, 50 (58, 66) ch1-sps). Make a chain of 80 (90, 100). [50 (60, 70) for each sleeve]";
+    assert.deepEqual(brief(find(text, { resolved: THREE, knitter: { sts: 14, rows: 31 } })), [["12", "rows", null]]);
+    assert.deepEqual(brief(find(text, { resolved: THREE, knitter: { sts: 22, rows: 23 } })),
+        [["58", "stitches", null], ["58", "stitches", null], ["90", "stitches", null], ["60", "stitches", 94]]);
+});
+
+test("a length is skipped when its unit comes first or is spelled out", () => {
+    for (const text of [
+        "Finished chest (cm): 80 (90, 100)",
+        "To fit bust 80 (90, 100)",
+        "Work until body is 10 (12, 14) in from underarm",
+        "Finished bust 86 (96, 106) centimeters",
+        "Yarn needed in grams: 200 (250, 300)",
+    ]) assert.deepEqual(find(text, { resolved: THREE }), [], text);
+    for (const text of ["Back width: 60 (64, 68) sts", "Knit 60 (64, 68) in pattern", "Once finished, knit 60 (64, 68)"]) assert.equal(find(text, { resolved: THREE })!.length, 1, text);
+});
+
+test("the stitches between evenly spaced decreases do change", () => {
+    assert.deepEqual(brief(find("Round 1: *K 10 (12, 14), k2tog* rep to end of round.", { resolved: THREE })), [["12", "stitches", null]]);
+    assert.deepEqual(find("Round 1: *P 6 (7, 7), M1R, k1, M1L* rep *_* to end of round.", { resolved: THREE }), []);
+});
+
+test("a number kept on purpose isn't missed", () => {
+    const text = "Knit 10 (12, 14) sts. Knit 20 (22, 24) sts.";
+    const missed = findMissedNumbers({ patternText: text, slots: findSizeListSlots(text), resolved: THREE }, new Set(), PATTERN, KNITTER, offset => offset < 20);
+    assert.deepEqual(brief(missed), [["22", "stitches", 35]]);
 });
