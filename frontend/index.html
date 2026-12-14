@@ -4,10 +4,57 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>gaugeCalc</title>
+    <title>gaugeCalc: Knitting Pattern Gauge Calculator</title>
+    <meta name="description" content="Recalculate a knitting pattern for your gauge. Upload the PDF, enter your stitches and rows, and download it with new counts stamped on the page." />
+    <link rel="canonical" href="https://gaugecalculator.vercel.app/" />
+
+    <!-- Link previews -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="gaugeCalc" />
+    <meta property="og:title" content="gaugeCalc: Knitting Pattern Gauge Calculator" />
+    <meta property="og:description" content="Upload a knitting pattern PDF and your gauge, and get it back with the stitch and row counts recalculated." />
+    <meta property="og:url" content="https://gaugecalculator.vercel.app/" />
+    <meta property="og:image" content="https://gaugecalculator.vercel.app/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="gaugeCalc: a pattern line reading cast on 88 stitches, changed to 80 for a new gauge" />
+    <meta name="twitter:card" content="summary_large_image" />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "gaugeCalc",
+        "url": "https://gaugecalculator.vercel.app/",
+        "description": "Recalculates the stitch and row counts in a knitting pattern PDF for a different gauge.",
+        "applicationCategory": "UtilitiesApplication",
+        "operatingSystem": "Any",
+        "author": {
+          "@type": "Person",
+          "name": "Abby Rayne Stovall",
+          "url": "https://araynestovall.github.io/RaynesPortfolio/"
+        }
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+
+    <!-- Plain HTML rather than React, so it's readable before the app loads. -->
+    <section class="about">
+      <h2>How to adjust a knitting pattern for your gauge</h2>
+      <ol>
+        <li><strong>Upload your pattern.</strong> It needs to be a PDF with text you can select, not a scan, and no bigger than 20MB.</li>
+        <li><strong>Enter your gauge.</strong> Knit a swatch and count your stitches and rows over 4 inches. If the pattern comes in more than one size, add the size you're making.</li>
+        <li><strong>Download the new version.</strong> You get the same PDF back, with the new numbers in red over the old ones.</li>
+      </ol>
+
+      <h2>What gets recalculated</h2>
+      <p>gaugeCalc updates stitch counts, row counts, and many regularly repeated increases and decreases. It rounds each new count to fit the stitch pattern, so ribbing and other repeats still work out.</p>
+
+      <h2>Check it before you cast on</h2>
+      <p>Google's Gemini reads the pattern, and ordinary code does the math. Gemini can miss or misread a number, so look over the new counts before you start knitting.</p>
+    </section>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
