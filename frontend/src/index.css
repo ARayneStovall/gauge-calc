@@ -28,12 +28,50 @@
 }
 
 html,
-body,
-#root {
+body {
   min-height: 100%;
+}
+
+/* Holds the form's space so the text below it doesn't jump when React loads.
+   Just short of the full screen, so the first heading below shows, but never
+   less than the form needs on a phone (about 575px). */
+#root {
+  min-height: max(576px, calc(100svh - 120px));
 }
 
 body {
   margin: 0;
   background: radial-gradient(circle at 50% -10%, var(--c-near-black), var(--c-black) 60%);
+}
+
+/* The static text under the form, in index.html. */
+.about {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 24px 72px;
+  color: var(--text-muted);
+}
+
+.about h2 {
+  margin: 36px 0 10px;
+  font-size: 1.25rem;
+  line-height: 1.3;
+  color: var(--c-coral);
+}
+
+.about p {
+  margin: 0;
+}
+
+.about ol {
+  margin: 0;
+  padding-left: 22px;
+}
+
+.about li {
+  margin-bottom: 8px;
+}
+
+.about strong {
+  color: var(--text);
 }
