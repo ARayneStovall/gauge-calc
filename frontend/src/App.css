@@ -119,14 +119,12 @@ input[type='file']::file-selector-button:hover {
   background: var(--c-rose);
 }
 
-.file-name {
+/* On its own line, so both gauge boxes stay level on a phone. */
+.unit {
   display: block;
-  margin-top: 6px;
-  color: var(--text-muted);
-  font-size: 0.85rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 0.8rem;
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .primary-button {
