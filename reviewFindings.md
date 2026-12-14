@@ -10,7 +10,6 @@ Gauges are stitches x rows per 4 inches.
 
 | Pattern | Issue | Example | Found |
 |---|---|---|---|
-| Harvest | The "skip rows 5-8" note is printed after rows 5-8, so they could be worked before it's seen. Fix waiting in PR #26. | S at 18x28 | 2026-12-13 |
 | Harvest | Accepts gauges that are probably typing mistakes, and stamps a bad fit. | S at 18x60: yoke 2.1" too shallow | 2026-12-13 |
 | My Baker's Hat | The crown's depth ignores the row gauge, and the knitter isn't told. | 16x24: 2.17" deep, the pattern's is 2.81" | 2026-12-13 |
 | My Baker's Hat | Accepts swapped or mistyped gauges. | 28x20: crown 5.4" deep | 2026-12-13 |
@@ -35,4 +34,6 @@ Reported by the reviewer, but not seen when checked.
 
 ## Fixed
 
-None yet.
+| Pattern | Issue | Example | Found | Fixed |
+|---|---|---|---|---|
+| Harvest | The "skip rows 5-8" note was printed after rows 5-8, so they could be worked before it was seen. | S at 18x28 | 2026-12-13 | PR #26, merged 2026-12-14 |
