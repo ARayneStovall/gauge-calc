@@ -33,9 +33,10 @@ body {
 }
 
 /* Holds the form's space so the text below it doesn't jump when React loads.
-   Just short of the full screen, so the first heading below shows. */
+   Just short of the full screen, so the first heading below shows, but never
+   less than the form needs on a phone (about 575px). */
 #root {
-  min-height: calc(100svh - 120px);
+  min-height: max(576px, calc(100svh - 120px));
 }
 
 body {
