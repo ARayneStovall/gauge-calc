@@ -16,18 +16,26 @@ export function rescalePanel(side: number, panel: number, newRound: number): { s
     return newPanel > 0 ? { side: newSide, panel: newPanel } : null;
 }
 
-// `newRoundFor` gives the new count for the round that's cast on. Nothing is
-// placed unless the panel is in the middle of half the round in every size.
-export function findCuffPanel(context: MatchContext, newRoundFor: (round: number) => number | undefined): PlacedCount[] {
-    const castOns = readPhrase(context, "cast on#sts").map(([castOn]) => castOn!);
-    return readPhrase(context, "k#, p#, knit to end").flatMap(([side, panel]) => {
+// `newRoundFor` gives the new count for the round that's cast on. That's placed
+// as well, since the parse can miss the cuff, and a new panel doesn't fit the
+// old cast-on. Nothing is placed unless the panel is in the middle of half the round in every size.
+export function findCuffPanel(context: MatchContext, newRoundFor: (castOn: Printed) => number | undefined): PlacedCount[] {
+    const castOns = readPhrase(context, "cast on#(?:sts|stitches)").map(([castOn]) => castOn!);
+    const placed = readPhrase(context, "k#, p#, knit to end").flatMap(([side, panel]) => {
         const castOn = castOns.filter(({ offset }) => offset < side!.offset).at(-1);
         if (!castOn) return [];
         const [rounds, sides, panels] = [castOn, side!, panel!].map(printed => everySize(context, printed)) as [number[], number[], number[]];
         if (rounds.length !== context.resolved?.totalSizes || sides.length !== rounds.length || panels.length !== rounds.length) return [];
         if (!rounds.every((round, i) => 2 * (2 * sides[i]! + panels[i]!) === round)) return [];
-        const fresh = rescalePanel(side!.value, panel!.value, newRoundFor(castOn.value) ?? 0);
+        const newRound = newRoundFor(castOn) ?? 0;
+        const fresh = rescalePanel(side!.value, panel!.value, newRound);
         if (!fresh) return [];
-        return [{ offset: side!.offset, from: side!.value, to: fresh.side }, { offset: panel!.offset, from: panel!.value, to: fresh.panel }];
+        return [
+            { offset: castOn.offset, from: castOn.value, to: newRound },
+            { offset: side!.offset, from: side!.value, to: fresh.side },
+            { offset: panel!.offset, from: panel!.value, to: fresh.panel },
+        ];
     });
+    // Each round the panel is in comes with the same cast-on.
+    return [...new Map(placed.map(count => [count.offset, count])).values()];
 }
