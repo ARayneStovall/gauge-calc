@@ -7,7 +7,7 @@
 // outside a size list isn't checked, so an empty result means "nothing left in
 // the size lists", not "nothing left". A pattern with no sizes can't be checked.
 
-import { isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, type MatchContext, type SizeListSlot } from "./matchRules.js";
+import { isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, WORKED_ROWS_REGEX, type MatchContext, type SizeListSlot } from "./matchRules.js";
 import type { Gauge } from "./placements.js";
 import { findSizeSubsetClauses, type ResolvedSize } from "./resolveSize.js";
 
@@ -56,6 +56,17 @@ function findPartHeadings(text: string, resolved: ResolvedSize): PartHeading[] {
             headings.push({ end: match.index + match[0].length, length: named.length, slot: named.indexOf(resolved.position - 1) + 1 });
         }
     }
+    // "Sizes - (-) - (-) 5 (6) – (-) only": a place for every size, so it can be
+    // read whatever the sizes are called.
+    const size = `(?:${[...resolved.labels].sort((a, b) => b.length - a.length).map(escapeRegex).join("|")}|[-–X])`;
+    for (const match of text.matchAll(new RegExp(String.raw`\bsizes?:?((?:[\s,()[\]]+${size}(?![\w]))+)[\s)\]]*(?:[-–]\s*)?only\b`, "gi"))) {
+        const places = match[1]!.split(/[\s,()[\]]+(?=\S)/).map(place => place.replace(/[\s)\]]+$/, "")).filter(Boolean);
+        // The dash before "only" isn't a place.
+        if (places.length === resolved.totalSizes + 1 && /^[-–]$/.test(places.at(-1)!)) places.pop();
+        if (places.length !== resolved.totalSizes || !places.some(place => /^[-–X]$/.test(place))) continue;
+        const named = places.flatMap((place, i) => /^[-–X]$/.test(place) ? [] : [i]);
+        headings.push({ end: match.index + match[0].length, length: named.length, slot: named.indexOf(resolved.position - 1) + 1 });
+    }
     for (const { headerText, localPosition, subsetSize } of findSizeSubsetClauses(text, resolved)) {
         for (let at = text.indexOf(headerText); at !== -1; at = text.indexOf(headerText, at + 1)) {
             headings.push({ end: at + headerText.length, length: subsetSize, slot: localPosition ?? 0 });
@@ -64,11 +75,25 @@ function findPartHeadings(text: string, resolved: ResolvedSize): PartHeading[] {
     return headings.sort((a, b) => a.end - b.end);
 }
 
+const RANGE_REGEX = /\d+[-–—]\d+/g;
+const RANGE_LIST_REGEX = /(?<![\d–—-])\d+[-–—]\d+(?:[\s,()[\]]+\d+[-–—]\d+)+(?![\d–—-])/g;
+const isRange = (original: string) => /[-–—]/.test(original);
+
 // The knitter's number in every size list.
 function findOwnNumbers(text: string, slots: Map<number, SizeListSlot>, resolved: ResolvedSize): OwnNumber[] {
     const headings = findPartHeadings(text, resolved);
     const own: OwnNumber[] = [];
+    // "90-92 (94-96, 98-100)". With two sizes the middle of one ("92 (94") looks
+    // like a size list too, so nothing inside these is read as one.
+    const rangeLists = [...text.matchAll(RANGE_LIST_REGEX)].map(list => ({ list, start: list.index, end: list.index + list[0].length }));
+    for (const { list, start, end } of rangeLists) {
+        const ranges = [...list[0].matchAll(RANGE_REGEX)];
+        const range = ranges[resolved.position - 1];
+        if (ranges.length !== resolved.totalSizes || !range) continue;
+        own.push({ offset: start + range.index, original: range[0], listStart: start, listEnd: end });
+    }
     for (const [offset, { slot, length, listStart, listEnd }] of slots) {
+        if (rangeLists.some(({ start, end }) => offset >= start && offset < end)) continue;
         let position = resolved.position;
         if (length !== resolved.totalSizes) {
             const heading = headings.filter(h => h.end <= listStart).at(-1);
@@ -77,13 +102,6 @@ function findOwnNumbers(text: string, slots: Map<number, SizeListSlot>, resolved
         }
         if (slot === position) own.push({ offset, original: /^\d+(?:\.\d+)?/.exec(text.slice(offset))![0], listStart, listEnd });
     }
-    // "90-92 (90-92, 98-100)": the dashes keep these from being read as a list.
-    for (const list of text.matchAll(/(?<![\d-])\d+-\d+(?:[\s,()]+\d+-\d+)+(?![\d-])/g)) {
-        const ranges = [...list[0].matchAll(/\d+-\d+/g)];
-        const range = ranges[resolved.position - 1];
-        if (ranges.length !== resolved.totalSizes || !range) continue;
-        own.push({ offset: list.index + range.index, original: range[0], listStart: list.index, listEnd: list.index + list[0].length });
-    }
     return own.sort((a, b) => a.offset - b.offset);
 }
 
@@ -91,22 +109,49 @@ function findOwnNumbers(text: string, slots: Map<number, SizeListSlot>, resolved
 const YARN_REGEX = /^[\s)\]]*(?:extra\s+)?(?:skeins?|balls?|hanks?|g|grams?|m|met(?:er|re)s?|yards?|yds?)\b/;
 const MEASURES_REGEX = /\bmeasur(?:es?|ing)(?:\s+(?:at\s+least|approx(?:imately|\.)?|about|around))?\s*:?\s*$/i;
 
+const LENGTH_REGEX = /^[\s)\]]*(?:(?:centi|milli)met(?:er|re)s?\b|in(?=\s*(?:[.,;)/]|$|(?:from|long|deep|wide|short|shorter|tall|around|above|below|past)\b)))/i;
+// "Finished chest (cm): 80 (90)", "Yarn needed in grams: 200 (250)": the unit or
+// what's measured comes first.
+const UNIT_FIRST_REGEX = /(?:[([]\s*(?:cm|mm|in|inch(?:es)?|["”″])\s*[)\]]\s*[:–-]?|\b(?:chest|bust|waist|hips?|circ(?:umference)?|length|width|depth|height|yarn|yardage|cm|inches|grams?|met(?:er|re)s|yards|skeins|balls)\b[^.:\d]{0,30}:|\b(?:finished|actual|to\s+fit)\s+(?:chest|bust|waist|hips?|circumference|length|width|size|measurements?)\b[^.\d]{0,15})\s*$/i;
+// "Sizes 1 (2) 3", "Sizes - (-) - (-) 5 (6)".
+const SIZES_REGEX = /\bsizes?:?(?:[\s,()[\]–-]|X\b)*$/i;
+
+// One repeat of a stitch pattern, like "*P 6 (7), k1* rep": the gauge changes
+// how many repeats there are, not what's in one. Not an increase or decrease
+// round ("*K 10 (12), k2tog* rep"), where it's the stitches between them. A pair
+// of increases around a column ("*P 7, M1R, k1, M1L*") is part of the pattern.
+const SHAPING_REGEX = /\b(?:m1\w*|make\s+one|inc\w*|dec\w*|\w+tog\w*|ssk|ssp|skp|kfb|pfb)\b/i;
+const PAIRED_INCREASE_REGEX = /\bm1r\w*\b.*\bm1l\w*\b|\bm1l\w*\b.*\bm1r\w*\b/i;
+
+function isPatternRepeat(text: string, listStart: number, listEnd: number): boolean {
+    if (!/\*\s*[a-z]+\s*$/i.test(text.slice(Math.max(0, listStart - 20), listStart))) return false;
+    const rest = /^([^*.]*)\*\s*(?:rep|to\b|around)/i.exec(text.slice(listEnd, listEnd + 80))?.[1];
+    return rest !== undefined && (!SHAPING_REGEX.test(rest) || PAIRED_INCREASE_REGEX.test(rest));
+}
+
 // Lists that stay as printed at any gauge: lengths, yarn, and the sizes
 // themselves ("Sizes 1 (2) 3 (4) only").
 function isNotACount(text: string, { listStart, listEnd }: OwnNumber): boolean {
-    const before = text.slice(Math.max(0, listStart - 45), listStart);
-    const after = text.slice(listEnd, listEnd + 30);
+    const before = text.slice(Math.max(0, listStart - 60), listStart);
+    const after = text.slice(listEnd, listEnd + 60);
     return /\d\.\d/.test(text.slice(listStart, listEnd))
         || isSizeOrMeasurement(text, listStart, listEnd)
+        || LENGTH_REGEX.test(after)
         || YARN_REGEX.test(after)
-        || /\bsizes?:?\s*$/i.test(before)
+        || SIZES_REGEX.test(before)
         || MEASURES_REGEX.test(before)
+        // "Back width: 60 (64) sts" is a count after all.
+        || (UNIT_FIRST_REGEX.test(before) && !STITCH_UNIT_REGEX.test(after) && !WORKED_ROWS_REGEX.test(after))
         // "work in garter stitch for 2 (2, 3).": a length with its unit left out.
         || (/\bfor\s*$/i.test(before) && /^[\s)\]]*\./.test(after))
-        // "*P 6 (7), k1* rep": one repeat of a stitch pattern. The gauge changes
-        // how many repeats there are, not what's in one.
-        || (/\*\s*[a-z]+\s*$/i.test(before) && /^[^*.]*\*\s*(?:rep|to\b|around)/i.test(text.slice(listEnd, listEnd + 80)));
+        || isPatternRepeat(text, listStart, listEnd);
 }
+
+// "58 sc", "58 ch1-sps", "a starting chain of 233".
+const CROCHET_REGEX = /^[\s)\]]*(?:sc|hdc|dc|tr|dtr|ch\d*(?:-sps?)?|chains?)\b/i;
+const CHAIN_REGEX = /\bch(?:ain)?(?:\s+of)?\s*$/i;
+// Stitches called something else: "[60 for each sleeve, 84 at back]", "7 DSes".
+const PIECE_REGEX = /^[\s)\]]*(?:(?:for|at)\s+(?:(?:each|both|the)\s+)?(?:sleeves?|fronts?|back)\b|DS(?:es)?\b)/i;
 
 const TIMES_REGEX = /^[\s)\]]*(?:(?:more|additional|further|extra)\s+)?(?:ti|�)mes?\b/i;
 
@@ -114,8 +159,9 @@ function kindOf(text: string, { listStart, listEnd }: OwnNumber): MissedKind {
     const before = text.slice(Math.max(0, listStart - 40), listStart);
     const after = text.slice(listEnd, listEnd + 50);
     if (TIMES_REGEX.test(after) || /\)\s*x\s*$/i.test(before)) return "times";
-    if (ROW_UNIT_REGEX.test(after) || /\bevery\s*$/i.test(before) || /\b(?:rows|rounds|rnds)\s+\d+\s*[-–]\s*$/i.test(before)) return "rows";
+    if (ROW_UNIT_REGEX.test(after) || WORKED_ROWS_REGEX.test(after) || /\bevery\s*$/i.test(before) || /\b(?:rows?|rounds?|rnds?)\s+(?:\d+\s*[-–]\s*)?$/i.test(before)) return "rows";
     if (STITCH_UNIT_REGEX.test(after) || /^[\s)\]]*(?:[a-z]+\s+){1,3}(?:sts|s(?:ti|�)tches)\b/i.test(after) || isStitchInstruction(text, listStart, listEnd)) return "stitches";
+    if (CROCHET_REGEX.test(after) || CHAIN_REGEX.test(before) || PIECE_REGEX.test(after)) return "stitches";
     return "other";
 }
 
@@ -139,16 +185,19 @@ function sentenceAround(text: string, start: number, end: number): { start: numb
 }
 
 function canSuggest(text: string, kind: MissedKind, number: OwnNumber): boolean {
-    if (kind !== "stitches" || number.original.includes("-")) return false;
+    if (kind !== "stitches" || isRange(number.original)) return false;
+    // A crochet round's totals follow from its repeats.
+    if (CROCHET_REGEX.test(text.slice(number.listEnd, number.listEnd + 20)) || CHAIN_REGEX.test(text.slice(Math.max(0, number.listStart - 20), number.listStart))) return false;
     const sentence = sentenceAround(text, number.listStart, number.listEnd);
     return !DEPENDENT_REGEX.test(text.slice(sentence.start, sentence.end));
 }
 
-// Whether scaling would leave it as it is, so there's nothing to work out.
+// Whether scaling would leave it as it is, so there's nothing to work out. A
+// gauge the pattern doesn't give is 0, which never counts as the same.
 function staysTheSame(original: string, kind: MissedKind, pattern: Gauge, knitter: Gauge): boolean {
     const ratios = { stitches: [knitter.sts / pattern.sts], rows: [knitter.rows / pattern.rows] };
     const used = kind === "stitches" ? ratios.stitches : kind === "rows" ? ratios.rows : [...ratios.stitches, ...ratios.rows];
-    return original.split("-").map(Number).every(count => used.every(ratio => Math.round(count * ratio) === count));
+    return original.split(/[-–—]/).map(Number).every(count => used.every(ratio => Math.round(count * ratio) === count));
 }
 
 const BEFORE = 60;
@@ -183,19 +232,26 @@ function describe(text: string, number: OwnNumber, all: OwnNumber[]): { text: st
     return { text: head + result.slice(textIndex).replace(/\s+/g, " ").trimEnd(), textIndex: head.length };
 }
 
-// `stamped` has the offset of every number that was redrawn, changed or not.
-// Null if the pattern has no size list to go by.
-export function findMissedNumbers(context: MatchContext, stamped: Set<number>, pattern: Gauge, knitter: Gauge): MissedNumber[] | null {
+// `stamped` has the offset of every number that was redrawn, changed or not, and
+// `kept` says which others were left as they are on purpose. Null if the pattern
+// has no size list to go by.
+export function findMissedNumbers(context: MatchContext, stamped: Set<number>, pattern: Gauge, knitter: Gauge, kept: (offset: number) => boolean = () => false): MissedNumber[] | null {
     const { patternText: text, resolved } = context;
-    if (!resolved || ![pattern.sts, pattern.rows, knitter.sts, knitter.rows].every(gauge => gauge > 0)) return null;
+    if (!resolved) return null;
     const own = findOwnNumbers(text, context.slots, resolved);
     return own.flatMap(number => {
-        const { offset, original } = number;
-        const isStamped = stamped.has(offset) || (original.includes("-") && stamped.has(offset + original.indexOf("-") + 1));
-        if (isStamped || Number(original) === 0 || isNotACount(text, number)) return [];
+        if (Number(number.original) === 0 || isNotACount(text, number)) return [];
+        // Both ends of a range have to be done. If one is, the other's reported.
+        const second = number.original.search(/[-–—]/) + 1;
+        const ends = second > 0 ? [0, second] : [0];
+        const left = ends.filter(at => !stamped.has(number.offset + at) && !kept(number.offset + at));
+        if (left.length === 0) return [];
+        const at = left[0]!;
+        const original = left.length === ends.length ? number.original : number.original.split(/[-–—]/)[at === 0 ? 0 : 1]!;
         const kind = kindOf(text, number);
         if (staysTheSame(original, kind, pattern, knitter)) return [];
-        const suggestion = canSuggest(text, kind, number) ? Math.round(Number(original) * knitter.sts / pattern.sts) : null;
-        return [{ offset, original, kind, ...describe(text, number, own), suggestion }];
+        const suggestion = pattern.sts > 0 && canSuggest(text, kind, number) ? Math.round(Number(original) * knitter.sts / pattern.sts) : null;
+        const words = describe(text, number, own);
+        return [{ offset: number.offset + at, original, kind, text: words.text, textIndex: words.textIndex + at, suggestion }];
     });
 }
