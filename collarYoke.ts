@@ -190,6 +190,12 @@ function readDecreaseLength({ patternText, slots, resolved }: MatchContext): num
     return end! > begin! ? end! - begin! : 0;
 }
 
+// Where a knitter comes to rows 5-8: "Adult sizes: Row 5", or just "Row 5". Their
+// number of times is printed after them, too late to say they should be skipped.
+function fastRowsStart(patternText: string, times: number): number {
+    return [...patternText.slice(0, times).matchAll(/(?:adult\s+sizes:\s*)?\brow\s+5\b/gi)].at(-1)?.index ?? times;
+}
+
 // One size's numbers, or null if they aren't all there or don't add up.
 function readSize(context: MatchContext, position: number): ReadYoke | null {
     const { totalSizes } = context.resolved!;
@@ -279,7 +285,7 @@ export function readCollarYoke(context: MatchContext, pattern: Gauge, knitter: G
 
     const placed = result(placements, [
         [old.collar, fresh.collar], [was.end.total, now.end.total], [was.body, now.body], [was.full, now.full], [was.top, now.top], [was.cuff, now.cuff],
-    ], fast && fresh.fast === 0 ? [{ offset: fast.offset, text: "skip rows 5-8", needed: true }] : []);
+    ], fast && fresh.fast === 0 ? [{ offset: fastRowsStart(context.patternText, fast.offset), text: "skip rows 5-8", needed: true }] : []);
     // Everything from the cast-on to the end of the sleeves is worked out here.
     const last = /bind off all stitches loosely/i.exec(context.patternText.slice(cuff.offset));
     const end = last ? cuff.offset + last.index : context.slots.get(cuff.offset)!.listEnd;
