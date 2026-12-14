@@ -10,7 +10,7 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 const STILL_READING_AFTER_MS = 4000;
 const SIZES_TIMEOUT_MS = 90000;
 const STILL_WORKING_AFTER_MS = 25000;
-const LOST_CONNECTION = 'We lost the connection. Please try again.';
+const RETRY_AFTER_MS = 2000;
 
 // What's known about the chosen pattern's sizes. "unknown" is a pattern with no
 // size list that can be read, or a server that didn't answer: the knitter can
@@ -51,6 +51,30 @@ function downloadName(file: File, size: string, sts: string, rows: string) {
   return [pattern, sizePart, `${sts}x${rows}`].filter(Boolean).join('-') + '.pdf';
 }
 
+class LostConnectionError extends Error {
+  constructor() {
+    super('We lost the connection. Please try again.');
+  }
+}
+
+async function requestRescale(formData: FormData): Promise<Blob> {
+  const response = await fetch(`${API_URL}/api/rescale`, {
+    method: 'POST',
+    body: formData,
+  }).catch(() => { throw new LostConnectionError(); });
+
+  console.log('Response status', response.status, response.headers.get('content-type'));
+  // Sent by the host, not our server, when the server stops partway through.
+  if ([502, 504].includes(response.status)) throw new LostConnectionError();
+  if (!response.ok) {
+    const text = await response.text().catch(() => 'no body');
+    // The backend writes these for the knitter; anything else is a fault.
+    const isForKnitter = [413, 422, 503].includes(response.status);
+    throw new Error(isForKnitter ? text : `Server error: ${response.status} ${text}`);
+  }
+  return response.blob().catch(() => { throw new LostConnectionError(); });
+}
+
 function App() {
   const [pdfFile, setPdfFile] = useState<File | null>(null);
   // Tracked as strings (not numbers) starting empty rather than "0" — a
@@ -63,6 +87,7 @@ function App() {
   // Named when it's made, since the size and gauge can be changed afterwards.
   const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [sizes, setSizes] = useState<Sizes>({ status: 'none' });
@@ -147,23 +172,15 @@ function App() {
       formData.append("knitterGaugeRow", String(knitterGaugeRow));
       formData.append("preferredSize", String(preferredSize));
 
-
-      var response = await fetch(`${API_URL}/api/rescale`, {
-          method: "POST",
-          body: formData,
-      }).catch(() => { throw new Error(LOST_CONNECTION); });
-
-      console.log('Response status', response.status, response.headers.get('content-type'));
-      // Sent by the host, not our server, when the server stops partway through.
-      if ([502, 504].includes(response.status)) throw new Error(LOST_CONNECTION);
-      if (!response.ok) {
-        const text = await response.text().catch(() => 'no body');
-        // The backend writes these for the knitter; anything else is a fault.
-        const isForKnitter = [413, 422, 503].includes(response.status);
-        throw new Error(isForKnitter ? text : `Server error: ${response.status} ${text}`);
-      }
-
-      var pdfBlob = await response.blob().catch(() => { throw new Error(LOST_CONNECTION); });
+      // Render drops requests in progress when a new version goes live, and the
+      // new version can answer straight away, so a lost connection gets one more try.
+      const pdfBlob = await requestRescale(formData).catch(async err => {
+        if (!(err instanceof LostConnectionError)) throw err;
+        console.log('Lost the connection, trying once more');
+        setIsRetrying(true);
+        await new Promise(resolve => setTimeout(resolve, RETRY_AFTER_MS));
+        return requestRescale(formData);
+      });
       var url = URL.createObjectURL(pdfBlob);
       const name = downloadName(pdfFile, preferredSize, knitterGaugeSts, knitterGaugeRow);
       setDownload({ url, name });
@@ -181,6 +198,7 @@ function App() {
       setError(err?.message ?? String(err));
     } finally {
       setLoading(false);
+      setIsRetrying(false);
     }
   }
 
@@ -194,6 +212,7 @@ function App() {
 
   let progress = '';
   if (loading) progress = isSlow ? 'Still working. Long patterns take a little longer.' : 'Reading your pattern and working out the new numbers.';
+  if (isRetrying) progress = 'We lost the connection, so we\'re trying again. This can take another minute.';
 
   return (
     <div className="page">

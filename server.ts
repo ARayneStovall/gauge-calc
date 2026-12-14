@@ -34,7 +34,8 @@ const server = app.listen(port, function () {
 });
 
 // Render sends this when a new version takes over. Without it, Node stops at
-// once and cuts off anyone who is partway through a recalculation.
+// once and cuts off anyone who is partway through a recalculation. Render's free
+// plan drops those connections anyway, so the page also retries once.
 process.on("SIGTERM", function () {
     console.log("Shutting down once current requests finish");
     server.close(() => process.exit(0));
