@@ -2,6 +2,7 @@ import type { PlacedCount, YokeNote } from "./placements.js";
 import { numberAt, toNumberWordLike } from "./numberWords.js";
 import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "./rowRepeats.js";
 import { findYoke } from "./yoke.js";
+import { findMissedNumbers, type MissedNumber } from "./missedNumbers.js";
 import { addsUp, knitBeforeFirstHole, knitToCenterHole, lastStitchesBeforeSecondHole, rescaleArmHoles } from "./armHoles.js";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
@@ -1101,6 +1102,14 @@ export interface StampedPattern {
     pdfBytes: Uint8Array;
     stamps: StampDiagnostic[];
     notes: StampedNote[];
+    // Numbers for the knitter's size still at the pattern's gauge, or null if
+    // the pattern has no sizes to check by (see missedNumbers.ts).
+    missed: MissedOnPage[] | null;
+}
+
+export interface MissedOnPage extends MissedNumber {
+    page: number;
+    sectionName: string;
 }
 
 // The core pipeline: read the pattern's text + per-glyph positions (pdfjs),
@@ -1561,5 +1570,11 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
 
     const isMissingNote = notes.some(note => note.needed && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
     if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse, true);
-    return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes };
+    const missed = findMissedNumbers(matchContext, new Set(stamps.map(stamp => stamp.numberOffset)), { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) }, { sts: knitterGaugeSts, rows: knitterGaugeRow })
+        ?.map(number => ({
+            ...number,
+            page: pageTextInfoArrays.findLastIndex(items => items.some(item => item.offset >= 0 && item.offset <= number.offset)) + 1,
+            sectionName: sectionList[[...rangeByIndex].find(([, range]) => range.start >= 0 && number.offset >= range.start && number.offset < range.end)?.[0] ?? -1]?.name ?? ""
+        })) ?? null;
+    return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes, missed };
 }

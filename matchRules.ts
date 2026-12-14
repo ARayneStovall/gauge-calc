@@ -171,8 +171,8 @@ function isInRepeatContext(text: string, start: number, end: number, type: strin
 // Without this both new numbers were drawn on top of each other. U+FFFD is a
 // ligature the PDF's font can't decode ("s\uFFFDtches"). A row label starting
 // the next instruction ("34 (38, 42) Rows:", "56 Round 1:") isn't a unit.
-const ROW_UNIT_REGEX = /^[\s)\]]*(?:rows?|rounds?|rnds?)\b(?!\s*[:\d])/i;
-const STITCH_UNIT_REGEX = /^[\s)\]]*(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\b/i;
+export const ROW_UNIT_REGEX = /^[\s)\]]*(?:rows?|rounds?|rnds?)\b(?!\s*[:\d])/i;
+export const STITCH_UNIT_REGEX = /^[\s)\]]*(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\b/i;
 
 function hasOtherUnit(text: string, end: number, type: string): boolean {
     const after = text.slice(end, end + 25);
@@ -206,7 +206,7 @@ const SIZE_NAME_REGEX = /^(?:X+[SL]\b|(?:\s?[-–]\s?\d+)?\s?(?:mos?|mths?|month
 // or "S36, M40, L44", which can be size M and a count.
 const MARKER_NAME_REGEX = /(?:^|[^A-Za-z])M$/i;
 
-function isSizeOrMeasurement(text: string, start: number, end: number): boolean {
+export function isSizeOrMeasurement(text: string, start: number, end: number): boolean {
     return SIZE_NAME_REGEX.test(text.slice(end, end + 16)) || NEEDLE_SIZE_REGEX.test(text.slice(Math.max(0, start - 8), start)) || MEASUREMENT_REGEX.test(text.slice(end, end + 12));
 }
 
@@ -256,7 +256,7 @@ function isRowLabel(text: string, start: number, end: number): boolean {
 const STITCH_INSTRUCTION_REGEX = /(?:^|[^A-Za-z])(?:k|p|knit|purl|sl|slip|co|bo|cast\s+on|bind\s+off)\s*$/i;
 const WORKED_ROWS_REGEX = /^[\s)\]]*(?:(?:more|additional|further|extra|plain|even|straight|full|garter|stockinette|stocking|reverse|rib|ribbed|ribbing|stitch)\s+){0,4}(?:rows?|rounds?|rnds?)\b(?!\s*[:\d])/i;
 
-function isStitchInstruction(text: string, start: number, end: number): boolean {
+export function isStitchInstruction(text: string, start: number, end: number): boolean {
     return STITCH_INSTRUCTION_REGEX.test(text.slice(Math.max(0, start - 12), start)) && !WORKED_ROWS_REGEX.test(text.slice(end, end + 60));
 }
 
