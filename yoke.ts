@@ -6,6 +6,7 @@ import { readMeasuredRaglan } from "./measuredRaglan.js";
 import { FEWEST_PLAIN_ROUNDS, Placements, plainRoundsToAdd, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
 import { rescaleCount } from "./rescale.js";
 import { readRibRaglan } from "./ribRaglan.js";
+import { readShortRowRaglan } from "./shortRowRaglan.js";
 import { readSplitBody } from "./splitBody.js";
 import { readVNeckYoke } from "./vNeckYoke.js";
 
@@ -451,5 +452,5 @@ function findSized(context: MatchContext, counts: number[], pattern: Gauge, knit
     const size = context.resolved ?? sizeFromCounts(context, counts);
     if (!size) return null;
     const sized = { ...context, resolved: { ...context.resolved, ...size } as MatchContext["resolved"] };
-    return readMarkedYoke(sized, pattern, knitter) ?? readPanelYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter) ?? readSplitBody(sized, pattern, knitter) ?? readCollarYoke(sized, pattern, knitter) ?? readRibRaglan(sized, pattern, knitter) ?? readChartYoke(sized, pattern, knitter);
+    return readMarkedYoke(sized, pattern, knitter) ?? readPanelYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter) ?? readSplitBody(sized, pattern, knitter) ?? readCollarYoke(sized, pattern, knitter) ?? readRibRaglan(sized, pattern, knitter) ?? readChartYoke(sized, pattern, knitter) ?? readShortRowRaglan(sized, pattern, knitter);
 }

@@ -1459,8 +1459,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             }
         });
 
-        // Numbers written as words are placed by offset, and can be split over
-        // two text items ("nine" + "teen"), so they're laid out across both.
+        // Numbers placed by offset can be split over two text items ("nine" +
+        // "teen", or "7" + "6, 81)"), so they're laid out across both.
         const measureWord = (offset: number, length: number) => {
             const parts = (findWordItems(pageItemInfos, offset, length) ?? []).map(idx => ({ item: textContent.items[idx] as any, start: pageItemInfos[idx]!.offset }));
             const first = parts[0];
@@ -1471,21 +1471,26 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
                 const own = characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), char => font.widthOfTextAtSize(char === "\uFFFD" ? " " : char, fontSize), repeats.get(item));
                 return (i === parts.length - 1 ? own : own.slice(0, -1)).map(x => x + item.transform[4] - first.item.transform[4]);
             });
-            return { str, edges, fontSize, from: offset - first.start, start: first.start, x: first.item.transform[4], y: first.item.transform[5] };
+            return { str, edges, fontSize, from: offset - first.start, start: first.start, isSplit: parts.length > 1, x: first.item.transform[4], y: first.item.transform[5] };
         };
-        for (const { offset, precomputedRescaled, sectionName } of placedTargets) {
+        for (const { offset, numStsPtrn, precomputedRescaled, canBeZero, sectionName } of placedTargets) {
             const word = numberAt(patternText, offset);
-            if (!word || /^\d/.test(word)) continue;
+            if (!word) continue;
+            const isDigits = /^\d/.test(word);
             const measured = measureWord(offset, word.length);
             if (!measured) continue;
+            // Digits in one piece are already done.
+            if (isDigits && (!measured.isSplit || word !== String(numStsPtrn) || !(precomputedRescaled > 0 || canBeZero))) continue;
             const { str, edges, fontSize, from, start, x, y } = measured;
             // A longer word than there's room for goes in as digits.
-            const spelled = toNumberWordLike(precomputedRescaled, word);
+            const spelled = isDigits ? String(precomputedRescaled) : toNumberWordLike(precomputedRescaled, word);
             const text = font.widthOfTextAtSize(spelled, fontSize) <= 1.2 * (edges[from + word.length]! - edges[from]!) ? spelled : String(precomputedRescaled);
             const layout = layoutStamp(str, from, from + word.length, edges, x, y, fontSize, font.widthOfTextAtSize(text, fontSize));
             // Letters like "y" hang lower than digits do.
-            layout.cover.y -= 0.06 * fontSize;
-            layout.cover.height += 0.06 * fontSize;
+            if (!isDigits) {
+                layout.cover.y -= 0.06 * fontSize;
+                layout.cover.height += 0.06 * fontSize;
+            }
             candidates.push({ layout, baselineY: y, stsRescaled: text });
             stamps.push({
                 page: pageIndex,
