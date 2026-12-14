@@ -39,8 +39,8 @@ test("a spelled-out repeat and its total are stamped together or not at all", as
     const both = ["20>12", "nineteen>11"];
     assert.deepEqual((await stampLine("Repeat Round 1 nineteen more times (20 rounds total)")).stamps, both);
     assert.deepEqual((await stampLine("Repeat Round 1 nine", "teen more times (20 rounds total)")).stamps, both);
-    // The total in two pieces, and the word over two lines.
-    assert.deepEqual((await stampLine("Repeat Round 1 nineteen more times (2", "0 rounds total)")).stamps, []);
+    assert.deepEqual((await stampLine("Repeat Round 1 nineteen more times (2", "0 rounds total)")).stamps, both);
+    // The word over two lines.
     assert.deepEqual((await stampLine("Repeat Round 1 twenty-", "\nnine more times (30 rounds total)")).stamps, []);
 });
 
@@ -86,8 +86,8 @@ test("a later mention of a repeat's total agrees with it", async () => {
         assert.deepEqual((await line("knit", after)).stamps, ["60>36", "60>36", "twenty-nine>17"], after);
         assert.deepEqual((await line("k2tog, knit", after)).stamps, [], after);
     }
-    // All or nothing, so a mention in two pieces leaves the repeat as printed.
-    assert.deepEqual((await stampLine("Round 2: knit. Repeat Round 1 nineteen more times (20 rounds total).", "\nWhen 2", "0 rounds have been worked, stop.")).stamps, []);
+    // A mention in two pieces changes with the rest.
+    assert.deepEqual((await stampLine("Round 2: knit. Repeat Round 1 nineteen more times (20 rounds total).", "\nWhen 2", "0 rounds have been worked, stop.")).stamps, ["20>12", "20>12", "nineteen>11"]);
     // Another 60 rounds is its own count.
     assert.deepEqual((await line("k2tog, knit", "Work 60 rounds even.")).stamps, ["60>35"]);
     // After that, 60 could mean either, so it's left to the usual rules.

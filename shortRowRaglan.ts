@@ -17,7 +17,7 @@ type Cuff =
 export interface ShortRowRaglan {
     sleeve: number;
     front: number;
-    // Times the second set of short rows is worked again.
+    // Times the second set of short rows is worked again, which can be none.
     shortRepeats: number;
     // Rounds that increase the sleeves and body, then the body only.
     raglan: number;
@@ -99,6 +99,8 @@ function cuffRounds(shape: Cuff, wrist: number): number[][] {
 const MOST_PER_10_CM = 200;
 // The short rows stay this far apart at the front, as in the biggest size.
 const LEAST_GAP = 2;
+// Further off than this, in cm around, and it isn't the same sweater.
+const MOST_OFF = { neck: 5, body: 3, sleeve: 2 };
 
 export function rescaleShortRowRaglan(old: ShortRowRaglan, shape: RaglanShape, pattern: Gauge, knitter: Gauge): ShortRowRaglan | null {
     if (![pattern, knitter].every(gauge => gauge.sts > 0 && gauge.rows > 0 && gauge.sts <= MOST_PER_10_CM && gauge.rows <= MOST_PER_10_CM)) return null;
@@ -143,7 +145,7 @@ export function rescaleShortRowRaglan(old: ShortRowRaglan, shape: RaglanShape, p
 
     let best: ShortRowRaglan | null = null;
     let bestError = Infinity;
-    for (const shortRepeats of near((old.shortRepeats + 2) * knitter.rows / pattern.rows - 2, 1, 2)) {
+    for (const shortRepeats of near((old.shortRepeats + 2) * knitter.rows / pattern.rows - 2, 1, 2, 0)) {
         const sets = shortRepeats + 2;
         const riseError = (0.7 * deep(2 * sets, was.shortRowRise)) ** 2;
         for (const sleeve of near(old.sleeve * stitches, 3, 4)) for (const front of near(old.front * stitches, 5, 6)) {
@@ -175,6 +177,9 @@ export function rescaleShortRowRaglan(old: ShortRowRaglan, shape: RaglanShape, p
         }
     }
     if (!best) return null;
+    const { castOn, body, top } = raglanCounts(best, shape);
+    const isOff = (count: number, printed: number, most: number) => Math.abs(wide(count, printed)) > most + 1e-9;
+    if (isOff(castOn, was.castOn, MOST_OFF.neck) || isOff(body, was.body, MOST_OFF.body) || isOff(top, was.top, MOST_OFF.sleeve)) return null;
     // The decreases take about as much of the sleeve. 4 to 20 all end in "th".
     const every = Math.round(old.every * (old.decreases + 1) / (best.decreases + 1) * knitter.rows / pattern.rows);
     return { ...best, every: Math.min(20, Math.max(4, every)) };
@@ -347,11 +352,11 @@ export function readShortRowRaglan(context: MatchContext, pattern: Gauge, knitte
     const was = raglanCounts(old, shape);
     const now = raglanCounts(fresh, shape);
     const placements = new Placements();
-    for (const [printed, count] of lines) placements.add(printed, printed.value, count(fresh, now));
+    for (const [printed, count] of lines) placements.addTimes(printed, printed.value, count(fresh, now));
 
     const notes: YokeNote[] = [];
     const depth = collar + now.yokeRows / knitter.rows * 10;
-    if (depth > yokeLength.value + TOO_DEEP) notes.push({ offset: yokeLength.offset, text: `the increases make it about ${depth.toFixed(1)} cm at your gauge` });
+    if (depth > yokeLength.value + TOO_DEEP) notes.push({ offset: yokeLength.offset, text: `the increases make it about ${depth.toFixed(1)} cm at your gauge`, needed: true });
 
     const placed = result(placements, [
         [was.castOn, now.castOn], [was.afterShortRows, now.afterShortRows], [was.raglanTotal, now.raglanTotal], [was.total, now.total],

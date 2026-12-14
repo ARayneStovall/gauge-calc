@@ -104,9 +104,12 @@ function increase(parts: number[], markers: number[], sleeves = true): void {
 test("every size knits out evenly and fits at any likely gauge", () => {
     for (const [i, { old, shape }] of SIZES.entries()) {
         const was = raglanCounts(old, shape);
-        for (let sts = 16; sts <= 28; sts++) for (let rows = Math.round(sts * 1.2); rows <= Math.round(sts * 1.5); rows += 2) {
+        for (let sts = 8; sts <= 40; sts++) for (let rows = Math.round(sts * 1.2); rows <= Math.round(sts * 1.5); rows += 2) {
             const at = `${NAMES[i]}, ${sts}x${rows}`;
             const r = rescaleShortRowRaglan(old, shape, PATTERN, { sts, rows })!;
+            const isLikely = sts >= 16 && sts <= 28;
+            // Very bulky yarn can't always get close.
+            if (!r && sts < 9) continue;
             assert.ok(r, at);
             const c = raglanCounts(r, shape);
             const parts = [c.backStart, r.sleeve, r.front, r.sleeve, c.backEnd];
@@ -136,10 +139,33 @@ test("every size knits out evenly and fits at any likely gauge", () => {
             for (const even of [c.castOn, c.body, c.afterCuff!]) assert.equal(even % 2, 0, at);
             assert.ok(r.every >= 4 && r.every <= 20 && r.cuff.every(n => n >= 2), at);
             const off = (count: number, printed: number) => Math.abs(count / sts - printed / PATTERN.sts) * 10;
-            assert.ok(off(c.body, was.body) < 1.1 && off(c.top, was.top) < 0.8 && off(r.underarm, 8) < 1.1 && off(c.afterCuff!, was.afterCuff!) < 2.1 && off(c.castOn, was.castOn) < 3.4, at);
+            assert.ok(off(c.body, was.body) <= 3.001 && off(c.top, was.top) <= 2.001 && off(c.castOn, was.castOn) <= 5.001, at);
+            if (isLikely) assert.ok(off(c.body, was.body) < 1.1 && off(c.top, was.top) < 0.8 && off(r.underarm, 8) < 1.1 && off(c.afterCuff!, was.afterCuff!) < 2.1 && off(c.castOn, was.castOn) < 3.4, at);
             // The decreases fit in the sleeve.
             assert.ok((r.decreases + 1) * r.every / rows * 10 < 30, at);
         }
+    }
+});
+
+test("with bulky yarn the last short rows may not be worked again", () => {
+    const { old, shape } = SIZES[0]!;
+    const r = rescaleShortRowRaglan(old, shape, PATTERN, { sts: 10, rows: 12 })!;
+    assert.equal(r.shortRepeats, 0);
+    // 50 cm around the neck, where the pattern has 46.
+    assert.equal(raglanCounts(r, shape).castOn, 50);
+    const { from, to } = find(1, { sts: 10, rows: 12 })!;
+    assert.deepEqual([from[6], to[6]], [2, 0]);
+});
+
+test("a sweater that can't be made to fit is left to the general rules", () => {
+    assert.equal(find(1, { sts: 8, rows: 8 }), null);
+    // However odd the gauge, nothing is let through that's far off.
+    for (const { old, shape } of SIZES) for (let sts = 8; sts <= 40; sts += 4) for (const ratio of [0.6, 0.8, 1, 1.1, 1.6, 2]) {
+        const r = rescaleShortRowRaglan(old, shape, PATTERN, { sts, rows: Math.round(sts * ratio) });
+        if (!r) continue;
+        const c = raglanCounts(r, shape), was = raglanCounts(old, shape);
+        const off = (count: number, printed: number) => Math.abs(count / sts - printed / PATTERN.sts) * 10;
+        assert.ok(off(c.castOn, was.castOn) <= 5.001 && off(c.body, was.body) <= 3.001 && off(c.top, was.top) <= 2.001, `${sts} x ${ratio}`);
     }
 });
 
@@ -157,6 +183,8 @@ test("a yoke well past the length it's meant to measure gets a note", () => {
     assert.deepEqual(find(5, PATTERN)!.notes, ["the increases make it about 29.6 cm at your gauge"]);
     const [note] = findResult(5, PATTERN)!.notes;
     assert.ok(TEXT.slice(0, note!.offset).endsWith("yoke measures 20 (22, 24, 26, "));
+    // It goes in the margin if there's no room by the number.
+    assert.equal(note!.needed, true);
 });
 
 test("numbers that don't add up, or weren't expected, are left to the general rules", () => {
@@ -178,8 +206,8 @@ test("a missing or mistyped gauge is left to the general rules", () => {
 });
 
 test("every number worked out is drawn on the page, and nothing else", async () => {
-    const knitter = { sts: 24, rows: 32 };
-    for (const [i, size] of NAMES.entries()) {
+    // XS at the second has "0 more times".
+    for (const knitter of [{ sts: 24, rows: 32 }, { sts: 10, rows: 12 }]) for (const [i, size] of NAMES.entries()) {
         const doc = await PDFDocument.create();
         const font = await doc.embedFont(StandardFonts.Helvetica);
         const other = await doc.embedFont(StandardFonts.HelveticaOblique);
