@@ -99,22 +99,30 @@ function mendLigatures(text: string) {
 
 // Web addresses and the footer some PDF makers print on every page:
 // "TCPDF (www.tcpdf.org)". Each goes with the space before it, so the sentence
-// keeps its own full stop and brackets: "visit www.x.com. Cast on" reads
+// keeps its own full stop and brackets: "visit www.example.com. Cast on" reads
 // "visit. Cast on". An address in brackets goes with its brackets, and so do
-// up to three words beside it, which only point to it: "(see www.x.com)" would
-// otherwise read "(see)". A longer bracket may be an instruction, so it keeps
-// its words and loses only the address.
+// words beside it that only point to it: "(see www.example.com)" would
+// otherwise read "(see)". A bracket with any other word, such as "(or 44 sts,
+// www.example.com)", may be part of the pattern, so it keeps its words and
+// loses only the address.
 const TCPDF_FOOTER = /\s*\bTCPDF\s*\(www\.tcpdf\.org\)/gi;
 const BRACKETED = /\s*\(([^()]*)\)/g;
 const ADDRESS = /(?:https?:\/\/|www\.)/i;
-const MAX_WORDS_BESIDE_ADDRESS = 3;
+const POINTER_WORDS = new Set([
+  'see', 'visit', 'watch', 'video', 'videos', 'tutorial', 'tutorials', 'at', 'on', 'for', 'here',
+  'help', 'more', 'info', 'information', 'details', 'website', 'site', 'blog', 'link', 'the', 'my',
+  'our', 'a', 'find', 'check', 'out', 'go', 'to', 'also', 'and', 'or',
+]);
 const PAGE_CLUTTER = /\s*\b(?:https?:\/\/|www\.)[^\s()]*[^\s().,;:!?]/gi;
 
 function dropAddressBrackets(text: string) {
   return text.replace(BRACKETED, (bracket, inside: string) => {
     if (!ADDRESS.test(inside)) return bracket;
-    const words = inside.split(/\s+/).filter(word => word && !ADDRESS.test(word));
-    return words.length <= MAX_WORDS_BESIDE_ADDRESS ? '' : bracket;
+    const words = inside.split(/\s+/)
+      .filter(word => !ADDRESS.test(word))
+      .map(word => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
+      .filter(word => word);
+    return words.every(word => POINTER_WORDS.has(word)) ? '' : bracket;
   });
 }
 
