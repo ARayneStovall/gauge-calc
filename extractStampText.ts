@@ -565,11 +565,16 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
         targets.push(target(fitted.printedCount, fitted.statedCount, "shaping_event_count", true));
         if (fitted.intervalRows !== fitted.printedInterval) {
             // "every 7th", or "Work 6 rounds" between decrease rounds worked
-            // every 7th: whichever alignShapingEnds() found on the page, or
-            // both if it wasn't run.
+            // every 7th, whichever alignShapingEnds() found on the page. Plain
+            // rounds are stamped only where it found them, with the "these 7
+            // rounds" after them: "Work 6 rounds" is too common to look for.
             const wording = section.shaping_wording?.[phaseIndex];
+            const found = section.shaping_offsets?.[phaseIndex] ?? {};
             if (wording !== "plain") targets.push(target(fitted.printedInterval, fitted.intervalRows, "shaping_interval"));
-            if (wording !== "every") targets.push(target(fitted.printedInterval - 1, fitted.intervalRows - 1, "shaping_plain_rows"));
+            if (wording === "plain" && found.plain !== undefined) {
+                targets.push({ ...target(fitted.printedInterval - 1, fitted.intervalRows - 1, "shaping_plain_rows"), offset: found.plain });
+                if (found.repeat !== undefined) targets.push({ ...target(fitted.printedInterval, fitted.intervalRows, "shaping_repeat_rows"), offset: found.repeat });
+            }
         }
     });
     return targets.filter((target) => !(target.precomputedRescaled === 0 && target.numStsPtrn !== 0 && !target.canBeZero));
@@ -589,53 +594,96 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
         if (section.new_start_count === undefined && previous?.new_stitch_count !== undefined && Number(previous.stitch_count) === Number(phases[0].start_stitch_count)) {
             section.new_start_count = previous.new_stitch_count;
         }
-        const fitted = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows);
+        const rawEnd = Number(section.stitch_count);
+        const following = (next: number) => next < sections.length && Number(sections[next].stitch_count) === rawEnd;
+        // A part worked on the count the shaping ends on, already settled (a
+        // cuff's rib), is where the shaping has to land, if it can.
+        let fitted: Array<FittedPhase | null> = [];
+        if (section.new_stitch_count === undefined) {
+            for (let next = index + 1; following(next); next++) {
+                if (sections[next].new_stitch_count === undefined) continue;
+                section.new_stitch_count = sections[next].new_stitch_count;
+                fitted = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows);
+                if (!fitted[fitted.length - 1]) delete section.new_stitch_count;
+                break;
+            }
+        }
+        if (section.new_stitch_count === undefined) fitted = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows);
         const last = fitted[fitted.length - 1];
         if (last && section.new_stitch_count === undefined) {
-            const rawEnd = Number(section.stitch_count);
             section.new_stitch_count = last.newEnd;
-            for (let next = index + 1; next < sections.length && Number(sections[next].stitch_count) === rawEnd && sections[next].new_stitch_count === undefined; next++) {
+            for (let next = index + 1; following(next) && sections[next].new_stitch_count === undefined; next++) {
                 sections[next].new_stitch_count = last.newEnd;
             }
         }
-        section.shaping_wording = fitted.map(phase => {
+        const range = ranges.get(index);
+        // Each phase is looked for after the one before it, so two phases with
+        // the same spacing aren't both found at the first.
+        let from = range?.start ?? 0;
+        const found = fitted.map(phase => {
             if (!phase) return null;
-            if (findPrintedOffset(phase.printedInterval, "shaping_interval", ranges.get(index), context) !== undefined) return "every";
-            if (findPrintedOffset(phase.printedInterval - 1, "shaping_plain_rows", ranges.get(index), context) !== undefined) return "plain";
-            return null;
+            const every = findPrintedOffset(phase.printedInterval, "shaping_interval", range, context, from);
+            const plain = every === undefined ? findPrintedOffset(phase.printedInterval - 1, "shaping_plain_rows", range, context, from) : undefined;
+            const repeat = plain !== undefined ? findPrintedOffset(phase.printedInterval, "shaping_repeat_rows", range, context, plain + 1) : undefined;
+            const times = findPrintedOffset(phase.printedCount, "shaping_event_count", range, context, from);
+            const at = every ?? plain;
+            if (at !== undefined) from = at + 1;
+            return { every, plain, repeat, times };
         });
+        section.shaping_wording = found.map(f => f?.every !== undefined ? "every" : f?.plain !== undefined ? "plain" : null);
+        section.shaping_offsets = found.map(f => ({ plain: f?.plain, repeat: f?.repeat }));
         fitted.forEach((phase, phaseIndex) => {
-            const wording = section.shaping_wording[phaseIndex];
-            if (!phase?.mix || !wording) return;
-            const printed = wording === "every" ? phase.printedInterval : phase.printedInterval - 1;
-            const at = findPrintedOffset(printed, wording === "every" ? "shaping_interval" : "shaping_plain_rows", ranges.get(index), context)!;
+            const f = found[phaseIndex];
+            if (!phase?.mix || !f) return;
+            // With neither wording found, the note goes by the count.
+            const at = f.every ?? f.plain ?? f.times;
+            if (at === undefined) return;
+            const printed = f.every !== undefined ? phase.printedInterval : f.plain !== undefined ? phase.printedInterval - 1 : phase.printedCount;
             const after = context.patternText.slice(context.slots.get(at)?.listEnd ?? at + String(printed).length).slice(0, 20);
-            const unit = /^(?:st|nd|rd|th)?[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rnds?)\b/i.test(after) ? "round" : "row";
-            // Counted like the stamped count: one the page has already worked
-            // isn't in it, so it comes off the spacing used most.
-            const { longer, shorter } = phase.mix;
-            const worked = Math.max(0, phase.unstated);
-            const [longerTimes, shorterTimes] = longer.times >= shorter.times ? [longer.times - worked, shorter.times] : [longer.times, shorter.times - worked];
-            const first = worked > 0 ? `After the first ${phase.decreasing ? "decrease" : "increase"}, ` : "";
-            const verb = phase.decreasing ? "decrease" : "increase";
-            const text = wording === "every"
-                ? `${first}${verb} every ${ordinal(longer.interval)} ${unit} ${longerTimes} times and every ${ordinal(shorter.interval)} ${unit} ${shorterTimes} times, mixed evenly`
-                : `${first}${first ? "w" : "Between " + verb + "s, w"}ork ${plural(longer.interval - 1, unit)} ${longerTimes} times and ${plural(shorter.interval - 1, unit)} ${shorterTimes} times, mixed evenly`;
-            notes.push({ offset: at, needed: true, text: text[0]!.toUpperCase() + text.slice(1) });
+            const inRounds = (f.every ?? f.plain) !== undefined
+                ? /^(?:st|nd|rd|th)?[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rnds?)\b/i.test(after)
+                : /\b(?:rounds?|rnds?)\b/i.test(context.patternText.slice(range!.start, range!.end));
+            notes.push({ offset: at, needed: true, text: mixNote(phase, inRounds ? "round" : "row", f.plain !== undefined) });
         });
     });
     return { sections, notes };
+}
+
+// "Decrease every 7th row 8 times and every 6th row 3 times, mixed evenly",
+// or "Between decreases, work 6 rounds 8 times and 5 rounds 3 times" where the
+// page gives the plain rounds. Counted like the stamped count: a decrease the
+// page has already worked isn't in it, so it comes off the spacing used most.
+export function mixNote(phase: FittedPhase, unit: string, asPlain: boolean): string {
+    const { longer, shorter } = phase.mix!;
+    const spacings = longer.times >= shorter.times ? [{ ...longer }, { ...shorter }] : [{ ...shorter }, { ...longer }];
+    let left = phase.eventCount - phase.statedCount;
+    for (const spacing of spacings) {
+        const off = Math.min(left, spacing.times);
+        spacing.times -= off;
+        left -= off;
+    }
+    const shown = spacings.filter(spacing => spacing.times > 0).sort((a, b) => b.interval - a.interval);
+    const verb = phase.decreasing ? "decrease" : "increase";
+    const first = phase.eventCount > phase.statedCount ? `After the first ${verb}, ` : "";
+    const times = (count: number) => `${count} time${count === 1 ? "" : "s"}`;
+    const mixed = shown.length > 1 ? ", mixed evenly" : "";
+    // "work 0 rounds" can't be followed, so every row or round is written out.
+    const plain = asPlain && shown.every(spacing => spacing.interval > 1);
+    const text = plain
+        ? `${first}${first ? "w" : `Between ${verb}s, w`}ork ${shown.map(s => `${plural(s.interval - 1, unit)} ${times(s.times)}`).join(" and ")}${mixed}`
+        : `${first}${verb} ${shown.map(s => `every ${s.interval === 1 ? "" : ordinal(s.interval) + " "}${unit} ${times(s.times)}`).join(" and ")}${mixed}`;
+    return text[0]!.toUpperCase() + text.slice(1);
 }
 
 const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"}`;
 
 // Where a number is first printed in a section's range, in a spot the stamper
 // would accept for that type.
-function findPrintedOffset(value: number, type: string, range: { start: number; end: number } | undefined, context: MatchContext): number | undefined {
+function findPrintedOffset(value: number, type: string, range: { start: number; end: number } | undefined, context: MatchContext, from = range?.start ?? 0): number | undefined {
     if (!range || !Number.isFinite(value) || value <= 1) return undefined;
     const { patternText } = context;
     const numberText = String(value);
-    for (let at = patternText.indexOf(numberText, range.start); at !== -1 && at < range.end; at = patternText.indexOf(numberText, at + 1)) {
+    for (let at = patternText.indexOf(numberText, Math.max(range.start, from)); at !== -1 && at < range.end; at = patternText.indexOf(numberText, at + 1)) {
         if (isAcceptableMatch(context, at, numberText, type)) return at;
     }
     return undefined;
