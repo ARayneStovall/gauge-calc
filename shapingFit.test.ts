@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fitShaping, ordinal, type ShapingPhaseIn } from "./rescale.js";
-import { alignShapingEnds, buildShapingTargets, findItemStamps, fitSectionShaping, spacingNote as mixNoteFor } from "./extractStampText.js";
+import { alignShapingEnds, buildShapingTargets, findItemStamps, fitSectionShaping, spacingNote as mixNoteFor, stampedText } from "./extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "./matchRules.js";
 
 const phase = (over: Partial<ShapingPhaseIn>): ShapingPhaseIn => ({
@@ -317,4 +317,61 @@ test("a round label isn't plain rounds", () => {
     for (const text of ["Decrease round done. Work 6 Rounds: k all sts.", "Decrease round done. Work 6 rounds 1-6 of chart."]) {
         assert.equal(findItemStamps([plain], text, 0, new Map([[0, { start: 0, end: text.length }]]), flaxContext(text)).length, 0, text);
     }
+});
+
+const plainContext = (text: string): MatchContext => ({ patternText: text, slots: findSizeListSlots(text), resolved: null as any });
+const whole = (text: string) => new Map([[0, { start: 0, end: text.length }]]);
+
+test("a shaping note with no room doesn't send the pattern back through the yoke", () => {
+    const text = "Decrease 1 st at each end of every 7th row 8 times. 38 sts.";
+    const { notes } = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, whole(text), plainContext(text));
+    assert.equal(notes[0]!.needed, true);
+    assert.equal(notes[0]!.noRetry, true);
+});
+
+test("'every 7th' that drops to every round gets a note, not 'every 1th'", () => {
+    const text = "Dec 1 st at each end of every 7th round 8 times. 38 sts.";
+    const { sections: [section], notes } = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 29, rows: 6 }, whole(text), plainContext(text));
+    assert.ok(!buildShapingTargets(section, 0, 18, 29, 24, 6).some(t => t.type === "shaping_interval"));
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0]!.text, "Decrease every round 13 times");
+    assert.equal(notes[0]!.offset, text.indexOf("7th"));
+});
+
+test("plain rounds with no 'these N rounds' after them aren't stamped; a note gives the spacing", () => {
+    const text = "Crown Decreases: Knit 6 rounds even. Dec rnd: *k6, k2tog*; knit 6 rounds. Work these steps 8 times in all.";
+    const { sections: [section], notes } = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 28 }, whole(text), plainContext(text));
+    const types = buildShapingTargets(section, 0, 18, 18, 24, 28).map(t => t.type);
+    assert.ok(!types.includes("shaping_plain_rows") && !types.includes("shaping_interval"));
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0]!.offset, text.indexOf("8 times"));
+    assert.equal(notes[0]!.text, "Between decreases, work 7 rounds 8 times");
+});
+
+test("a later part that shapes to the same count keeps its own end", () => {
+    const text = "Dec every 7th row 8 times. 38 sts.";
+    const front = { name: "Front", stitch_count: 38, repeat_multiple: 1, row_count: 0, shaping_phases: [{ start_stitch_count: 50, stitches_per_event: 3, event_count: 4, interval_rows: 4 }] };
+    const [, after] = alignShapingEnds([sleeve(), front], { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, new Map([[0, { start: 0, end: text.length }]]), plainContext(text)).sections;
+    assert.notEqual(fitSectionShaping(after, 18, 24, 24, 32)[0], null);
+});
+
+test("a note with every decrease already worked is left out", () => {
+    assert.equal(mixNoteFor(mixed({ eventCount: 1, statedCount: 0, unstated: 1, intervalRows: 1, mix: undefined }), "round", false), "");
+});
+
+test("plain rounds that drop to one get a note, not 'Work 1 rounds'", () => {
+    const ranges = whole(FLAX);
+    const { sections: [section], notes } = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 7 }, ranges, flaxContext());
+    assert.ok(!buildShapingTargets(section, 0, 18, 18, 24, 7).some(t => t.type === "shaping_plain_rows" || t.type === "shaping_repeat_rows"));
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0]!.text, "Between decreases, work 1 round 8 times");
+});
+
+test("an ordinal is stamped with its new ending", () => {
+    assert.deepEqual(stampedText("every 4th row", 6, "4", 3), { text: "3rd", length: 3 });
+    assert.deepEqual(stampedText("every 3rd row", 6, "3", 4), { text: "4th", length: 3 });
+    assert.deepEqual(stampedText("every 10th row", 6, "10", 12), { text: "12th", length: 4 });
+    assert.deepEqual(stampedText("every 4 rows", 6, "4", 3), { text: "3", length: 1 });
+    // "4 sts" isn't an ordinal.
+    assert.deepEqual(stampedText("k4 sts", 1, "4", 3), { text: "3", length: 1 });
 });

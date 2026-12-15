@@ -572,11 +572,12 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
             // rounds" after them: "Work 6 rounds" is too common to look for.
             const wording = section.shaping_wording?.[phaseIndex];
             const found = section.shaping_offsets?.[phaseIndex] ?? {};
-            if (wording !== "plain") targets.push(target(fitted.printedInterval, fitted.intervalRows, "shaping_interval"));
-            // Every round can't be written as "Work 0 rounds": a note says it.
-            if (wording === "plain" && found.plain !== undefined && fitted.intervalRows > 1) {
+            // "every 1st round" and "Work 0 rounds" or "Work 1 rounds" aren't
+            // stamped: a note says it (see hasSpacingNote).
+            if (wording !== "plain" && fitted.intervalRows > 1) targets.push(target(fitted.printedInterval, fitted.intervalRows, "shaping_interval"));
+            if (wording === "plain" && found.plain !== undefined && fitted.intervalRows > 2) {
                 targets.push({ ...target(fitted.printedInterval - 1, fitted.intervalRows - 1, "shaping_plain_rows"), offset: found.plain });
-                if (found.repeat !== undefined) targets.push({ ...target(fitted.printedInterval, fitted.intervalRows, "shaping_repeat_rows"), offset: found.repeat });
+                targets.push({ ...target(fitted.printedInterval, fitted.intervalRows, "shaping_repeat_rows"), offset: found.repeat });
             }
         }
     });
@@ -598,7 +599,10 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
             section.new_start_count = previous.new_stitch_count;
         }
         const rawEnd = Number(section.stitch_count);
-        const following = (next: number) => next < sections.length && Number(sections[next].stitch_count) === rawEnd;
+        // Parts after it worked on its end count, not ones that shape to the
+        // same count from somewhere else.
+        const following = (next: number) => next < sections.length && Number(sections[next].stitch_count) === rawEnd
+            && !(Array.isArray(sections[next].shaping_phases) && sections[next].shaping_phases.length);
         // A part worked on the count the shaping ends on, already settled (a
         // cuff's rib), is where the shaping has to land, if it can.
         // The parts after it that take its end, and their stitch patterns.
@@ -639,21 +643,22 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
                 const repeat = findPrintedOffset(phase.printedInterval, "shaping_repeat_rows", range, context, at + 1);
                 return repeat !== undefined && repeat - at <= REPEAT_REACH ? repeat : undefined;
             };
-            // The one nearest its "these 7 rounds", or the first if none has one.
+            // The one nearest its "these 7 rounds". With none, which "Work 6
+            // rounds" is meant can't be told (even rounds before a crown, say),
+            // so none is stamped and a note gives the spacing.
             const withRepeat = plains.filter(at => repeatAfter(at) !== undefined);
-            const plain = withRepeat.length ? withRepeat.reduce((best, at) => repeatAfter(at)! - at < repeatAfter(best)! - best ? at : best) : plains[0];
+            const plain = withRepeat.length ? withRepeat.reduce((best, at) => repeatAfter(at)! - at < repeatAfter(best)! - best ? at : best) : undefined;
             const repeat = plain !== undefined ? repeatAfter(plain) : undefined;
             const times = findPrintedOffset(phase.printedCount, "shaping_event_count", range, context, from);
             const at = every ?? plain;
             if (at !== undefined) from = at + 1;
-            return { every, plain, repeat, times };
+            return { every, plain, repeat, times, wording: every !== undefined ? "every" : plains.length ? "plain" : null };
         });
-        section.shaping_wording = found.map(f => f?.every !== undefined ? "every" : f?.plain !== undefined ? "plain" : null);
+        section.shaping_wording = found.map(f => f?.wording ?? null);
         section.shaping_offsets = found.map(f => ({ plain: f?.plain, repeat: f?.repeat }));
         fitted.forEach((phase, phaseIndex) => {
             const f = found[phaseIndex];
-            const everyRound = f?.plain !== undefined && phase?.intervalRows === 1 && phase.printedInterval !== 1;
-            if (!phase || !f || !(phase.mix || everyRound)) return;
+            if (!phase || !f || !hasSpacingNote(phase, f.wording, f.plain !== undefined)) return;
             // With neither wording found, the note goes by the count.
             const at = f.every ?? f.plain ?? f.times;
             if (at === undefined) return;
@@ -662,10 +667,21 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
             const inRounds = (f.every ?? f.plain) !== undefined
                 ? /^(?:st|nd|rd|th)?[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rnds?)\b/i.test(after)
                 : /\b(?:rounds?|rnds?)\b/i.test(context.patternText.slice(range!.start, range!.end));
-            notes.push({ offset: at, needed: true, text: spacingNote(phase, inRounds ? "round" : "row", f.plain !== undefined) });
+            const text = spacingNote(phase, inRounds ? "round" : "row", f.wording === "plain");
+            // Keeping a yoke's rows doesn't make room for it (see stampPattern).
+            if (text) notes.push({ offset: at, needed: true, noRetry: true, text });
         });
     });
     return { sections, notes };
+}
+
+// Whether a phase's spacing needs a note: two spacings, or one that can't be
+// stamped ("every 1st round", "Work 0 rounds", "Work 1 rounds", or plain
+// rounds that couldn't be told apart from others).
+function hasSpacingNote(phase: FittedPhase, wording: string | null, plainFound: boolean): boolean {
+    if (phase.mix) return true;
+    if (phase.intervalRows === phase.printedInterval) return false;
+    return phase.intervalRows === 1 || (wording === "plain" && (!plainFound || phase.intervalRows === 2));
 }
 
 // "Decrease every 7th row 8 times and every 6th row 3 times, mixed evenly",
@@ -683,6 +699,8 @@ export function spacingNote(phase: FittedPhase, unit: string, asPlain: boolean):
         left -= off;
     }
     const shown = spacings.filter(spacing => spacing.times > 0).sort((a, b) => b.interval - a.interval);
+    // Every one already worked on the page: nothing to say.
+    if (!shown.length) return "";
     const verb = phase.decreasing ? "decrease" : "increase";
     const first = phase.eventCount > phase.statedCount ? `After the first ${verb}, ` : "";
     const times = (count: number) => `${count} time${count === 1 ? "" : "s"}`;
@@ -693,6 +711,13 @@ export function spacingNote(phase: FittedPhase, unit: string, asPlain: boolean):
         ? `${first}${first ? "w" : `Between ${verb}s, w`}ork ${shown.map(s => `${plural(s.interval - 1, unit)} ${times(s.times)}`).join(" and ")}${mixed}`
         : `${first}${verb} ${shown.map(s => `every ${s.interval === 1 ? "" : ordinal(s.interval) + " "}${unit} ${times(s.times)}`).join(" and ")}${mixed}`;
     return text[0]!.toUpperCase() + text.slice(1);
+}
+
+// What's drawn over a number, and how much of the text it covers: "every
+// 4th" becomes "every 3rd", not "every 3th", so the ending goes with it.
+export function stampedText(str: string, index: number, numberText: string, rescaled: number): { text: string; length: number } {
+    const suffix = /^(?:st|nd|rd|th)\b/i.exec(str.slice(index + numberText.length))?.[0];
+    return suffix ? { text: ordinal(rescaled), length: numberText.length + suffix.length } : { text: String(rescaled), length: numberText.length };
 }
 
 const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"}`;
@@ -1653,12 +1678,13 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
                 // coordinate space, which pdf-lib shares).
                 const fontSize = Math.hypot(item.transform[0], item.transform[1]) || Math.abs(item.transform[3]) || 10;
                 const originalNumberText = String(target.numStsPtrn);
+                const { text: drawnText, length: replacedLength } = stampedText(str, substringIndex, originalNumberText, stsRescaled);
                 const layout = layoutStamp(
-                    str, substringIndex, substringIndex + originalNumberText.length,
+                    str, substringIndex, substringIndex + replacedLength,
                     characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), char => font.widthOfTextAtSize(char === "\uFFFD" ? " " : char, fontSize), repeats.get(item)),
-                    item.transform[4], item.transform[5], fontSize, font.widthOfTextAtSize(String(stsRescaled), fontSize)
+                    item.transform[4], item.transform[5], fontSize, font.widthOfTextAtSize(drawnText, fontSize)
                 );
-                candidates.push({ layout, baselineY: item.transform[5], stsRescaled });
+                candidates.push({ layout, baselineY: item.transform[5], stsRescaled: drawnText });
                 stamps.push({
                     page: pageIndex,
                     text: str,
@@ -1767,7 +1793,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         }
     }
 
-    const isMissingNote = notes.some(note => note.needed && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
+    const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
     if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse, true);
     // In a stretch that was worked out as a whole, a number that isn't placed was
     // left alone on purpose. One that was placed should have been stamped.
