@@ -232,6 +232,25 @@ function describe(text: string, number: OwnNumber, all: OwnNumber[]): { text: st
     return { text: head + result.slice(textIndex).replace(/\s+/g, " ").trimEnd(), textIndex: head.length };
 }
 
+const CLUTTER_REGEX = /(?:https?:\/\/|www\.)\S+\s*|\s\|\s/g;
+
+// The words around any number in the pattern, for the results page. A number in
+// the knitter's place in a size list gets the same words as a missed one would.
+export function wordsAround(context: MatchContext): (offset: number, original: string) => { text: string; textIndex: number } {
+    const { patternText: text, resolved } = context;
+    const own = resolved ? findOwnNumbers(text, context.slots, resolved) : [];
+    return (offset, original) => {
+        const number = own.find(n => offset >= n.offset && offset < n.offset + n.original.length);
+        const alone = { offset, original, listStart: offset, listEnd: offset + original.length };
+        const words = number ? describe(text, number, own) : describe(text, alone, [alone]);
+        const textIndex = words.textIndex + (number ? offset - number.offset : 0);
+        // Page headers and links can run into the first sentence on a page.
+        const clutter = [...words.text.slice(0, textIndex).matchAll(CLUTTER_REGEX)].at(-1);
+        const cut = clutter ? clutter.index + clutter[0].length : 0;
+        return { text: words.text.slice(cut), textIndex: textIndex - cut };
+    };
+}
+
 // `stamped` has the offset of every number that was redrawn, changed or not, and
 // `kept` says which others were left as they are on purpose. Null if the pattern
 // has no size list to go by.

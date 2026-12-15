@@ -53,7 +53,7 @@ With both running, open the frontend in your browser, upload a pattern PDF, ente
 The frontend (static) and backend (needs a running Node process + your Gemini API key kept secret) are hosted separately, both on free tiers.
 
 **Backend — [Render](https://render.com):**
-1. New → Blueprint, connect this repo. Render will read `render.yaml` and set up the build (`npm install --include=dev && npm run build`) and start (`npm start`) commands automatically.
+1. New → Blueprint, connect this repo. Render will read `render.yaml` and set up the build (`npm install --include=dev && npm run build`) and start (`node server.js`) commands automatically.
 2. When prompted for env vars, set `GEMINI_API_KEY` (required) and `FRONTEND_ORIGIN` (optional — the deployed frontend's URL, once you have it, to restrict CORS instead of allowing any origin). When set, CORS also automatically allows any Vercel preview URL for this same project (matched by a `gaugecalculator-*.vercel.app` pattern in `server.ts`) so preview deployments can hit the same shared backend — update that pattern if you rename the Vercel project.
 3. Note the resulting service URL (`https://<name>.onrender.com`) — the frontend needs it.
 
@@ -86,7 +86,7 @@ Free tier caveats: the service spins down after inactivity, so the first request
 - `savedParses.ts` — finds the parses saved in a `scoreRuns/` or `testRuns/` folder, by pattern and size.
 - `promptingGemini.ts` — sends pattern text to Gemini and returns structured gauge/section data.
 - `extractStampText.ts` — the core pipeline: extracts text + positions, calls the parser, matches each section to its location in the text, rescales, and stamps the corrected numbers onto the PDF. `stampPattern` does the work and returns the PDF with a list of every number and note drawn on it; `extractAndStamp` returns just the PDF, and `extractStampDiagnostics` just the numbers.
-- `server.ts` — Express API exposing the pipeline over HTTP: `/api/sizes` lists a pattern's sizes as soon as it's chosen, and `/api/rescale` returns the stamped PDF.
+- `server.ts` — Express API exposing the pipeline over HTTP: `/api/sizes` lists a pattern's sizes as soon as it's chosen, and `/api/rescale` returns the stamped PDF. Sent `withResults=1`, it returns a multipart reply with the PDF and a summary for the results page (each change with the pattern's own words, the notes, and the parts with missed numbers), and knitter messages as JSON.
 - `frontend/` — React upload form and download flow.
 - `scripts/` — CLI tooling for testing against `samplePatterns/` without going through the UI (see below).
 
