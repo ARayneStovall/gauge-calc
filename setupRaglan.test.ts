@@ -30,9 +30,9 @@ const TEXT = [
 ].join(" ");
 const PATTERN = { sts: 15, rows: 21 };
 const NAMES = ["XS", "S", "M", "L", "XL", "2XL"];
-// Set up for each back half and sleeve, increase rounds, underarm. 2XL prints an
-// underarm of 10, but its body of 168 needs 8.
-const SIZES: SetupRaglan[] = [[10, 4, 16], [11, 6, 17], [12, 6, 18], [13, 8, 19], [14, 8, 20], [15, 8, 22]]
+// Set up for each back half and sleeve, increase rounds, underarm, XS to XL. 2XL
+// prints an underarm of 10, which doesn't make its body of 168.
+const SIZES: SetupRaglan[] = [[10, 4, 16], [11, 6, 17], [12, 6, 18], [13, 8, 19], [14, 8, 20]]
     .map(([part, underarm, increaseRounds]) => ({ back: part!, sleeve: part!, increaseRounds: increaseRounds!, underarm: underarm! }));
 const XXL = 6;
 
@@ -65,7 +65,6 @@ test("matches the approved gauge table", () => {
         [3, 18, 25, 92, 15, 14, 21, 260, 36, 56, 72, 8, 164],
         [4, 18, 25, 98, 16, 15, 23, 282, 39, 61, 78, 8, 176],
         [5, 18, 25, 106, 17, 17, 24, 298, 41, 65, 82, 10, 188],
-        [6, 18, 25, 114, 18, 19, 26, 322, 44, 71, 88, 10, 200],
         [2, 12, 17, 56, 9, 8, 14, 168, 23, 36, 46, 4, 104],
         [2, 14, 20, 64, 10, 10, 16, 192, 26, 42, 52, 6, 120],
         [2, 15, 21, 70, 11, 11, 17, 206, 28, 45, 56, 6, 128],
@@ -82,25 +81,17 @@ test("matches the approved gauge table", () => {
     }
 });
 
-test("nothing changes at the pattern's own gauge but 2XL's misprinted underarm", () => {
-    for (let size = 1; size <= 6; size++) {
-        const { from, to, notes } = find(size, PATTERN)!;
-        assert.deepEqual(rescaleSetupRaglan(SIZES[size - 1]!, PATTERN, PATTERN), SIZES[size - 1]);
-        if (size === XXL) {
-            assert.deepEqual(to, from.map(n => n === 10 ? 8 : n));
-            assert.equal(from.filter(n => n === 10).length, 4);
-            assert.deepEqual(notes.map(n => n.text), ["the pattern's 10 should be 8 to make its 168 sts"]);
-        } else {
-            assert.deepEqual(to, from, NAMES[size - 1]!);
-            assert.deepEqual(notes, []);
-        }
+test("nothing changes at the pattern's own gauge", () => {
+    for (const [i, old] of SIZES.entries()) {
+        const { from, to, notes } = find(i + 1, PATTERN)!;
+        assert.deepEqual(rescaleSetupRaglan(old, PATTERN, PATTERN), old);
+        assert.deepEqual(to, from, NAMES[i]!);
+        assert.deepEqual(notes, []);
     }
 });
 
-test("2XL's body is sized from its printed 168", () => {
-    const { from, to } = find(XXL, { sts: 18, rows: 25 })!;
-    assert.equal(to[from.indexOf(168)], 200);
-    assert.deepEqual(from.map((n, i) => n === 10 ? to[i] : null).filter(n => n !== null), [10, 10, 10, 10]);
+test("2XL, whose printed numbers don't add up, is left to the general rules", () => {
+    for (const knitter of [PATTERN, { sts: 18, rows: 25 }, { sts: 12, rows: 17 }]) assert.equal(findResult(XXL, knitter), null);
 });
 
 test("every size knits out evenly and fits at any likely gauge", () => {
@@ -139,8 +130,8 @@ test("numbers that don't add up, or weren't expected, are left to the general ru
         ["Knit 27 (29, 31", "Knit 27 (30, 31"], ["CO 4 (6, 6, 8, 8, 10) sts, knit 54", "CO 4 (8, 6, 8, 8, 10) sts, knit 54"], ["knit 54 (58, 62", "knit 54 (60, 62"],
         ["116 (128, 136", "116 (130, 136"], ["Move the 42 (45, 48", "Move the 42 (46, 48"], ["knit 4 (6, 6, 8, 8, 10 sts", "knit 4 (8, 6, 8, 8, 10 sts"],
         ["between the 4 (6, 6", "between the 4 (8, 6"], ["knit 64 (70, 76", "knit 64 (72, 76"],
-        // In another size than the knitter's.
-        ["116 (128, 136, 148, 156, 168)", "116 (128, 136, 148, 156, 170)"], ["CO 4 (6, 6, 8, 8, 10) sts, knit 54", "CO 4 (6, 6, 8, 8, 8) sts, knit 54"],
+        // In another size than the knitter's, on top of 2XL's.
+        ["116 (128, 136, 148, 156, 168)", "116 (128, 136, 148, 158, 168)"], ["CO 4 (6, 6, 8, 8, 10) sts, knit 54", "CO 4 (6, 6, 8, 6, 10) sts, knit 54"],
         // Something new.
         ["Place a stm at the beginning of round.", "Place a stm at the beginning of round. Knit 3 rounds."], ["This will be your beginning of round.", "This will be your beginning of round. Knit 5 rounds."],
     ] as const) {
@@ -154,7 +145,7 @@ test("a missing or mistyped gauge is left to the general rules", () => {
 });
 
 test("every number worked out is drawn on the page, and nothing else", async () => {
-    for (const knitter of [{ sts: 18, rows: 25 }, { sts: 12, rows: 17 }]) for (const [i, size] of NAMES.entries()) {
+    for (const knitter of [{ sts: 18, rows: 25 }, { sts: 12, rows: 17 }]) for (const [i, size] of NAMES.slice(0, SIZES.length).entries()) {
         const doc = await PDFDocument.create();
         const font = await doc.embedFont(StandardFonts.Helvetica);
         const page = doc.addPage([3000, 1600]);
