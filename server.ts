@@ -1,5 +1,6 @@
 import express from "express";
-import { checkPreferredSize, extractAndStamp, InsufficientPatternTextError, readPatternSizes, UnknownSizeError } from "./extractStampText.js";
+import { randomUUID } from "node:crypto";
+import { checkPreferredSize, describeResults, InsufficientPatternTextError, stampPattern, readPatternSizes, UnknownSizeError } from "./extractStampText.js";
 import cors from "cors";
 import multer from "multer";
 // Uploaded files are buffered fully into memory (see extractAndStamp), so an
@@ -72,6 +73,30 @@ app.post("/api/sizes", upload.single("pdf"), async function (req, res) {
 // gauge-adjusted numbers stamped over the originals. The uploaded file never
 // touches disk — multer keeps it in memory and it's passed straight through
 // to extractAndStamp.
+// The PDF and what changed in it, as one multipart response the page reads
+// with Response.formData(). Only sent when the page asks for it, so a page
+// from before this still gets a plain PDF.
+function sendWithResults(res: express.Response, pdfBytes: Uint8Array, results: unknown) {
+    const boundary = `gaugeCalc-${randomUUID()}`;
+    const part = (headers: string) => Buffer.from(`--${boundary}\r\n${headers}\r\n\r\n`);
+    res.set("Content-Type", `multipart/form-data; boundary=${boundary}`);
+    res.send(Buffer.concat([
+        part(`Content-Disposition: form-data; name="results"\r\nContent-Type: application/json`),
+        Buffer.from(JSON.stringify(results)),
+        Buffer.from("\r\n"),
+        part(`Content-Disposition: form-data; name="pdf"; filename="pattern.pdf"\r\nContent-Type: application/pdf`),
+        Buffer.from(pdfBytes),
+        Buffer.from(`\r\n--${boundary}--\r\n`)
+    ]));
+}
+
+// A message for the knitter: plain text, or for a page that asks for results,
+// JSON that can also name the parts that couldn't be worked out.
+function sendProblem(req: express.Request, res: express.Response, status: number, error: { message: string; parts?: string[] }) {
+    if (req.body?.withResults === "1") res.status(status).json({ message: error.message, parts: error.parts ?? [] });
+    else res.status(status).send(error.message);
+}
+
 app.post("/api/rescale", upload.single("pdf"), async function (req, res) {
     try {
         const knitterGaugeSts = Number(req.body.knitterGaugeSts);
@@ -83,22 +108,26 @@ app.post("/api/rescale", upload.single("pdf"), async function (req, res) {
         }
         // A blank field arrives as 0, which would rescale every count to nothing.
         if (![knitterGaugeSts, knitterGaugeRow].every(gauge => Number.isFinite(gauge) && gauge > 0)) {
-            res.status(422).send("Enter your stitches and rows per 4 inches. Both need to be more than 0.");
+            sendProblem(req, res, 422, { message: "Enter your stitches and rows per 4 inches. Both need to be more than 0." });
             return;
         }
         await checkPreferredSize(req.file.buffer, preferredSize);
         // Only a pattern without a size list gets this far with no size.
-        const pdfBytes = await extractAndStamp(req.file.buffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize || "3");
+        const stamped = await stampPattern(req.file.buffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize || "3");
+        if (req.body.withResults === "1") {
+            sendWithResults(res, stamped.pdfBytes, describeResults(stamped));
+            return;
+        }
         res.set("Content-Type", "application/pdf");
-        res.send(pdfBytes);
+        res.send(stamped.pdfBytes);
     } catch (error) {
         if (error instanceof UnknownSizeError) {
-            res.status(422).send(error.message);
+            sendProblem(req, res, 422, error);
             return;
         }
         console.error("Error processing pattern:", error);
         if (error instanceof InsufficientPatternTextError) {
-            res.status(422).send(error.message);
+            sendProblem(req, res, 422, error);
             return;
         }
         // The LLM provider being overloaded (503) or rate-limited (429) is
@@ -107,7 +136,7 @@ app.post("/api/rescale", upload.single("pdf"), async function (req, res) {
         // (promptingGemini.ts), so tell the user to try again later instead.
         const status = (error as { status?: unknown } | null)?.status;
         if (status === 503 || status === 429) {
-            res.status(503).send("The pattern reader is overloaded right now. Please try again in a few minutes.");
+            sendProblem(req, res, 503, { message: "The pattern reader is overloaded right now. Please try again in a few minutes." });
             return;
         }
         res.status(500).send("Error processing pattern");
