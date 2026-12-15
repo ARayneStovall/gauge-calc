@@ -486,6 +486,7 @@ input[type='file']::file-selector-button:hover {
 .part .about {
   color: var(--text-strong);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .part .same {

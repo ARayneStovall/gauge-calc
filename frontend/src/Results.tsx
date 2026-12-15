@@ -182,10 +182,14 @@ export function ReadyScreen({ recalculation, results, download, leaving }: {
 
   const notesWord = notes.length === 1 ? 'One instruction changed' : `${countWord(notes.length)} instructions changed`;
   const missedCount = results.missed?.length ?? 0;
-  const someNumbers = missedCount === 1 ? 'One number' : missedCount ? `${countWord(missedCount)} numbers` : 'Some numbers';
-  let lede = missed.length
-    ? `${someNumbers} in ${listOf(missed)} ${missedCount === 1 ? 'is' : 'are'} still the pattern’s own, so work ${missedCount === 1 ? 'it' : 'them'} out before you knit.`
-    : 'Nothing is left in the size lists at the pattern’s gauge.';
+  let lede = 'Nothing is left in the size lists at the pattern’s gauge.';
+  if (missedCount) {
+    const numbers = missedCount === 1 ? 'One number' : `${countWord(missedCount)} numbers`;
+    lede = `${numbers} in ${listOf(missed)} ${missedCount === 1 ? 'is' : 'are'} still the pattern’s own, so work ${missedCount === 1 ? 'it' : 'them'} out before you knit.`;
+  } else if (missed.length) {
+    // From a server that names the parts but not the numbers.
+    lede = `Some numbers in ${listOf(missed)} are still the pattern’s own, so check ${missed.length === 1 ? 'that part' : 'those parts'} before you knit.`;
+  }
   if (notes.length) lede += ` ${notesWord}, so read the ${notes.length === 1 ? 'note' : 'notes'} before you start.`;
 
   let summary = 'New numbers are printed in red over the old ones.';
@@ -256,7 +260,7 @@ export function NothingChangedScreen({ recalculation, results, canChangeSize, on
     <Layout
       heading={heading}
       title="We didn’t change any numbers"
-      lede={`We couldn’t work out any numbers${forSize}, so there’s no new PDF. Your pattern is just as it was.`}
+      lede={`We couldn’t change any numbers in your PDF${forSize}, so there’s no new PDF. Your pattern is just as it was.`}
       recalculation={recalculation}
       leaving={leaving}
       actions={
