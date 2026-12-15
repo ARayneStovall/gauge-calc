@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
+import { ReadyScreen, StuckScreen, type Leaving, type Recalculation } from './Results'
+import type { PatternResults } from './resultsText'
 
 // Set VITE_API_URL in the deployed environment to point at the hosted
 // backend; falls back to the local dev server when unset.
@@ -57,7 +59,38 @@ class LostConnectionError extends Error {
   }
 }
 
-async function requestRescale(formData: FormData): Promise<Blob> {
+// A message the server wrote for the knitter. `parts` names the parts of a
+// pattern it couldn't work out, when that's why there's no PDF.
+class KnitterProblem extends Error {
+  parts: string[];
+  constructor(message: string, parts: string[] = []) {
+    super(message);
+    this.parts = parts;
+  }
+}
+
+// What's on screen: the form, or what came of the last recalculation.
+type View =
+  | { kind: 'form' }
+  | { kind: 'ready'; recalculation: Recalculation; results: PatternResults; download: { url: string; name: string } }
+  | { kind: 'stuck'; recalculation: Recalculation; parts: string[]; nothingChanged: boolean };
+
+// The history entry a results screen adds, so the browser's Back button
+// returns to the form instead of leaving the site. Each has its own id, so an
+// entry left over from before a reload can't bring back other results.
+type ResultsEntry = { gaugeCalcResults: string };
+
+function resultsId(state: unknown) {
+  return (state as ResultsEntry | null)?.gaugeCalcResults ?? null;
+}
+
+// "HARVEST-tincanknits.pdf" is shown as "HARVEST tincanknits".
+function patternName(file: File) {
+  return file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+}
+
+// The new PDF and a summary of what changed in it, sent as one multipart reply.
+async function requestRescale(formData: FormData): Promise<{ pdf: Blob; results: PatternResults }> {
   const response = await fetch(`${API_URL}/api/rescale`, {
     method: 'POST',
     body: formData,
@@ -69,10 +102,17 @@ async function requestRescale(formData: FormData): Promise<Blob> {
   if (!response.ok) {
     const text = await response.text().catch(() => 'no body');
     // The backend writes these for the knitter; anything else is a fault.
-    const isForKnitter = [413, 422, 503].includes(response.status);
-    throw new Error(isForKnitter ? text : `Server error: ${response.status} ${text}`);
+    if (![413, 422, 503].includes(response.status)) throw new Error(`Server error: ${response.status} ${text}`);
+    // JSON when the server can say more, plain text from the upload limit.
+    if (!response.headers.get('content-type')?.includes('json')) throw new KnitterProblem(text);
+    let problem: { message?: unknown; parts?: unknown } = {};
+    try { problem = JSON.parse(text) ?? {}; } catch { /* shown as a general message below */ }
+    const message = typeof problem.message === 'string' && problem.message ? problem.message : `Something went wrong (${response.status}). Please try again.`;
+    const parts = Array.isArray(problem.parts) ? problem.parts.filter(part => typeof part === 'string') : [];
+    throw new KnitterProblem(message, parts);
   }
-  return response.blob().catch(() => { throw new LostConnectionError(); });
+  const reply = await response.formData().catch(() => { throw new LostConnectionError(); });
+  return { pdf: reply.get('pdf') as Blob, results: JSON.parse(reply.get('results') as string) };
 }
 
 function App() {
@@ -84,8 +124,11 @@ function App() {
   const [knitterGaugeRow, setKnitterGaugeRow] = useState('');
   const [preferredSize, setPreferredSize] = useState('');
 
-  // Named when it's made, since the size and gauge can be changed afterwards.
-  const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
+  const [view, setView] = useState<View>({ kind: 'form' });
+  // The last results screen, so the browser's Forward button can bring it back.
+  const lastResults = useRef<{ id: string; view: View } | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const sizeInput = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const [loading, setLoading] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,6 +138,19 @@ function App() {
 
   const isStillReading = useLongerThan(sizes.status === 'reading', STILL_READING_AFTER_MS);
   const isSlow = useLongerThan(loading, STILL_WORKING_AFTER_MS);
+
+  // Back from a results screen shows the form as the knitter left it, and
+  // Forward shows the results again.
+  useEffect(() => {
+    const onHistory = () => {
+      const last = lastResults.current;
+      const isResults = last !== null && resultsId(window.history.state) === last.id;
+      setView(isResults ? last.view : { kind: 'form' });
+      if (!isResults) window.scrollTo(0, 0);
+    };
+    window.addEventListener('popstate', onHistory);
+    return () => window.removeEventListener('popstate', onHistory);
+  }, []);
 
   // Starts waking the server while the knitter finds their pattern.
   useEffect(() => {
@@ -106,7 +162,8 @@ function App() {
     setPdfFile(file);
     setPreferredSize('');
     setError(null);
-    setDownload(null);
+    // Forward mustn't show the last pattern's results with this one chosen.
+    forgetResults();
     sizesRequest.current?.abort();
     if (file) readSizes(file);
     else setSizes({ status: 'none' });
@@ -162,8 +219,6 @@ function App() {
     }
     try {
       setError(null);
-      // So a failed try can't leave the last size's pattern there to download.
-      setDownload(null);
       setLoading(true);
       console.log('Submitting PDF', { name: pdfFile.name, size: pdfFile.size, knitterGaugeSts, knitterGaugeRow });
       var formData = new FormData();
@@ -171,37 +226,100 @@ function App() {
       formData.append("knitterGaugeSts", String(knitterGaugeSts));
       formData.append("knitterGaugeRow", String(knitterGaugeRow));
       formData.append("preferredSize", String(preferredSize));
+      formData.append("withResults", "1");
 
       // Render drops requests in progress when a new version goes live, and the
       // new version can answer straight away, so a lost connection gets one more try.
-      const pdfBlob = await requestRescale(formData).catch(async err => {
+      const { pdf, results } = await requestRescale(formData).catch(async err => {
         if (!(err instanceof LostConnectionError)) throw err;
         console.log('Lost the connection, trying once more');
         setIsRetrying(true);
         await new Promise(resolve => setTimeout(resolve, RETRY_AFTER_MS));
         return requestRescale(formData);
       });
-      var url = URL.createObjectURL(pdfBlob);
-      const name = downloadName(pdfFile, preferredSize, knitterGaugeSts, knitterGaugeRow);
-      setDownload({ url, name });
-
-      // auto-download
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      console.log('Downloaded rescaled PDF');
+      // Named when it's made, since the size and gauge can be changed afterwards.
+      const download = {
+        url: URL.createObjectURL(pdf),
+        name: downloadName(pdfFile, preferredSize, knitterGaugeSts, knitterGaugeRow),
+      };
+      // No automatic download: the knitter sees what changed first. A PDF
+      // with nothing changed isn't offered at all.
+      const recalculation = currentRecalculation(pdfFile);
+      if (results.changes.length === 0 && results.notes.length === 0) {
+        URL.revokeObjectURL(download.url);
+        showResults({ kind: 'stuck', recalculation, parts: results.missedParts, nothingChanged: true });
+      } else showResults({ kind: 'ready', recalculation, results, download });
     } catch (err: any) {
       console.error('Recalculate failed', err);
-      setError(err?.message ?? String(err));
+      if (err instanceof KnitterProblem && err.parts.length) showResults({ kind: 'stuck', recalculation: currentRecalculation(pdfFile), parts: err.parts, nothingChanged: false });
+      else setError(err?.message ?? String(err));
     } finally {
       setLoading(false);
       setIsRetrying(false);
     }
   }
 
+
+  function currentRecalculation(file: File): Recalculation {
+    return { pattern: patternName(file), size: preferredSize, sts: knitterGaugeSts, rows: knitterGaugeRow };
+  }
+
+  function showResults(next: View) {
+    forgetResults();
+    const id = crypto.randomUUID();
+    lastResults.current = { id, view: next };
+    // Already on a results entry (one left from before a reload, or reached
+    // with Forward while this was loading): reuse it, so Back still reaches the form.
+    const entry: ResultsEntry = { gaugeCalcResults: id };
+    if (resultsId(window.history.state)) window.history.replaceState(entry, '');
+    else window.history.pushState(entry, '');
+    setView(next);
+  }
+
+  // Lets go of the last PDF, once it can't be shown again.
+  function forgetResults() {
+    const last = lastResults.current?.view;
+    if (last?.kind === 'ready') URL.revokeObjectURL(last.download.url);
+    lastResults.current = null;
+  }
+
+  // Back to the form, through the browser's history so a later Back doesn't
+  // land on the results entry and do nothing.
+  function showForm() {
+    if (resultsId(window.history.state)) window.history.back();
+    setView({ kind: 'form' });
+    window.scrollTo(0, 0);
+  }
+
+  // Everything kept, for another size or gauge.
+  function changeSizeOrGauge() {
+    showForm();
+    setTimeout(() => sizeInput.current?.focus());
+  }
+
+  function tryAnotherSize() {
+    showForm();
+    setPreferredSize('');
+    setTimeout(() => sizeInput.current?.focus());
+  }
+
+  function chooseAnotherPattern() {
+    showForm();
+    forgetResults();
+    if (fileInput.current) fileInput.current.value = '';
+    sizesRequest.current?.abort();
+    sizesRequest.current = null;
+    setPdfFile(null);
+    setPreferredSize('');
+    setSizes({ status: 'none' });
+    setError(null);
+    setTimeout(() => fileInput.current?.focus());
+  }
+
+  const leaving: Leaving = { onChange: changeSizeOrGauge, onStartAgain: chooseAnotherPattern };
+
+  // Any size can be tried when the knitter types it; a list needs a second size.
+  const canChangeSize = sizes.status === 'unknown' || (sizes.status === 'listed' && sizes.names.length > 1);
 
   const hasGauge = Number(knitterGaugeSts) > 0 && Number(knitterGaugeRow) > 0;
   const isSizeReady = sizes.status === 'unknown' || (sizes.status === 'listed' && preferredSize !== '');
@@ -215,14 +333,22 @@ function App() {
   if (isRetrying) progress = 'We lost the connection, so we\'re trying again. This can take another minute.';
 
   return (
-    <div className="page">
+    <>
+    {view.kind === 'ready' && (
+      <ReadyScreen recalculation={view.recalculation} results={view.results} download={view.download} leaving={leaving} />
+    )}
+    {view.kind === 'stuck' && (
+      <StuckScreen recalculation={view.recalculation} parts={view.parts} nothingChanged={view.nothingChanged} canChangeSize={canChangeSize} onTryAnotherSize={tryAnotherSize} leaving={leaving} />
+    )}
+    {/* Hidden rather than removed, so the chosen PDF stays chosen. */}
+    <div className="page" hidden={view.kind !== 'form'}>
       <div className="card">
         <h1>gaugeCalc</h1>
         <p className="subtitle">Upload a pattern PDF and your gauge to get the stitch and row counts recalculated for you.</p>
 
         <div className="field">
           <label htmlFor="pdf-input">Pattern PDF</label>
-          <input id="pdf-input" type="file" accept="application/pdf" disabled={loading} onChange={handleFileChange} />
+          <input id="pdf-input" ref={fileInput} type="file" accept="application/pdf" disabled={loading} onChange={handleFileChange} />
         </div>
 
         <div className="field-row">
@@ -239,9 +365,9 @@ function App() {
         <div className="field">
           <label htmlFor="size-input">Size you're making</label>
           {sizes.status === 'unknown' ? (
-            <input id="size-input" type="text" placeholder="e.g. M, 3 or 6-12 mo" value={preferredSize} disabled={loading} aria-describedby="size-hint" onChange={handlePreferredSizeChange} />
+            <input id="size-input" ref={sizeInput} type="text" placeholder="e.g. M, 3 or 6-12 mo" value={preferredSize} disabled={loading} aria-describedby="size-hint" onChange={handlePreferredSizeChange} />
           ) : (
-            <select id="size-input" value={preferredSize} disabled={loading || sizes.status !== 'listed'} aria-describedby="size-hint" onChange={handlePreferredSizeChange}>
+            <select id="size-input" ref={sizeInput} value={preferredSize} disabled={loading || sizes.status !== 'listed'} aria-describedby="size-hint" onChange={handlePreferredSizeChange}>
               <option value="" disabled>
                 {SIZE_PROMPTS[sizes.status]}
               </option>
@@ -257,12 +383,9 @@ function App() {
         <p className="hint" role="status">{progress}</p>
 
         {error && <div className="error-banner">{error}</div>}
-
-        {download && (
-          <a className="download-link" href={download.url} download={download.name}>Download rescaled pattern</a>
-        )}
       </div>
     </div>
+    </>
   );
 
 }

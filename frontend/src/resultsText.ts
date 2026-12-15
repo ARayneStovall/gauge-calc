@@ -1,0 +1,111 @@
+// What the server sends back with the new PDF (see describeResults in
+// extractStampText.ts), and the tidying the page does before showing it.
+
+export interface PatternChange {
+  section: string;
+  page: number;
+  was: string;
+  now: string;
+  // The pattern's own words around the number, and where the number starts in them.
+  words: string;
+  at: number;
+}
+
+export interface PatternResults {
+  changes: PatternChange[];
+  notes: Array<{ page: number; text: string }>;
+  // Parts with numbers still at the pattern's gauge.
+  missedParts: string[];
+}
+
+// Section names come as the pattern prints them: "collar", "RIBBING".
+export function partName(section: string) {
+  const name = section.trim() || 'Other parts';
+  const plain = name === name.toUpperCase() ? name.toLowerCase() : name;
+  return plain.charAt(0).toUpperCase() + plain.slice(1);
+}
+
+export function capitalize(text: string) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+// Changes grouped by part, in the order the parts come in the pattern.
+export function byPart(changes: PatternChange[]) {
+  const parts = new Map<string, PatternChange[]>();
+  for (const change of changes) {
+    const name = partName(change.section);
+    parts.set(name, [...(parts.get(name) ?? []), change]);
+  }
+  return [...parts].map(([name, list]) => ({ name, changes: list }));
+}
+
+// Splits the parts into two columns of about the same length.
+export function twoColumns<T extends { changes: unknown[] }>(parts: T[]): [T[], T[]] {
+  const total = parts.reduce((sum, part) => sum + part.changes.length + 2, 0);
+  const left: T[] = [];
+  let length = 0;
+  for (const part of parts) {
+    if (length > 0 && length + (part.changes.length + 2) / 2 > total / 2) break;
+    left.push(part);
+    length += part.changes.length + 2;
+  }
+  return [left, parts.slice(left.length)];
+}
+
+// Share buttons some designers' PDFs carry as text: "facebook-square instagram
+// ravelry pinterest envelope". Only a run of two or more, since "envelope" or
+// "Ravelry" on its own can be part of the pattern.
+const ICON_WORD = '(?:facebook(?:-square)?|instagram|ravelry|pinterest|envelope|twitter|youtube|tiktok)';
+const SHARE_ICONS = new RegExp(`(?:^|\\s)${ICON_WORD}(?:\\s+${ICON_WORD})+(?=\\s|$)`, 'gi');
+
+// Some PDF fonts lose ligatures, and the text then reads "s�tch" or "�mes".
+// These are the knitting words they turn up in; any other word keeps a gap.
+const LIGATURES = ['ffi', 'ffl', 'ff', 'fi', 'fl', 'ft', 'ti', 'tt'];
+const LIGATURE_WORDS = new Set([
+  'stitch', 'stitches', 'stitched', 'time', 'times', 'first', 'finish', 'finished', 'finishing',
+  'off', 'cuff', 'cuffs', 'left', 'lift', 'after', 'fit', 'fits', 'fitted', 'fitting', 'five',
+  'fifth', 'fifteen', 'fifty', 'field', 'final', 'finally', 'fine', 'flat', 'flap', 'float',
+  'floats', 'different', 'difference', 'section', 'sections', 'instruction', 'instructions',
+  'continue', 'continuing', 'repetition', 'position', 'additional', 'until', 'button', 'buttons',
+  'bottom', 'pattern', 'patterns', 'setting', 'knitting', 'knitted', 'specified', 'shifted', 'soft',
+  'cast-off', 'stockinette', 'optional', 'directions', 'rotation', 'notice',
+]);
+
+function mendLigatures(text: string) {
+  return text.replace(/[\p{L}-]*\uFFFD[\p{L}\uFFFD-]*/gu, word => {
+    // A word with two gaps may have lost two different ligatures, so only a
+    // listed word will do for it.
+    const gaps = word.split('\uFFFD').length - 1;
+    for (const lig of LIGATURES) {
+      const mended = word.replaceAll('\uFFFD', lig);
+      if (LIGATURE_WORDS.has(mended.toLowerCase()) || (gaps === 1 && /tions?$/i.test(mended))) return mended;
+    }
+    return word.replaceAll('\uFFFD', '·');
+  });
+}
+
+function tidy(text: string) {
+  return mendLigatures(text).replace(SHARE_ICONS, ' ').replace(/\s+/g, ' ');
+}
+
+const BEFORE_CHARS = 70;
+const AFTER_CHARS = 45;
+
+// The words around a change, with the number picked out: { before, number, after }.
+// Long runs of text are cut at a word, so each row stays a line or two.
+export function snippet({ words, at, was }: PatternChange) {
+  if (words.slice(at, at + was.length) !== was) return { before: tidy(words).trim(), number: '', after: '' };
+  let before = tidy(words.slice(0, at)).trimStart();
+  let after = tidy(words.slice(at + was.length)).trimEnd();
+  if (before.length > BEFORE_CHARS) {
+    // At a word where there is one, otherwise mid-run. The space just before
+    // the number doesn't count, since cutting there would leave nothing.
+    const start = before.length - BEFORE_CHARS;
+    const space = before.trimEnd().indexOf(' ', start);
+    before = '…' + before.slice(space >= 0 ? space + 1 : start);
+  }
+  else if (/^\p{Ll}/u.test(before)) before = '…' + before;
+  const cut = after.lastIndexOf(' ', AFTER_CHARS);
+  if (after.length > AFTER_CHARS && cut > 0) after = after.slice(0, cut) + '…';
+  return { before, number: was, after };
+}
