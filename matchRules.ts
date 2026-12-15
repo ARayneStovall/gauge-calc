@@ -151,8 +151,18 @@ function isWholeNumberAt(text: string, offset: number, numberText: string): bool
 // count where the sentence is clearly about repeats:
 // - event count: "N more times", "another N (...) times", "a total of N"
 // - interval: "every N" / "every Nth"
+// - plain rows between shaping rows: "Work N rounds" after a decrease or
+//   increase round is described, and the "these N rounds" they repeat with
 // Anywhere else, the same small number is far more likely a row label
 // ("Row 2"), a stitch instruction ("k2tog") or a measurement.
+// Not a label ("Work 6 Rounds:") or a range of them ("rounds 1-6").
+const PLAIN_ROWS_AFTER_REGEX = /^[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rows?|rnds?)\b(?!\s*:)(?!\s*\d+\s*[-\u2013])/i;
+// "dec", "decs", "decrease", "decreased", "decreasing", "increases"; not
+// "inches" or "including".
+const SHAPING_WORD_REGEX = /\b(?:dec|inc)(?:s|reases?|reased|reasing)?\b/i;
+// How far back the decrease or increase round has to be described.
+const SHAPING_ROW_REACH = 300;
+
 function isInRepeatContext(text: string, start: number, end: number, type: string): boolean {
     const before = text.slice(Math.max(0, start - 25), start);
     const after = text.slice(end, end + 30);
@@ -162,6 +172,15 @@ function isInRepeatContext(text: string, start: number, end: number, type: strin
     }
     if (type === "shaping_interval") {
         return /\bevery\s*$/i.test(before);
+    }
+    // "Work these 7 rounds 8 times": the plain rounds and the shaping round.
+    if (type === "shaping_repeat_rows") {
+        return /\b(?:these|last)\s*$/i.test(before) && PLAIN_ROWS_AFTER_REGEX.test(after);
+    }
+    if (type === "shaping_plain_rows") {
+        return /\b(?:work|knit)\s*$/i.test(before)
+            && PLAIN_ROWS_AFTER_REGEX.test(after)
+            && SHAPING_WORD_REGEX.test(text.slice(Math.max(0, start - SHAPING_ROW_REACH), start));
     }
     return true;
 }
