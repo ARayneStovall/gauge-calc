@@ -141,3 +141,10 @@ export function everySize(context: MatchContext, printed: Printed): number[] {
     const slot = context.slots.get(printed.offset);
     return slot ? [...context.patternText.slice(slot.listStart, slot.listEnd).matchAll(/\d+/g)].map(m => Number(m[0])) : [];
 }
+
+// "Sizes: XS (S, SM, M, L, XL, XXL)", for the parts that go by name.
+export function sizeNames(text: string, sizes: number): string[] | null {
+    const match = /\bSizes:\s*([A-Z\d]+\s*\([A-Z\d,\s]+\))/.exec(text);
+    const names = match?.[1]!.match(/[A-Z\d]+/g);
+    return names?.length === sizes ? names : null;
+}
