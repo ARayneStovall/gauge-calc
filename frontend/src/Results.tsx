@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { byPart, capitalize, partName, snippet, twoColumns, type PatternChange, type PatternResults } from './resultsText';
 
 // What the knitter asked for, shown at the top of either screen.
-export interface Request {
+export interface Recalculation {
   pattern: string;
   size: string;
   sts: string;
@@ -30,10 +30,10 @@ function useFocusOnOpen() {
   return heading;
 }
 
-function Facts({ request }: { request: Request }) {
-  const facts: Array<[string, string]> = [['Pattern', request.pattern]];
-  if (request.size) facts.push(['Size', request.size]);
-  facts.push(['Your gauge', `${request.sts} sts × ${request.rows} rows`]);
+function Facts({ recalculation }: { recalculation: Recalculation }) {
+  const facts: Array<[string, string]> = [['Pattern', recalculation.pattern]];
+  if (recalculation.size) facts.push(['Size', recalculation.size]);
+  facts.push(['Your gauge', `${recalculation.sts} sts × ${recalculation.rows} rows`]);
   return (
     <dl className="facts">
       {facts.map(([term, value]) => (
@@ -46,20 +46,30 @@ function Facts({ request }: { request: Request }) {
   );
 }
 
-function Layout({ heading, title, lede, actions, request, onStartAgain, children }: {
+// How the knitter leaves a results screen: back to the form with the same
+// pattern, size and gauge, or with the pattern cleared.
+export interface Leaving {
+  onChange: () => void;
+  onStartAgain: () => void;
+}
+
+function Layout({ heading, title, lede, actions, recalculation, leaving, children }: {
   heading: React.RefObject<HTMLHeadingElement | null>;
   title: string;
   lede: string;
   actions: React.ReactNode;
-  request: Request;
-  onStartAgain: () => void;
+  recalculation: Recalculation;
+  leaving: Leaving;
   children: React.ReactNode;
 }) {
   return (
     <div className="results">
       <header className="results-header">
         <strong className="brand">gaugeCalc</strong>
-        <button type="button" className="text-button" onClick={onStartAgain}>Start another pattern</button>
+        <nav className="results-nav">
+          <button type="button" className="text-button" onClick={leaving.onChange}>Change size or gauge</button>
+          <button type="button" className="text-button" onClick={leaving.onStartAgain}>Start another pattern</button>
+        </nav>
       </header>
       <div className="results-intro">
         <div className="results-title">
@@ -68,7 +78,7 @@ function Layout({ heading, title, lede, actions, request, onStartAgain, children
         </div>
         <div className="results-actions">{actions}</div>
       </div>
-      <Facts request={request} />
+      <Facts recalculation={recalculation} />
       {children}
     </div>
   );
@@ -110,11 +120,11 @@ function PartTable({ name, changes }: { name: string; changes: PatternChange[] }
   );
 }
 
-export function ReadyScreen({ request, results, download, onStartAgain }: {
-  request: Request;
+export function ReadyScreen({ recalculation, results, download, leaving }: {
+  recalculation: Recalculation;
   results: PatternResults;
   download: { url: string; name: string };
-  onStartAgain: () => void;
+  leaving: Leaving;
 }) {
   const heading = useFocusOnOpen();
   const missed = results.missedParts.map(partName);
@@ -136,8 +146,8 @@ export function ReadyScreen({ request, results, download, onStartAgain }: {
       heading={heading}
       title="Your pattern is ready"
       lede={lede}
-      request={request}
-      onStartAgain={onStartAgain}
+      recalculation={recalculation}
+      leaving={leaving}
       actions={
         <>
           <a className="action-button" href={download.url} download={download.name}>Download pattern</a>
@@ -189,24 +199,30 @@ export function ReadyScreen({ request, results, download, onStartAgain }: {
   );
 }
 
-export function StuckScreen({ request, parts, canChangeSize, onTryAnotherSize, onChooseAnotherPattern }: {
-  request: Request;
+// No PDF to download: either the server wouldn't rescale the pattern, naming
+// the parts it couldn't work out, or it found no numbers to change at all.
+export function StuckScreen({ recalculation, parts, nothingChanged, canChangeSize, onTryAnotherSize, leaving }: {
+  recalculation: Recalculation;
   parts: string[];
+  nothingChanged: boolean;
   canChangeSize: boolean;
   onTryAnotherSize: () => void;
-  onChooseAnotherPattern: () => void;
+  leaving: Leaving;
 }) {
   const heading = useFocusOnOpen();
   const names = [...new Set(parts.map(partName))];
-  const forSize = request.size ? ` for size ${request.size}` : '';
+  const forSize = recalculation.size ? ` for size ${recalculation.size}` : '';
+  const onChooseAnotherPattern = leaving.onStartAgain;
 
   return (
     <Layout
       heading={heading}
-      title="We can’t rescale this pattern reliably yet"
-      lede={`Some of its numbers couldn’t be worked out${forSize}. Changing only some of them could leave you with pieces that don’t fit together, so we haven’t made a PDF.`}
-      request={request}
-      onStartAgain={onChooseAnotherPattern}
+      title={nothingChanged ? 'We didn’t change any numbers' : 'We can’t rescale this pattern reliably yet'}
+      lede={nothingChanged
+        ? `We couldn’t find any numbers to work out${forSize}, so there’s no new PDF. Your pattern is just as it was.`
+        : `Some of its numbers couldn’t be worked out${forSize}. Changing only some of them could leave you with pieces that don’t fit together, so we haven’t made a PDF.`}
+      recalculation={recalculation}
+      leaving={leaving}
       actions={
         <>
           {canChangeSize && <button type="button" className="action-button" onClick={onTryAnotherSize}>Try a different size</button>}
@@ -215,13 +231,15 @@ export function StuckScreen({ request, parts, canChangeSize, onTryAnotherSize, o
       }
     >
       <div className="panels">
-        <section className="panel panel-alert">
-          <h2>Where it got stuck</h2>
-          <p>We couldn’t work out every number in {names.length === 1 ? 'this part' : 'these parts'}.</p>
-          <ul className="part-list">
-            {names.map(name => <li key={name}>{name}</li>)}
-          </ul>
-        </section>
+        {names.length > 0 && (
+          <section className="panel panel-alert">
+            <h2>Where it got stuck</h2>
+            <p>We couldn’t work out every number in {names.length === 1 ? 'this part' : 'these parts'}.</p>
+            <ul className="part-list">
+              {names.map(name => <li key={name}>{name}</li>)}
+            </ul>
+          </section>
+        )}
         <section className="panel">
           <h2>What you can do</h2>
           <ul className="advice">

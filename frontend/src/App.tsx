@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
-import { ReadyScreen, StuckScreen, type Request } from './Results'
+import { ReadyScreen, StuckScreen, type Leaving, type Recalculation } from './Results'
 import type { PatternResults } from './resultsText'
 
 // Set VITE_API_URL in the deployed environment to point at the hosted
@@ -72,8 +72,12 @@ class KnitterProblem extends Error {
 // What's on screen: the form, or what came of the last recalculation.
 type View =
   | { kind: 'form' }
-  | { kind: 'ready'; request: Request; results: PatternResults; download: { url: string; name: string } }
-  | { kind: 'stuck'; request: Request; parts: string[] };
+  | { kind: 'ready'; recalculation: Recalculation; results: PatternResults; download: { url: string; name: string } }
+  | { kind: 'stuck'; recalculation: Recalculation; parts: string[]; nothingChanged: boolean };
+
+// Marks the history entry a results screen adds, so the browser's Back button
+// returns to the form instead of leaving the site.
+const RESULTS_STATE = 'gaugeCalc-results';
 
 // "HARVEST-tincanknits.pdf" is shown as "HARVEST tincanknits".
 function patternName(file: File) {
@@ -113,6 +117,8 @@ function App() {
   const [preferredSize, setPreferredSize] = useState('');
 
   const [view, setView] = useState<View>({ kind: 'form' });
+  // The last results screen, so the browser's Forward button can bring it back.
+  const lastResults = useRef<View | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const sizeInput = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const [loading, setLoading] = useState(false);
@@ -124,6 +130,18 @@ function App() {
 
   const isStillReading = useLongerThan(sizes.status === 'reading', STILL_READING_AFTER_MS);
   const isSlow = useLongerThan(loading, STILL_WORKING_AFTER_MS);
+
+  // Back from a results screen shows the form as the knitter left it, and
+  // Forward shows the results again.
+  useEffect(() => {
+    const onHistory = () => {
+      const isResults = window.history.state === RESULTS_STATE && lastResults.current;
+      setView(isResults ? lastResults.current! : { kind: 'form' });
+      if (!isResults) window.scrollTo(0, 0);
+    };
+    window.addEventListener('popstate', onHistory);
+    return () => window.removeEventListener('popstate', onHistory);
+  }, []);
 
   // Starts waking the server while the knitter finds their pattern.
   useEffect(() => {
@@ -213,11 +231,16 @@ function App() {
         url: URL.createObjectURL(pdf),
         name: downloadName(pdfFile, preferredSize, knitterGaugeSts, knitterGaugeRow),
       };
-      // No automatic download: the knitter sees what changed first.
-      setView({ kind: 'ready', request: currentRequest(pdfFile), results, download });
+      // No automatic download: the knitter sees what changed first. A PDF
+      // with nothing changed isn't offered at all.
+      const recalculation = currentRecalculation(pdfFile);
+      if (results.changes.length === 0) {
+        URL.revokeObjectURL(download.url);
+        showResults({ kind: 'stuck', recalculation, parts: results.missedParts, nothingChanged: true });
+      } else showResults({ kind: 'ready', recalculation, results, download });
     } catch (err: any) {
       console.error('Recalculate failed', err);
-      if (err instanceof KnitterProblem && err.parts.length) setView({ kind: 'stuck', request: currentRequest(pdfFile), parts: err.parts });
+      if (err instanceof KnitterProblem && err.parts.length) showResults({ kind: 'stuck', recalculation: currentRecalculation(pdfFile), parts: err.parts, nothingChanged: false });
       else setError(err?.message ?? String(err));
     } finally {
       setLoading(false);
@@ -226,14 +249,35 @@ function App() {
   }
 
 
-  function currentRequest(file: File): Request {
+  function currentRecalculation(file: File): Recalculation {
     return { pattern: patternName(file), size: preferredSize, sts: knitterGaugeSts, rows: knitterGaugeRow };
   }
 
-  // Back to the form, keeping the gauge. The PDF made for the last try goes.
+  function showResults(next: View) {
+    forgetResults();
+    lastResults.current = next;
+    window.history.pushState(RESULTS_STATE, '');
+    setView(next);
+  }
+
+  // Lets go of the last PDF, once it can't be shown again.
+  function forgetResults() {
+    if (lastResults.current?.kind === 'ready') URL.revokeObjectURL(lastResults.current.download.url);
+    lastResults.current = null;
+  }
+
+  // Back to the form, through the browser's history so a later Back doesn't
+  // land on the results entry and do nothing.
   function showForm() {
-    if (view.kind === 'ready') URL.revokeObjectURL(view.download.url);
+    if (window.history.state === RESULTS_STATE) window.history.back();
     setView({ kind: 'form' });
+    window.scrollTo(0, 0);
+  }
+
+  // Everything kept, for another size or gauge.
+  function changeSizeOrGauge() {
+    showForm();
+    setTimeout(() => sizeInput.current?.focus());
   }
 
   function tryAnotherSize() {
@@ -244,6 +288,7 @@ function App() {
 
   function chooseAnotherPattern() {
     showForm();
+    forgetResults();
     if (fileInput.current) fileInput.current.value = '';
     sizesRequest.current?.abort();
     sizesRequest.current = null;
@@ -253,6 +298,8 @@ function App() {
     setError(null);
     setTimeout(() => fileInput.current?.focus());
   }
+
+  const leaving: Leaving = { onChange: changeSizeOrGauge, onStartAgain: chooseAnotherPattern };
 
   // Any size can be tried when the knitter types it; a list needs a second size.
   const canChangeSize = sizes.status === 'unknown' || (sizes.status === 'listed' && sizes.names.length > 1);
@@ -271,10 +318,10 @@ function App() {
   return (
     <>
     {view.kind === 'ready' && (
-      <ReadyScreen request={view.request} results={view.results} download={view.download} onStartAgain={chooseAnotherPattern} />
+      <ReadyScreen recalculation={view.recalculation} results={view.results} download={view.download} leaving={leaving} />
     )}
     {view.kind === 'stuck' && (
-      <StuckScreen request={view.request} parts={view.parts} canChangeSize={canChangeSize} onTryAnotherSize={tryAnotherSize} onChooseAnotherPattern={chooseAnotherPattern} />
+      <StuckScreen recalculation={view.recalculation} parts={view.parts} nothingChanged={view.nothingChanged} canChangeSize={canChangeSize} onTryAnotherSize={tryAnotherSize} leaving={leaving} />
     )}
     {/* Hidden rather than removed, so the chosen PDF stays chosen. */}
     <div className="page" hidden={view.kind !== 'form'}>
