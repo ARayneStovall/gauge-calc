@@ -152,7 +152,7 @@ function isWholeNumberAt(text: string, offset: number, numberText: string): bool
 // - event count: "N more times", "another N (...) times", "a total of N"
 // - interval: "every N" / "every Nth"
 // - plain rows between shaping rows: "Work N rounds" after a decrease or
-//   increase round is described
+//   increase round is described, and the "these N rounds" they repeat with
 // Anywhere else, the same small number is far more likely a row label
 // ("Row 2"), a stitch instruction ("k2tog") or a measurement.
 const PLAIN_ROWS_AFTER_REGEX = /^[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rows?|rnds?)\b/i;
@@ -170,6 +170,10 @@ function isInRepeatContext(text: string, start: number, end: number, type: strin
     }
     if (type === "shaping_interval") {
         return /\bevery\s*$/i.test(before);
+    }
+    // "Work these 7 rounds 8 times": the plain rounds and the shaping round.
+    if (type === "shaping_repeat_rows") {
+        return /\b(?:these|last)\s*$/i.test(before) && PLAIN_ROWS_AFTER_REGEX.test(after);
     }
     if (type === "shaping_plain_rows") {
         return /\b(?:work|knit)\s*$/i.test(before)
