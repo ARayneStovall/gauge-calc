@@ -671,7 +671,7 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
             const more = times === undefined && phase.unstated === 0
                 ? findPrintedOffsets(phase.printedCount - 1, "shaping_event_count", range, context, from)
                     .find(at => /^[\s)\]]*(?:more|additional|further|extra)\s/i.test(context.patternText.slice(context.slots.get(at)?.listEnd ?? at + String(phase.printedCount - 1).length))
-                        || /\b(?:more|additional|further|extra)\s*$/i.test(context.patternText.slice(Math.max(0, at - 20), at)))
+                        || /\b(?:more|additional|further|extra)\s*$/i.test(context.patternText.slice(Math.max(0, (context.slots.get(at)?.listStart ?? at) - 20), context.slots.get(at)?.listStart ?? at)))
                 : undefined;
             times ??= more;
             const at = every ?? plain;

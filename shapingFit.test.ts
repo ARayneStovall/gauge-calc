@@ -288,6 +288,16 @@ test("a further N times is taken for N more times", () => {
     assert.equal(text.slice(stamps[0]!.index, stamps[0]!.index + 7), "7 times");
 });
 
+test("a further N times is found in a later size's slot of a size list", () => {
+    const text = "Make 10 wraps to CO 20 sts. Round 1: inc 4 sts. Round 2: knit. Repeat Rounds 1 & 2 a further 6 (7, 8) times, until you have 52 sts.";
+    const range = new Map([[0, { start: 0, end: text.length }]]);
+    const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: { position: 2, totalSizes: 3 } as any };
+    const { sections } = alignShapingEnds([toeUp(8)], { sts: 30, rows: 40 }, { sts: 20, rows: 28 }, range, context);
+    const times = buildShapingTargets(sections[0], 0, 30, 20, 40, 28).find(t => t.type === "shaping_event_count");
+    assert.equal(times.numStsPtrn, 7);
+    assert.equal(findItemStamps([times], text, 0, range, context).length, 1);
+});
+
 // toe.ts can't take a toe from an odd round (52 at 24 sts from 32 is 39), so
 // the shaping fit lands it where its decreases reach instead.
 test("a top-down toe the toe module can't work out is fitted like other shaping", () => {
