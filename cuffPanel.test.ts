@@ -107,9 +107,26 @@ test("the panel never changes without its cast-on", async () => {
     assert.deepEqual((await stamp([HEEL])).filter(([from]) => from !== "30"), []);
 });
 
-test("the cast-on goes by its own section's multiple", async () => {
-    // A multiple of 8 would give 36 for both.
-    assert.deepEqual((await stamp([{ ...FOOT, repeat_multiple: 8 }, CUFF, HEEL])).slice(0, 5), [["60", 38], ...PANEL_STAMPS]);
+test("the cuff and foot share one multiple, so they're the same round", async () => {
+    // Without heel turns nothing else lines them up, and a multiple of 4 on one
+    // and 1 on the other gave 40 and 38. A multiple of 8 gives 40.
+    for (const [cuff, foot] of [[1, 4], [4, 1], [2, 8]]) for (let sts = 16; sts <= 44; sts++) {
+        const stamps = await stamp([{ ...CUFF, repeat_multiple: cuff }, HEEL, { ...FOOT, repeat_multiple: foot }], sts);
+        const [castOn, side, panel] = stamps.map(([, to]) => Number(to)) as [number, number, number];
+        assert.deepEqual(stamps.at(-1), ["60", castOn], `${cuff}/${foot} ${sts}`);
+        assert.equal(2 * (2 * side + panel), castOn, `${cuff}/${foot} ${sts}`);
+    }
+});
+
+test("the heel never stamps the panel's numbers", async () => {
+    // The parse quotes the heel from the set-up round, so its range covers the
+    // panel, and 18 is also what's left of the heel. That's 15 at 25 sts; the
+    // panel's 18 is 13.
+    const early = (s: object) => ({ ...s, source_quote: "Set-up round: k3 (3, 4, 4, 6, 7, 8)" });
+    const stamps = await stamp([CUFF, early(HEEL), early(TURN), FOOT], 25);
+    const [castOn, side, panel] = stamps.map(([, to]) => Number(to)) as [number, number, number];
+    assert.deepEqual(stamps.slice(1, 5).map(([from]) => from), ["6", "18", "6", "18"]);
+    assert.deepEqual([castOn, side, panel], [46, 5, 13]);
 });
 
 test("the round stays even, so it can be halved, whatever the parse says", async () => {
@@ -124,11 +141,11 @@ test("the round stays even, so it can be halved, whatever the parse says", async
     }
 });
 
-test("only sections on the panel's round are kept even", () => {
+test("only sections on the panel's round share its even multiple", () => {
     const context: MatchContext = { patternText: TEXT, slots: findSizeListSlots(TEXT), resolved: { position: 5, totalSizes: 7, labels: NAMES, matchedLabel: null } };
     // 18 is the panel's own count, and here what's left of the heel.
     const sections = [60, 30, 18, 60].map((stitch_count, i) => ({ stitch_count, repeat_multiple: i === 3 ? 3 : 1 }));
-    assert.deepEqual(keepPanelRoundsEven(sections, context).map(s => s.repeat_multiple), [2, 1, 1, 6]);
+    assert.deepEqual(keepPanelRoundsEven(sections, context).map(s => s.repeat_multiple), [6, 1, 1, 6]);
     assert.deepEqual(keepPanelRoundsEven([{ stitch_count: 60, repeat_multiple: 4 }], context), [{ stitch_count: 60, repeat_multiple: 4 }]);
 });
 

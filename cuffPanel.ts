@@ -39,9 +39,12 @@ function readCuffPanels(context: MatchContext): CuffPanel[] {
 // section on that round needs the same even one.
 export function keepPanelRoundsEven(sections: any[], context: MatchContext): any[] {
     const rounds = new Set(readCuffPanels(context).map(({ castOn }) => castOn.value));
+    const multipleOf = (s: any) => Number(s.repeat_multiple ?? 1) || 1;
+    const gcd = (a: number, b: number): number => b === 0 ? a : gcd(b, a % b);
+    const shared = new Map([...rounds].map(round => [round, sections.filter((s: any) => Number(s.stitch_count) === round).map(multipleOf).reduce((a, b) => a * b / gcd(a, b), 2)]));
     return sections.map((s: any) => {
-        const multiple = Number(s.repeat_multiple ?? 1) || 1;
-        return rounds.has(Number(s.stitch_count)) && multiple % 2 ? { ...s, repeat_multiple: 2 * multiple } : s;
+        const multiple = shared.get(Number(s.stitch_count));
+        return multiple === undefined || multiple === multipleOf(s) ? s : { ...s, repeat_multiple: multiple };
     });
 }
 
