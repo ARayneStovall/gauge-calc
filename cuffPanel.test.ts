@@ -153,3 +153,13 @@ test("the panel's numbers are listed under the cuff, even when the parse misses 
     const stamps = await stampAll([HEEL, TURN, FOOT]);
     assert.deepEqual(new Set(stamps.slice(0, 5).map(s => s.sectionName)), new Set(["cuff"]));
 });
+
+test("the panel's numbers are listed under the cuff, not a heel whose range covers them", async () => {
+    const early = (s: object) => ({ ...s, source_quote: "Set-up round: k3 (3, 4, 4, 6, 7, 8)" });
+    const named = { ...CUFF, name: "Cuff (1x1 rib)" };
+    const stamps = await stampAll([named, early(HEEL), early(TURN), FOOT], 25);
+    assert.deepEqual(stamps.slice(0, 5).map(s => s.sectionName), Array(5).fill("Cuff (1x1 rib)"));
+    // With the cuff missed, there's no name to borrow.
+    const missed = await stampAll([early(HEEL), early(TURN), FOOT], 25);
+    assert.deepEqual(missed.slice(0, 5).map(s => s.sectionName), Array(5).fill("cuff"));
+});
