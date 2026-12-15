@@ -156,6 +156,8 @@ function isWholeNumberAt(text: string, offset: number, numberText: string): bool
 // Anywhere else, the same small number is far more likely a row label
 // ("Row 2"), a stitch instruction ("k2tog") or a measurement.
 const PLAIN_ROWS_AFTER_REGEX = /^[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rows?|rnds?)\b/i;
+// "dec", "decs", "decrease", "decreased", "increases"; not "inches" or "including".
+const SHAPING_WORD_REGEX = /\b(?:dec|inc)(?:s|reases?|reased)?\b/i;
 // How far back the decrease or increase round has to be described.
 const SHAPING_ROW_REACH = 300;
 
@@ -172,7 +174,7 @@ function isInRepeatContext(text: string, start: number, end: number, type: strin
     if (type === "shaping_plain_rows") {
         return /\b(?:work|knit)\s*$/i.test(before)
             && PLAIN_ROWS_AFTER_REGEX.test(after)
-            && /\b(?:dec|inc)/i.test(text.slice(Math.max(0, start - SHAPING_ROW_REACH), start));
+            && SHAPING_WORD_REGEX.test(text.slice(Math.max(0, start - SHAPING_ROW_REACH), start));
     }
     return true;
 }
