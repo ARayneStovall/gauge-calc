@@ -38,6 +38,11 @@ test('a bracket without an address is left alone', () => {
   assert.equal(before('Cast on (knit to the end) 40'), 'Cast on (knit to the end)');
 });
 
+test('a NUL in the PDF text is a space, not a dropped address', () => {
+  assert.equal(before('Cast on (k2\u0000p2) 40'), 'Cast on (k2 p2)');
+  assert.equal(before('Cast on (k2, p2\u0000see www.example.com) 40'), 'Cast on (k2, p2)');
+});
+
 test('words left hanging before an address at the end of a bracket go', () => {
   assert.equal(before('Cast on (k2, p2, then see www.example.com) 40'), 'Cast on (k2, p2)');
   assert.equal(before('Cast on (k2, p2, see: www.example.com) 40'), 'Cast on (k2, p2)');

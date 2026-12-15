@@ -108,7 +108,9 @@ function mendLigatures(text: string) {
 const TCPDF_FOOTER = /\s*\bTCPDF\s*\(www\.tcpdf\.org\)/gi;
 const BRACKETED = /\s*\(([^()]*)\)/g;
 // A dropped bracket leaves this mark while brackets around it are checked, so
-// "(see (www.example.com))" sees an address in the outer bracket too.
+// "(see (www.example.com))" sees an address in the outer bracket too. Some
+// PDFs' text has this character where a glyph couldn't be read, so tidy turns
+// those into spaces first.
 const DROPPED = '\u0000';
 const ADDRESS = /(?:https?:\/\/|www\.)/i;
 const isAddress = (text: string) => ADDRESS.test(text) || text.includes(DROPPED);
@@ -151,7 +153,8 @@ function dropAddressBrackets(text: string) {
 }
 
 function tidy(text: string) {
-  const withoutFooter = mendLigatures(text).replace(SHARE_ICONS, ' ').replace(TCPDF_FOOTER, '');
+  const withoutFooter = mendLigatures(text.replaceAll(DROPPED, ' '))
+    .replace(SHARE_ICONS, ' ').replace(TCPDF_FOOTER, '');
   // An address removed from the start or end of a kept bracket would leave
   // "( has a video)", so no space is kept just inside a bracket.
   return dropAddressBrackets(withoutFooter).replace(PAGE_CLUTTER, '').replace(/\s+/g, ' ')
