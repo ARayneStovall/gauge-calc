@@ -155,7 +155,8 @@ function isWholeNumberAt(text: string, offset: number, numberText: string): bool
 //   increase round is described, and the "these N rounds" they repeat with
 // Anywhere else, the same small number is far more likely a row label
 // ("Row 2"), a stitch instruction ("k2tog") or a measurement.
-const PLAIN_ROWS_AFTER_REGEX = /^[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rows?|rnds?)\b/i;
+// Not a label ("Work 6 Rounds:") or a range of them ("rounds 1-6").
+const PLAIN_ROWS_AFTER_REGEX = /^[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rows?|rnds?)\b(?!\s*:)(?!\s*\d+\s*[-\u2013])/i;
 // "dec", "decs", "decrease", "decreased", "increases"; not "inches" or "including".
 const SHAPING_WORD_REGEX = /\b(?:dec|inc)(?:s|reases?|reased)?\b/i;
 // How far back the decrease or increase round has to be described.

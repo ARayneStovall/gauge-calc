@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fitShaping, ordinal, type ShapingPhaseIn } from "./rescale.js";
-import { alignShapingEnds, buildShapingTargets, findItemStamps, fitSectionShaping, mixNote as mixNoteFor } from "./extractStampText.js";
+import { alignShapingEnds, buildShapingTargets, findItemStamps, fitSectionShaping, spacingNote as mixNoteFor } from "./extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "./matchRules.js";
 
 const phase = (over: Partial<ShapingPhaseIn>): ShapingPhaseIn => ({
@@ -275,4 +275,46 @@ test("a sleeve with two spacings that don't speed up to every other row rescales
     // Half again as many rows to the inch.
     const fitted = fitSectionShaping(twoRates, 18, 18, 24, 36);
     assert.ok(fitted[0]!.intervalRows > 6 && fitted[1]!.intervalRows > 8, JSON.stringify(fitted));
+});
+
+test("a section whose end was settled before still gets its note", () => {
+    const text = "Decrease 1 st at each end of every 7th row 8 times. 38 sts.";
+    const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null as any };
+    const { notes } = alignShapingEnds([{ ...sleeve(), new_stitch_count: 50 }], { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, new Map([[0, { start: 0, end: text.length }]]), context);
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0]!.text, "Decrease every 7th row 8 times and every 6th row 3 times, mixed evenly");
+});
+
+test("the shaping ends on a count that suits the cuff's rib after it", () => {
+    const text = "Dec every 7th row 8 times. 38 sts.";
+    const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null as any };
+    const rib = { name: "Cuff", stitch_count: 38, repeat_multiple: 4, row_count: 0, shaping_phases: [] };
+    // On its own the sleeve would end on 60, which a k2, p2 rib on 4n + 2 can't take.
+    assert.equal(fitSectionShaping(sleeve(), 18, 28, 24, 32)[0]!.newEnd, 60);
+    const [aligned, cuff] = alignShapingEnds([sleeve(), rib], { sts: 18, rows: 24 }, { sts: 28, rows: 32 }, new Map([[0, { start: 0, end: text.length }]]), context).sections;
+    assert.equal(aligned.new_stitch_count, 58);
+    assert.equal(cuff.new_stitch_count, 58);
+});
+
+test("plain rounds that drop to every round get a note, not 'these 1 rounds'", () => {
+    const ranges = new Map([[0, { start: 0, end: FLAX.length }]]);
+    const { sections: [section], notes } = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 29, rows: 6 }, ranges, flaxContext());
+    const types = buildShapingTargets(section, 0, 18, 29, 24, 6).map(t => t.type);
+    assert.ok(!types.includes("shaping_plain_rows") && !types.includes("shaping_repeat_rows"));
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0]!.text, "Decrease every round 13 times");
+});
+
+test("the plain rounds between decreases are found, not a setup 'Knit 6 rounds' before them", () => {
+    const text = "Decrease round: k1, ssk, k to 3 sts before end, k2tog, k1. Knit 6 rounds even before starting shaping. Work Decrease round. Knit 6 rounds. Rep these 7 rounds 7 more times.";
+    const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null as any };
+    const [section] = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 28 }, new Map([[0, { start: 0, end: text.length }]]), context).sections;
+    assert.equal(section.shaping_offsets[0].plain, text.indexOf("6 rounds."));
+});
+
+test("a round label isn't plain rounds", () => {
+    const plain = { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: 6, repeatMultiple: 1, sectionName: "Sleeve", sectionIndex: 0, type: "shaping_plain_rows", precomputedRescaled: 5 };
+    for (const text of ["Decrease round done. Work 6 Rounds: k all sts.", "Decrease round done. Work 6 rounds 1-6 of chart."]) {
+        assert.equal(findItemStamps([plain], text, 0, new Map([[0, { start: 0, end: text.length }]]), flaxContext(text)).length, 0, text);
+    }
 });
