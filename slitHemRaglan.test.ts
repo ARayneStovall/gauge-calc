@@ -117,9 +117,12 @@ test("nothing changes at the pattern's own gauge, sizes 7 and 8's \"8 more times
         assert.deepEqual(to, from, `size ${size}`);
         assert.deepEqual(notes, []);
     }
-    // The 8 and the total of 18 move together: 9 more times for 20 rows.
+    // The 8 and the total of 18 right after it move together: 9 more times for
+    // 20 rows.
     const { from, to } = find(8, { sts: 16, rows: 26 })!;
-    assert.deepEqual([to[from.indexOf(8)], to[from.indexOf(18)]], [9, 20]);
+    const more = from.indexOf(8);
+    assert.deepEqual(from.slice(more, more + 2), [8, 18]);
+    assert.deepEqual(to.slice(more, more + 2), [9, 20]);
 });
 
 test("every size knits out evenly and fits at any likely gauge", () => {
