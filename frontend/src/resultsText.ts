@@ -118,6 +118,19 @@ const POINTER_WORDS = new Set([
   'our', 'a', 'find', 'check', 'out', 'go', 'to', 'also', 'and', 'or',
 ]);
 const PAGE_CLUTTER = /\s*\b(?:https?:\/\/|www\.)[^\s()]*[^\s().,;:!?]/gi;
+// Words left hanging when a kept bracket's last words were its address:
+// "(k2, p2, see www.example.com)" reads "(k2, p2)". The first word of the
+// bracket always stays.
+const DANGLING = /(?:[\s,;:]+(?:see|visit|at|on|to|here|then|and|also|please)\b)+[\s,;:]*$/i;
+
+// A kept bracket that ends in an address loses the address and the words
+// hanging before it. An address elsewhere in it is left to PAGE_CLUTTER.
+function trimAddressEnd(inside: string) {
+  const words = inside.trim().split(/\s+/);
+  if (!isAddress(words[words.length - 1])) return inside;
+  while (words.length > 0 && isAddress(words[words.length - 1])) words.pop();
+  return words.join(' ').replace(DANGLING, '').replace(/[\s,;:]+$/, '');
+}
 
 function dropAddressBrackets(text: string) {
   // Innermost brackets first, then again for the brackets around them.
@@ -130,7 +143,8 @@ function dropAddressBrackets(text: string) {
         .filter(word => !isAddress(word))
         .map(word => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
         .filter(word => word);
-      return words.every(word => POINTER_WORDS.has(word)) ? ` ${DROPPED}` : bracket;
+      if (words.every(word => POINTER_WORDS.has(word))) return ` ${DROPPED}`;
+      return `${bracket.slice(0, bracket.indexOf('('))}(${trimAddressEnd(inside)})`;
     });
   } while (text !== before);
   return text.replaceAll(` ${DROPPED}`, '');
