@@ -90,10 +90,9 @@ function sendWithResults(res: express.Response, pdfBytes: Uint8Array, results: u
     ]));
 }
 
-// A message for the knitter: plain text, or for a page that asks for results,
-// JSON that can also name the parts that couldn't be worked out.
-function sendProblem(req: express.Request, res: express.Response, status: number, error: { message: string; parts?: string[] }) {
-    if (req.body?.withResults === "1") res.status(status).json({ message: error.message, parts: error.parts ?? [] });
+// A message for the knitter: plain text, or JSON for a page that asks for results.
+function sendProblem(req: express.Request, res: express.Response, status: number, error: { message: string }) {
+    if (req.body?.withResults === "1") res.status(status).json({ message: error.message });
     else res.status(status).send(error.message);
 }
 

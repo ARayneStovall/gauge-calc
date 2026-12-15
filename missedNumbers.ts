@@ -10,6 +10,7 @@
 import { isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, WORKED_ROWS_REGEX, type MatchContext, type SizeListSlot } from "./matchRules.js";
 import type { Gauge } from "./placements.js";
 import { findSizeSubsetClauses, type ResolvedSize } from "./resolveSize.js";
+import { rescaleCount } from "./rescale.js";
 
 export type MissedKind = "stitches" | "rows" | "times" | "other";
 
@@ -273,4 +274,12 @@ export function findMissedNumbers(context: MatchContext, stamped: Set<number>, p
         const words = describe(text, number, own);
         return [{ offset: number.offset + at, original, kind, text: words.text, textIndex: words.textIndex + at, suggestion }];
     });
+}
+
+// A rough count rounded to its part's stitch repeat, the way stamped counts are,
+// so "about 66" never breaks a k2, p2 rib cast on as 60. Outside any part the
+// repeat isn't known, so no count is given there.
+export function fitToRepeat(number: Pick<MissedNumber, "original" | "suggestion">, section: { repeat_multiple?: unknown } | undefined, pattern: Gauge, knitter: Gauge): number | null {
+    if (number.suggestion === null || !section) return null;
+    return rescaleCount(pattern.sts, knitter.sts, Number(number.original), Number(section.repeat_multiple ?? 1) || 1, "", "stitches") || null;
 }
