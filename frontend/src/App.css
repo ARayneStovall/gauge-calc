@@ -203,6 +203,12 @@ input[type='file']::file-selector-button:hover {
   align-items: flex-end;
 }
 
+.results-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+}
+
 .brand {
   font-size: 1.25rem;
   color: var(--c-coral);
