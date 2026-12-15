@@ -98,14 +98,13 @@ function mendLigatures(text: string) {
 }
 
 // Web addresses and the footer some PDF makers print on every page:
-// "TCPDF (www.tcpdf.org)". An address in brackets goes with its brackets; one in
-// a sentence leaves the sentence's own full stop and brackets.
-const PAGE_CLUTTER = /\bTCPDF\b|\((?:https?:\/\/|www\.)[^\s()]*\)|\b(?:https?:\/\/|www\.)[^\s()]*[^\s().,;:!?]/gi;
+// "TCPDF (www.tcpdf.org)". Each goes with the space before it, so the sentence
+// keeps its own full stop and brackets: "visit www.x.com. Cast on" reads
+// "visit. Cast on". An address in brackets goes with its brackets.
+const PAGE_CLUTTER = /\s*(?:\bTCPDF\b|\((?:https?:\/\/|www\.)[^\s()]*\)|\b(?:https?:\/\/|www\.)[^\s()]*[^\s().,;:!?])/gi;
 
 function tidy(text: string) {
-  return mendLigatures(text).replace(SHARE_ICONS, ' ').replace(PAGE_CLUTTER, ' ')
-    // What a removed address leaves: "( )", "at )", "visit ."
-    .replace(/\(\s*\)/g, ' ').replace(/\s+([).,;:])/g, '$1').replace(/\s+/g, ' ');
+  return mendLigatures(text).replace(SHARE_ICONS, ' ').replace(PAGE_CLUTTER, '').replace(/\s+/g, ' ');
 }
 
 const BEFORE_CHARS = 70;
