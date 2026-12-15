@@ -1122,20 +1122,36 @@ export interface PatternChange {
     at: number;
 }
 
+// A number left at the pattern's gauge, for the knitter to work out.
+// `suggestion` is a rough count, given only where scaling it on its own is safe
+// (see canSuggest in missedNumbers.ts); it's shown on the page, never stamped.
+export interface MissedChange {
+    section: string;
+    page: number;
+    was: string;
+    words: string;
+    at: number;
+    suggestion: number | null;
+}
+
 // What the results page shows. `missedParts` are the sections with numbers
-// still at the pattern's gauge, named but without the numbers, since some of
-// them depend on others.
+// still at the pattern's gauge, and `missed` the numbers themselves, in the
+// pattern's order.
 export interface PatternResults {
     changes: PatternChange[];
     notes: Array<{ page: number; text: string }>;
     missedParts: string[];
+    missed: MissedChange[];
 }
 
 export function describeResults({ changes, notes, missed }: Pick<StampedPattern, "changes" | "notes" | "missed">): PatternResults {
+    const inOrder = [...(missed ?? [])].sort((a, b) => a.offset - b.offset);
     return {
         changes,
         notes: notes.map(({ page, text }) => ({ page, text })),
-        missedParts: [...new Set((missed ?? []).map(({ sectionName }) => sectionName || "Other parts"))]
+        missedParts: [...new Set(inOrder.map(({ sectionName }) => sectionName || "Other parts"))],
+        missed: inOrder.map(({ sectionName, page, original, text, textIndex, suggestion }) =>
+            ({ section: sectionName, page, was: original, words: text, at: textIndex, suggestion }))
     };
 }
 
