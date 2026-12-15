@@ -38,6 +38,24 @@ test('a bracket without an address is left alone', () => {
   assert.equal(before('Cast on (knit to the end) 40'), 'Cast on (knit to the end)');
 });
 
+test('a bracket around the number is tidied whole and always kept', () => {
+  const words = 'Cast on (40 sts, see www.example.com) and join';
+  assert.deepEqual(snippet({ words, at: 9, was: '40' }), { before: 'Cast on (', number: '40', after: ' sts) and join' });
+  const alone = 'Cast on (40, www.example.com) and join';
+  assert.deepEqual(snippet({ words: alone, at: 9, was: '40' }), { before: 'Cast on (', number: '40', after: ') and join' });
+  const pointer = 'Cast on (see www.example.com for 40) and join';
+  assert.deepEqual(snippet({ words: pointer, at: pointer.indexOf('40'), was: '40' }),
+    { before: 'Cast on (see for ', number: '40', after: ') and join' });
+});
+
+test('brackets before and after the number are tidied as before', () => {
+  const words = 'Cast on (see www.example.com) 40 sts (video at www.example.com) and join';
+  assert.deepEqual(snippet({ words, at: words.indexOf('40'), was: '40' }), { before: 'Cast on ', number: '40', after: ' sts and join' });
+  const kept = 'Cast on (k2, p2, see www.example.com) 40 sts (or 44, www.example.com) and join';
+  assert.deepEqual(snippet({ words: kept, at: kept.indexOf('40'), was: '40' }),
+    { before: 'Cast on (k2, p2) ', number: '40', after: ' sts (or 44) and join' });
+});
+
 test('a NUL in the PDF text is a space, not a dropped address', () => {
   assert.equal(before('Cast on (k2\u0000p2) 40'), 'Cast on (k2 p2)');
   assert.equal(before('Cast on (k2, p2\u0000see www.example.com) 40'), 'Cast on (k2, p2)');
