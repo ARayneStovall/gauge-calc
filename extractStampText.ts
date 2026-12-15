@@ -665,11 +665,13 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
             const plain = withRepeat.length ? withRepeat.reduce((best, at) => repeatAfter(at)! - at < repeatAfter(best)! - best ? at : best) : undefined;
             const repeat = plain !== undefined ? repeatAfter(plain) : undefined;
             let times = findPrintedOffset(phase.printedCount, "shaping_event_count", range, context, from);
-            // A count of every round, when the page says "7 more times" after
-            // the one round written out: the 7 is stamped instead.
+            // A count of every round, when the page says "7 more times" or "a
+            // further 7 times" after the one round written out: the 7 is
+            // stamped instead.
             const more = times === undefined && phase.unstated === 0
                 ? findPrintedOffsets(phase.printedCount - 1, "shaping_event_count", range, context, from)
-                    .find(at => /^[\s)\]]*(?:more|additional|further|extra)\s/i.test(context.patternText.slice(context.slots.get(at)?.listEnd ?? at + String(phase.printedCount - 1).length)))
+                    .find(at => /^[\s)\]]*(?:more|additional|further|extra)\s/i.test(context.patternText.slice(context.slots.get(at)?.listEnd ?? at + String(phase.printedCount - 1).length))
+                        || /\b(?:more|additional|further|extra)\s*$/i.test(context.patternText.slice(Math.max(0, at - 20), at)))
                 : undefined;
             times ??= more;
             const at = every ?? plain;
