@@ -1306,7 +1306,7 @@ export function findWordItems(items: TextItemInfo[], offset: number, length: num
 
 // Every adjustment that makes one section's numbers agree with another's. Later
 // ones build on the counts earlier ones settle.
-function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaugeRow: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext, textItems: TextItemInfo[][]): { sectionList: any[]; placedTargets: any[]; extraLetters: number[]; notes: YokeNote[]; settled: Array<{ start: number; end: number }> } {
+function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaugeRow: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext, textItems: TextItemInfo[][]): { sectionList: any[]; placedTargets: any[]; extraLetters: number[]; notes: YokeNote[]; settled: Array<{ start: number; end: number }>; leftAsPrinted: number[] } {
     const pattern = { sts: Number(patternResults.stitches_per_4in || 0), rows: Number(patternResults.rows_per_4in || 0) };
     const knitter = { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) };
     const yoke = findYoke(context, patternResults.sections.sections.map((s: any) => Number(s.stitch_count)), pattern, knitter);
@@ -1369,7 +1369,7 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: panelNames.get(offset) ?? ((index !== undefined && sectionList[index]?.name) || "yoke"), sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
     });
-    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: yoke?.notes ?? [], settled: yoke?.settled ?? [] };
+    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: yoke?.notes ?? [], settled: yoke?.settled ?? [], leftAsPrinted: yoke?.leftAsPrinted ?? [] };
 }
 
 export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any) {
@@ -1403,7 +1403,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows };
     // alignSections cuts some ranges short, and a missed number still needs its section.
     const fullRanges = [...rangeByIndex];
-    const { sectionList, placedTargets, extraLetters, notes, settled } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
+    const { sectionList, placedTargets, extraLetters, notes, settled, leftAsPrinted } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
 
     const stamps: StampDiagnostic[] = [];
     const stampedNotes: StampedNote[] = [];
@@ -1635,9 +1635,10 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const isMissingNote = notes.some(note => note.needed && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
     if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse, true);
     // In a stretch that was worked out as a whole, a number that isn't placed was
-    // left alone on purpose. One that was placed should have been stamped.
+    // left alone on purpose, unless it didn't add up. One that was placed should
+    // have been stamped.
     const placedOffsets = new Set(placedTargets.map((target: any) => target.offset));
-    const isKept = (offset: number) => !placedOffsets.has(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
+    const isKept = (offset: number) => !placedOffsets.has(offset) && !leftAsPrinted.includes(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
     const patternGauge = { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) };
     const knitterGauge = { sts: knitterGaugeSts, rows: knitterGaugeRow };
     const missed = findMissedNumbers(matchContext, new Set(stamps.map(stamp => stamp.numberOffset)), patternGauge, knitterGauge, isKept)
