@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
+import { ReadyScreen, StuckScreen, type Request } from './Results'
+import type { PatternResults } from './resultsText'
 
 // Set VITE_API_URL in the deployed environment to point at the hosted
 // backend; falls back to the local dev server when unset.
@@ -57,7 +59,29 @@ class LostConnectionError extends Error {
   }
 }
 
-async function requestRescale(formData: FormData): Promise<Blob> {
+// A message the server wrote for the knitter. `parts` names the parts of a
+// pattern it couldn't work out, when that's why there's no PDF.
+class KnitterProblem extends Error {
+  parts: string[];
+  constructor(message: string, parts: string[] = []) {
+    super(message);
+    this.parts = parts;
+  }
+}
+
+// What's on screen: the form, or what came of the last recalculation.
+type View =
+  | { kind: 'form' }
+  | { kind: 'ready'; request: Request; results: PatternResults; download: { url: string; name: string } }
+  | { kind: 'stuck'; request: Request; parts: string[] };
+
+// "HARVEST-tincanknits.pdf" is shown as "HARVEST tincanknits".
+function patternName(file: File) {
+  return file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+}
+
+// The new PDF and a summary of what changed in it, sent as one multipart reply.
+async function requestRescale(formData: FormData): Promise<{ pdf: Blob; results: PatternResults }> {
   const response = await fetch(`${API_URL}/api/rescale`, {
     method: 'POST',
     body: formData,
@@ -69,10 +93,14 @@ async function requestRescale(formData: FormData): Promise<Blob> {
   if (!response.ok) {
     const text = await response.text().catch(() => 'no body');
     // The backend writes these for the knitter; anything else is a fault.
-    const isForKnitter = [413, 422, 503].includes(response.status);
-    throw new Error(isForKnitter ? text : `Server error: ${response.status} ${text}`);
+    if (![413, 422, 503].includes(response.status)) throw new Error(`Server error: ${response.status} ${text}`);
+    // JSON when the server can say more, plain text from the upload limit.
+    if (!response.headers.get('content-type')?.includes('json')) throw new KnitterProblem(text);
+    const { message, parts } = JSON.parse(text);
+    throw new KnitterProblem(message, parts);
   }
-  return response.blob().catch(() => { throw new LostConnectionError(); });
+  const reply = await response.formData().catch(() => { throw new LostConnectionError(); });
+  return { pdf: reply.get('pdf') as Blob, results: JSON.parse(reply.get('results') as string) };
 }
 
 function App() {
@@ -84,8 +112,9 @@ function App() {
   const [knitterGaugeRow, setKnitterGaugeRow] = useState('');
   const [preferredSize, setPreferredSize] = useState('');
 
-  // Named when it's made, since the size and gauge can be changed afterwards.
-  const [download, setDownload] = useState<{ url: string; name: string } | null>(null);
+  const [view, setView] = useState<View>({ kind: 'form' });
+  const fileInput = useRef<HTMLInputElement>(null);
+  const sizeInput = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const [loading, setLoading] = useState(false);
   const [isRetrying, setIsRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +135,6 @@ function App() {
     setPdfFile(file);
     setPreferredSize('');
     setError(null);
-    setDownload(null);
     sizesRequest.current?.abort();
     if (file) readSizes(file);
     else setSizes({ status: 'none' });
@@ -162,8 +190,6 @@ function App() {
     }
     try {
       setError(null);
-      // So a failed try can't leave the last size's pattern there to download.
-      setDownload(null);
       setLoading(true);
       console.log('Submitting PDF', { name: pdfFile.name, size: pdfFile.size, knitterGaugeSts, knitterGaugeRow });
       var formData = new FormData();
@@ -171,37 +197,65 @@ function App() {
       formData.append("knitterGaugeSts", String(knitterGaugeSts));
       formData.append("knitterGaugeRow", String(knitterGaugeRow));
       formData.append("preferredSize", String(preferredSize));
+      formData.append("withResults", "1");
 
       // Render drops requests in progress when a new version goes live, and the
       // new version can answer straight away, so a lost connection gets one more try.
-      const pdfBlob = await requestRescale(formData).catch(async err => {
+      const { pdf, results } = await requestRescale(formData).catch(async err => {
         if (!(err instanceof LostConnectionError)) throw err;
         console.log('Lost the connection, trying once more');
         setIsRetrying(true);
         await new Promise(resolve => setTimeout(resolve, RETRY_AFTER_MS));
         return requestRescale(formData);
       });
-      var url = URL.createObjectURL(pdfBlob);
-      const name = downloadName(pdfFile, preferredSize, knitterGaugeSts, knitterGaugeRow);
-      setDownload({ url, name });
-
-      // auto-download
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      console.log('Downloaded rescaled PDF');
+      // Named when it's made, since the size and gauge can be changed afterwards.
+      const download = {
+        url: URL.createObjectURL(pdf),
+        name: downloadName(pdfFile, preferredSize, knitterGaugeSts, knitterGaugeRow),
+      };
+      // No automatic download: the knitter sees what changed first.
+      setView({ kind: 'ready', request: currentRequest(pdfFile), results, download });
     } catch (err: any) {
       console.error('Recalculate failed', err);
-      setError(err?.message ?? String(err));
+      if (err instanceof KnitterProblem && err.parts.length) setView({ kind: 'stuck', request: currentRequest(pdfFile), parts: err.parts });
+      else setError(err?.message ?? String(err));
     } finally {
       setLoading(false);
       setIsRetrying(false);
     }
   }
 
+
+  function currentRequest(file: File): Request {
+    return { pattern: patternName(file), size: preferredSize, sts: knitterGaugeSts, rows: knitterGaugeRow };
+  }
+
+  // Back to the form, keeping the gauge. The PDF made for the last try goes.
+  function showForm() {
+    if (view.kind === 'ready') URL.revokeObjectURL(view.download.url);
+    setView({ kind: 'form' });
+  }
+
+  function tryAnotherSize() {
+    showForm();
+    setPreferredSize('');
+    setTimeout(() => sizeInput.current?.focus());
+  }
+
+  function chooseAnotherPattern() {
+    showForm();
+    if (fileInput.current) fileInput.current.value = '';
+    sizesRequest.current?.abort();
+    sizesRequest.current = null;
+    setPdfFile(null);
+    setPreferredSize('');
+    setSizes({ status: 'none' });
+    setError(null);
+    setTimeout(() => fileInput.current?.focus());
+  }
+
+  // Any size can be tried when the knitter types it; a list needs a second size.
+  const canChangeSize = sizes.status === 'unknown' || (sizes.status === 'listed' && sizes.names.length > 1);
 
   const hasGauge = Number(knitterGaugeSts) > 0 && Number(knitterGaugeRow) > 0;
   const isSizeReady = sizes.status === 'unknown' || (sizes.status === 'listed' && preferredSize !== '');
@@ -215,14 +269,22 @@ function App() {
   if (isRetrying) progress = 'We lost the connection, so we\'re trying again. This can take another minute.';
 
   return (
-    <div className="page">
+    <>
+    {view.kind === 'ready' && (
+      <ReadyScreen request={view.request} results={view.results} download={view.download} onStartAgain={chooseAnotherPattern} />
+    )}
+    {view.kind === 'stuck' && (
+      <StuckScreen request={view.request} parts={view.parts} canChangeSize={canChangeSize} onTryAnotherSize={tryAnotherSize} onChooseAnotherPattern={chooseAnotherPattern} />
+    )}
+    {/* Hidden rather than removed, so the chosen PDF stays chosen. */}
+    <div className="page" hidden={view.kind !== 'form'}>
       <div className="card">
         <h1>gaugeCalc</h1>
         <p className="subtitle">Upload a pattern PDF and your gauge to get the stitch and row counts recalculated for you.</p>
 
         <div className="field">
           <label htmlFor="pdf-input">Pattern PDF</label>
-          <input id="pdf-input" type="file" accept="application/pdf" disabled={loading} onChange={handleFileChange} />
+          <input id="pdf-input" ref={fileInput} type="file" accept="application/pdf" disabled={loading} onChange={handleFileChange} />
         </div>
 
         <div className="field-row">
@@ -239,9 +301,9 @@ function App() {
         <div className="field">
           <label htmlFor="size-input">Size you're making</label>
           {sizes.status === 'unknown' ? (
-            <input id="size-input" type="text" placeholder="e.g. M, 3 or 6-12 mo" value={preferredSize} disabled={loading} aria-describedby="size-hint" onChange={handlePreferredSizeChange} />
+            <input id="size-input" ref={sizeInput} type="text" placeholder="e.g. M, 3 or 6-12 mo" value={preferredSize} disabled={loading} aria-describedby="size-hint" onChange={handlePreferredSizeChange} />
           ) : (
-            <select id="size-input" value={preferredSize} disabled={loading || sizes.status !== 'listed'} aria-describedby="size-hint" onChange={handlePreferredSizeChange}>
+            <select id="size-input" ref={sizeInput} value={preferredSize} disabled={loading || sizes.status !== 'listed'} aria-describedby="size-hint" onChange={handlePreferredSizeChange}>
               <option value="" disabled>
                 {SIZE_PROMPTS[sizes.status]}
               </option>
@@ -257,12 +319,9 @@ function App() {
         <p className="hint" role="status">{progress}</p>
 
         {error && <div className="error-banner">{error}</div>}
-
-        {download && (
-          <a className="download-link" href={download.url} download={download.name}>Download rescaled pattern</a>
-        )}
       </div>
     </div>
+    </>
   );
 
 }
