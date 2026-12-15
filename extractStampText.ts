@@ -1313,6 +1313,8 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         return round && (round.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, castOn.value, Number(round.repeat_multiple ?? 1) || 1, round.name ?? "", "stitches"));
     });
     const panelOffsets = new Set(panel.map(({ offset }) => offset));
+    // The heel can have the same numbers, and a range that covers the cuff.
+    for (const offset of panelOffsets) context.taken!.add(offset);
     const placedTargets = [...(yoke?.placed ?? []), ...panel, ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: (index !== undefined && sectionList[index]?.name) || (panelOffsets.has(offset) ? "cuff" : "yoke"), sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
