@@ -2,6 +2,7 @@ import type { PlacedCount, Printed, YokeNote } from "./placements.js";
 import { numberAt, toNumberWordLike } from "./numberWords.js";
 import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "./rowRepeats.js";
 import { findYoke } from "./yoke.js";
+import { readToeUpSock } from "./toeUpSock.js";
 import { findCuffPanel, keepPanelRoundsEven } from "./cuffPanel.js";
 import { findMissedNumbers, keepSuggestion, wordsAround, type MissedNumber } from "./missedNumbers.js";
 import { addsUp, knitBeforeFirstHole, knitToCenterHole, lastStitchesBeforeSecondHole, rescaleArmHoles } from "./armHoles.js";
@@ -1506,7 +1507,8 @@ export function findWordItems(items: TextItemInfo[], offset: number, length: num
 function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaugeRow: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext, textItems: TextItemInfo[][]): { sectionList: any[]; placedTargets: any[]; extraLetters: number[]; notes: YokeNote[]; settled: Array<{ start: number; end: number }>; leftAsPrinted: number[] } {
     const pattern = { sts: Number(patternResults.stitches_per_4in || 0), rows: Number(patternResults.rows_per_4in || 0) };
     const knitter = { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) };
-    const yoke = findYoke(context, patternResults.sections.sections.map((s: any) => Number(s.stitch_count)), pattern, knitter);
+    // A toe-up sock is read here rather than in findYoke(): it isn't a yoke.
+    const yoke = findYoke(context, patternResults.sections.sections.map((s: any) => Number(s.stitch_count)), pattern, knitter) ?? readToeUpSock(context, pattern, knitter);
     // The whole size list goes with each number: in "2 (3, 3, 4)" the other 3 is
     // another size's.
     const takenLists = new Set(yoke?.placed.map(count => context.slots.get(count.offset)?.listStart));
