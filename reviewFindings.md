@@ -21,7 +21,18 @@ Gauges are stitches x rows per 4 inches.
 | Real Easy Raglan | The yoke depth note sits across the gap between the two columns. It also doesn't say to skip the extra rounds and go on. | XL at 28x38, page 3 | 2026-12-13 |
 | Real Easy Raglan | Still accepts some gauges that are probably typing mistakes, in the two smallest sizes. Swapped gauges were fixed in 835be83. | XS at 200x28: cast on 940 | 2026-12-13 |
 | Real Easy Raglan | The sleeve decreases sometimes use a spacing that's less close than the next one. Rare and small. | M at 16x19: every 5th round ends 2.1 cm too low, every 4th would end 1.1 cm too high | 2026-12-13 |
-| All (stamping) | A number that gains a digit is cramped, and can shrink and touch or cover the punctuation beside it. | Harvest L at 26x30: 84 to 122. Baker's Hat at 24x32: "CO112sts". Real Easy Raglan XXL at 30x36: 9 to 14 covers part of the bracket | 2026-12-13 |
+| Maddy | In XS, the ruffle's pick-up usually differs from the cast-on by up to 3 stitches, and the page doesn't say why. PR #19 lists it as a known limit. Using "P 7" for XS, as the other sizes do, would make them match. | XS at 24x34: cast on 128, pick up 126 | 2026-12-14 |
+| Maddy | Accepts gauges that are probably typing mistakes. | S at 4x28: the front ends up 6 stitches wide. S at 20x280: 182 body repeats | 2026-12-14 |
+| Roomy Raglan | At some gauges with few rows for the stitches, the module gives up and the general rules change only three numbers, so the page can't be knitted. | 24x28: cast on 138, but the next round still adds up to 80 | 2026-12-14 |
+| Roomy Raglan | The body and upper sleeves often come out narrow, and the page doesn't say so. PR #22 lists it as a known limit, but it goes further than that says. Skipping some plain rounds might keep the width. | 20x26: body 2.4" narrow. 21x25: 4.95" | 2026-12-14 |
+| Roomy Raglan | The "skip rounds 5 and 6" note is printed after round 5, so it could be worked before the note is seen. | 12x17, and most bulky gauges | 2026-12-14 |
+| Roomy Raglan | The tip for longer sleeves still promises an extra 1.25", but the real length changes with the gauge. PR #22 lists it as a known limit. | 20x28: about 1.6" | 2026-12-14 |
+| Hazy Whisper | The back across the shoulders can come out up to 1.5" narrow, and the V too shallow, when another set of counts would keep every part within 1/2". The chest stays right. | Size 7 at 16x21: back 60 sts (15"), should be about 64 (16") | 2026-12-14 |
+| Hazy Whisper | The cuff can be over 1" too big or small, because the sleeve decreases at one interval for its whole length. | Size 8 at 24x29: cuff 47, about 54 wanted. At 24x30: 59 | 2026-12-14 |
+| Hazy Whisper | With few rows for the stitches, the yoke comes out too deep and nothing says so. On 2026-12-12 up to 0.7" was accepted, and this goes a little past that. | Size 5 at 20x23: 0.78" too deep | 2026-12-14 |
+| Hazy Whisper | Accepts swapped or mistyped gauges. | Size 3 at 28x20: yoke over 4" too deep | 2026-12-14 |
+| Hazy Whisper | A mistake in the pattern: it says to work 15 (or 16) V-neck increases, but the rows only allow 13 (or 14). The app keeps the extra 2, so a knitter counting increases would work too many. | Size 3 at 24x32: says 17, only 15 are worked | 2026-12-14 |
+| All (stamping) | A number that gains a digit is cramped, and can shrink and touch or cover the punctuation beside it. | Harvest L at 26x30: 84 to 122. Baker's Hat at 24x32: "CO112sts". Real Easy Raglan XXL at 30x36: 9 to 14 covers part of the bracket. Maddy L at 28x36: "68th,100th". Roomy Raglan at 20x28: 7 to 11 touches both brackets. Hazy Whisper size 3 at 24x32: "(88)103(92)" | 2026-12-13 |
 | All (stamping) | Slivers of the old digits show beside new numbers in slanted text. | Harvest S at 20x28, pick-up rate line | 2026-12-13 |
 
 ## Not confirmed

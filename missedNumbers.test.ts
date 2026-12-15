@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots } from "./matchRules.js";
-import { findMissedNumbers } from "./missedNumbers.js";
+import { findMissedNumbers, wordsAround } from "./missedNumbers.js";
 import { resolveSizePosition, type ResolvedSize } from "./resolveSize.js";
 
 const PATTERN = { sts: 14, rows: 23 };
@@ -153,4 +153,31 @@ test("a number kept on purpose isn't missed", () => {
     const text = "Knit 10 (12, 14) sts. Knit 20 (22, 24) sts.";
     const missed = findMissedNumbers({ patternText: text, slots: findSizeListSlots(text), resolved: THREE }, new Set(), PATTERN, KNITTER, offset => offset < 20);
     assert.deepEqual(brief(missed), [["22", "stitches", 35]]);
+});
+
+test("the words around a redrawn number have only the knitter's numbers", () => {
+    const words = wordsAround({ patternText: UMBER, slots: findSizeListSlots(UMBER), resolved: EIGHT });
+    const at = UMBER.indexOf("100) 100 (104");
+    assert.deepEqual(words(at, "100"), { text: "COLLAR CO 100 sts", textIndex: 10 });
+    const sleeve = UMBER.indexOf("60) 62 (65)");
+    const { text, textIndex } = words(sleeve, "60");
+    assert.ok(text.startsWith("BODY Work in knit stitches, place 60 sleeve stitches on a strand"), text);
+    assert.equal(text.slice(textIndex, textIndex + 2), "60");
+});
+
+test("a number outside any size list gets the words around it", () => {
+    const text = "Cast on 14 sts. Work rows 1-2 50 times in all, then knit 1 row.";
+    const words = wordsAround({ patternText: text, slots: findSizeListSlots(text), resolved: null });
+    const { text: around, textIndex } = words(text.indexOf("50"), "50");
+    assert.equal(around.slice(textIndex, textIndex + 2), "50");
+    assert.ok(around.includes("Work rows 1-2 50 times"), around);
+});
+
+test("web addresses and page headers before a number are left out", () => {
+    const text = "Nadir | www.example.ca PETTY HARBOUR Cast on 56 stitches. Then https://youtu.be/abc You will now have a total of 188 sts.";
+    const words = wordsAround({ patternText: text, slots: findSizeListSlots(text), resolved: null });
+    const first = words(text.indexOf("56"), "56");
+    assert.equal(first.text.slice(0, first.textIndex), "PETTY HARBOUR Cast on ");
+    const second = words(text.indexOf("188"), "188");
+    assert.equal(second.text.slice(0, second.textIndex), "You will now have a total of ");
 });

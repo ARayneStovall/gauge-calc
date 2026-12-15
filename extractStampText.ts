@@ -3,7 +3,7 @@ import { numberAt, toNumberWordLike } from "./numberWords.js";
 import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "./rowRepeats.js";
 import { findYoke } from "./yoke.js";
 import { findCuffPanel, keepPanelRoundsEven } from "./cuffPanel.js";
-import { findMissedNumbers, type MissedNumber } from "./missedNumbers.js";
+import { findMissedNumbers, wordsAround, type MissedNumber } from "./missedNumbers.js";
 import { addsUp, knitBeforeFirstHole, knitToCenterHole, lastStitchesBeforeSecondHole, rescaleArmHoles } from "./armHoles.js";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
@@ -1106,6 +1106,37 @@ export interface StampedPattern {
     // Numbers for the knitter's size still at the pattern's gauge, or null if
     // the pattern has no sizes to check by (see missedNumbers.ts).
     missed: MissedOnPage[] | null;
+    // Every number redrawn, in the pattern's order, for the results page.
+    changes: PatternChange[];
+}
+
+// One number as the page lists it: "Cast on 14 sts" became 18. `words` are the
+// pattern's own, with size lists cut down to the knitter's size, and `at` is
+// where `was` starts in them.
+export interface PatternChange {
+    section: string;
+    page: number;
+    was: string;
+    now: string;
+    words: string;
+    at: number;
+}
+
+// What the results page shows. `missedParts` are the sections with numbers
+// still at the pattern's gauge, named but without the numbers, since some of
+// them depend on others.
+export interface PatternResults {
+    changes: PatternChange[];
+    notes: Array<{ page: number; text: string }>;
+    missedParts: string[];
+}
+
+export function describeResults({ changes, notes, missed }: Pick<StampedPattern, "changes" | "notes" | "missed">): PatternResults {
+    return {
+        changes,
+        notes: notes.map(({ page, text }) => ({ page, text })),
+        missedParts: [...new Set((missed ?? []).map(({ sectionName }) => sectionName || "Other parts"))]
+    };
 }
 
 export interface MissedOnPage extends MissedNumber {
@@ -1597,5 +1628,12 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             page: pageTextInfoArrays.findLastIndex(items => items.some(item => item.offset >= 0 && item.offset <= number.offset)) + 1,
             sectionName: sectionList[fullRanges.find(([, range]) => range.start >= 0 && number.offset >= range.start && number.offset < range.end)?.[0] ?? -1]?.name ?? ""
         })) ?? null;
-    return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes, missed };
+    const words = wordsAround(matchContext);
+    const changes = [...new Map(stamps.map(stamp => [stamp.numberOffset, stamp])).values()]
+        .sort((a, b) => a.numberOffset - b.numberOffset)
+        .map(({ sectionName, page, originalNumber, rescaledNumber, numberOffset }) => {
+            const { text, textIndex } = words(numberOffset, originalNumber);
+            return { section: sectionName, page, was: originalNumber, now: String(rescaledNumber), words: text, at: textIndex };
+        });
+    return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes, missed, changes };
 }
