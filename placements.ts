@@ -53,6 +53,9 @@ export interface YokeNote {
     // The new number makes no sense without it, so with no room close by it goes
     // in the page's margin. With none there either, the rows are kept instead.
     needed?: boolean;
+    // Keeping a yoke's rows can't make room for it, so a page without room
+    // isn't worked out again for it.
+    noRetry?: boolean;
 }
 
 // Fewer than this is too little depth to matter.
