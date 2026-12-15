@@ -501,7 +501,9 @@ export interface FittedPhase extends ShapingPhaseOut {
     decreasing: boolean;
 }
 
-export function fitSectionShaping(section: any, stsCnt: number, knitterGaugeSts: number, rowCnt: number, knitterGaugeRow: number): Array<FittedPhase | null> {
+// endMultiple: what the end has to fit, when the parts after it are worked
+// in a stitch pattern of their own.
+export function fitSectionShaping(section: any, stsCnt: number, knitterGaugeSts: number, rowCnt: number, knitterGaugeRow: number, endMultiple?: number): Array<FittedPhase | null> {
     const phases = Array.isArray(section.shaping_phases) ? section.shaping_phases : [];
     const multiple = Number(section.repeat_multiple ?? 1) || 1;
     const sectionName = section.name ?? "";
@@ -536,7 +538,7 @@ export function fitSectionShaping(section: any, stsCnt: number, knitterGaugeSts:
         const fitted = fitShaping({
             newStart, rawStart, rawEnd, idealEnd: wider(rawEnd),
             fixedEnd: isLast ? section.new_stitch_count : undefined,
-            multiple, stitchesPerEvent: perEvent, rawInterval: printedInterval,
+            multiple: isLast && endMultiple ? endMultiple : multiple, stitchesPerEvent: perEvent, rawInterval: printedInterval,
             idealRows: isShape ? 0 : longer(rawRows), roomRows: longer(rawRows), rowsPer10Cm: knitterGaugeRow * 10 / 10.16,
         });
         if (!fitted) return null;
@@ -571,7 +573,8 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
             const wording = section.shaping_wording?.[phaseIndex];
             const found = section.shaping_offsets?.[phaseIndex] ?? {};
             if (wording !== "plain") targets.push(target(fitted.printedInterval, fitted.intervalRows, "shaping_interval"));
-            if (wording === "plain" && found.plain !== undefined) {
+            // Every round can't be written as "Work 0 rounds": a note says it.
+            if (wording === "plain" && found.plain !== undefined && fitted.intervalRows > 1) {
                 targets.push({ ...target(fitted.printedInterval - 1, fitted.intervalRows - 1, "shaping_plain_rows"), offset: found.plain });
                 if (found.repeat !== undefined) targets.push({ ...target(fitted.printedInterval, fitted.intervalRows, "shaping_repeat_rows"), offset: found.repeat });
             }
@@ -598,17 +601,23 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
         const following = (next: number) => next < sections.length && Number(sections[next].stitch_count) === rawEnd;
         // A part worked on the count the shaping ends on, already settled (a
         // cuff's rib), is where the shaping has to land, if it can.
-        let fitted: Array<FittedPhase | null> = [];
+        // The parts after it that take its end, and their stitch patterns.
+        let endMultiple = Number(section.repeat_multiple ?? 1) || 1;
         if (section.new_stitch_count === undefined) {
             for (let next = index + 1; following(next); next++) {
-                if (sections[next].new_stitch_count === undefined) continue;
+                if (sections[next].new_stitch_count === undefined) {
+                    endMultiple = lcm(endMultiple, Number(sections[next].repeat_multiple ?? 1) || 1);
+                    continue;
+                }
                 section.new_stitch_count = sections[next].new_stitch_count;
-                fitted = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows);
-                if (!fitted[fitted.length - 1]) delete section.new_stitch_count;
+                const settled = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows);
+                if (!settled[settled.length - 1]) delete section.new_stitch_count;
                 break;
             }
         }
-        if (section.new_stitch_count === undefined) fitted = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows);
+        // Fitted whether or not the end was settled before: the notes and
+        // where the spacing is printed are needed either way.
+        const fitted = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows, section.new_stitch_count === undefined ? endMultiple : undefined);
         const last = fitted[fitted.length - 1];
         if (last && section.new_stitch_count === undefined) {
             section.new_stitch_count = last.newEnd;
@@ -623,8 +632,17 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
         const found = fitted.map(phase => {
             if (!phase) return null;
             const every = findPrintedOffset(phase.printedInterval, "shaping_interval", range, context, from);
-            const plain = every === undefined ? findPrintedOffset(phase.printedInterval - 1, "shaping_plain_rows", range, context, from) : undefined;
-            const repeat = plain !== undefined ? findPrintedOffset(phase.printedInterval, "shaping_repeat_rows", range, context, plain + 1) : undefined;
+            // Plain rounds followed by "these 7 rounds" are the ones between
+            // decreases, not a "Knit 6 rounds" before the shaping starts.
+            const plains = every === undefined ? findPrintedOffsets(phase.printedInterval - 1, "shaping_plain_rows", range, context, from) : [];
+            const repeatAfter = (at: number) => {
+                const repeat = findPrintedOffset(phase.printedInterval, "shaping_repeat_rows", range, context, at + 1);
+                return repeat !== undefined && repeat - at <= REPEAT_REACH ? repeat : undefined;
+            };
+            // The one nearest its "these 7 rounds", or the first if none has one.
+            const withRepeat = plains.filter(at => repeatAfter(at) !== undefined);
+            const plain = withRepeat.length ? withRepeat.reduce((best, at) => repeatAfter(at)! - at < repeatAfter(best)! - best ? at : best) : plains[0];
+            const repeat = plain !== undefined ? repeatAfter(plain) : undefined;
             const times = findPrintedOffset(phase.printedCount, "shaping_event_count", range, context, from);
             const at = every ?? plain;
             if (at !== undefined) from = at + 1;
@@ -634,7 +652,8 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
         section.shaping_offsets = found.map(f => ({ plain: f?.plain, repeat: f?.repeat }));
         fitted.forEach((phase, phaseIndex) => {
             const f = found[phaseIndex];
-            if (!phase?.mix || !f) return;
+            const everyRound = f?.plain !== undefined && phase?.intervalRows === 1 && phase.printedInterval !== 1;
+            if (!phase || !f || !(phase.mix || everyRound)) return;
             // With neither wording found, the note goes by the count.
             const at = f.every ?? f.plain ?? f.times;
             if (at === undefined) return;
@@ -643,7 +662,7 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
             const inRounds = (f.every ?? f.plain) !== undefined
                 ? /^(?:st|nd|rd|th)?[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rnds?)\b/i.test(after)
                 : /\b(?:rounds?|rnds?)\b/i.test(context.patternText.slice(range!.start, range!.end));
-            notes.push({ offset: at, needed: true, text: mixNote(phase, inRounds ? "round" : "row", f.plain !== undefined) });
+            notes.push({ offset: at, needed: true, text: spacingNote(phase, inRounds ? "round" : "row", f.plain !== undefined) });
         });
     });
     return { sections, notes };
@@ -651,10 +670,11 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
 
 // "Decrease every 7th row 8 times and every 6th row 3 times, mixed evenly",
 // or "Between decreases, work 6 rounds 8 times and 5 rounds 3 times" where the
-// page gives the plain rounds. Counted like the stamped count: a decrease the
+// page gives the plain rounds; "Decrease every round 8 times" for a single
+// spacing that can't be stamped. Counted like the stamped count: a decrease the
 // page has already worked isn't in it, so it comes off the spacing used most.
-export function mixNote(phase: FittedPhase, unit: string, asPlain: boolean): string {
-    const { longer, shorter } = phase.mix!;
+export function spacingNote(phase: FittedPhase, unit: string, asPlain: boolean): string {
+    const { longer, shorter } = phase.mix ?? { longer: { interval: phase.intervalRows, times: phase.eventCount }, shorter: { interval: phase.intervalRows, times: 0 } };
     const spacings = longer.times >= shorter.times ? [{ ...longer }, { ...shorter }] : [{ ...shorter }, { ...longer }];
     let left = phase.eventCount - phase.statedCount;
     for (const spacing of spacings) {
@@ -680,14 +700,22 @@ const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ?
 // Where a number is first printed in a section's range, in a spot the stamper
 // would accept for that type.
 function findPrintedOffset(value: number, type: string, range: { start: number; end: number } | undefined, context: MatchContext, from = range?.start ?? 0): number | undefined {
-    if (!range || !Number.isFinite(value) || value <= 1) return undefined;
+    return findPrintedOffsets(value, type, range, context, from)[0];
+}
+
+function findPrintedOffsets(value: number, type: string, range: { start: number; end: number } | undefined, context: MatchContext, from = range?.start ?? 0): number[] {
+    if (!range || !Number.isFinite(value) || value <= 1) return [];
     const { patternText } = context;
     const numberText = String(value);
+    const found: number[] = [];
     for (let at = patternText.indexOf(numberText, Math.max(range.start, from)); at !== -1 && at < range.end; at = patternText.indexOf(numberText, at + 1)) {
-        if (isAcceptableMatch(context, at, numberText, type)) return at;
+        if (isAcceptableMatch(context, at, numberText, type)) found.push(at);
     }
-    return undefined;
+    return found;
 }
+
+// How far after the plain rounds "Work these 7 rounds" can be.
+const REPEAT_REACH = 120;
 
 // Whether a number is printed somewhere in a section's range, in a spot the
 // stamper would accept for that type.
