@@ -86,7 +86,7 @@ const SAME_AT_ANY_GAUGE = new RegExp([
 ].join("|"), "gi");
 
 type Count = (r: SetupRaglan, c: ReturnType<typeof raglanCounts>) => number;
-// The count, and whether it's an underarm or the body.
+// The count, and whether it's the body.
 type Line = [Printed, Count, boolean];
 type Found = Record<keyof typeof PHRASES, NonNullable<ReturnType<typeof findInText>>>;
 
@@ -100,9 +100,9 @@ interface ReadRaglan {
 function readSize(text: string, found: Found, position: number): ReadRaglan | null {
     const lines: Line[] = [];
     let complete = true;
-    const line = (key: keyof typeof PHRASES, group: number, count: Count, isUnderarm = false): number => {
+    const line = (key: keyof typeof PHRASES, group: number, count: Count, isBody = false): number => {
         const printed = pick(text, found[key].groups[group]!, position);
-        if (printed) lines.push([printed, count, isUnderarm]);
+        if (printed) lines.push([printed, count, isBody]);
         else complete = false;
         return printed?.value ?? NaN;
     };
@@ -122,15 +122,15 @@ function readSize(text: string, found: Found, position: number): ReadRaglan | nu
     line("yoke", 8, (_, c) => c.backHalf);
     line("divide", 0, (_, c) => c.knitBack);
     line("divide", 1, (_, c) => c.sleeve);
-    const underarm = line("divide", 2, r => r.underarm, true);
+    const underarm = line("divide", 2, r => r.underarm);
     line("divide", 3, (_, c) => c.knitFront);
     line("divide", 4, (_, c) => c.sleeve);
-    line("divide", 5, r => r.underarm, true);
+    line("divide", 5, r => r.underarm);
     line("divide", 6, (_, c) => c.knitBack);
     line("divide", 7, (_, c) => c.body, true);
     line("sleeve", 0, (_, c) => c.sleeve);
-    line("sleeve", 1, r => r.underarm, true);
-    line("sleeve", 2, r => r.underarm, true);
+    line("sleeve", 1, r => r.underarm);
+    line("sleeve", 2, r => r.underarm);
     line("neck", 0, (_, c) => c.castOn);
     if (!complete) return null;
 
@@ -152,10 +152,10 @@ export function readSetupRaglan(context: MatchContext, pattern: Gauge, knitter: 
         read.push(match);
         at = match.end;
     }
-    // Every size has to be read and add up, but one whose underarms and body may
-    // not agree (a pattern's misprint), or this isn't what was read. If that's the
-    // knitter's, it's sized from the printed set-up and first underarm, and the
-    // numbers that don't agree are left as printed for the knitter to check.
+    // Every size has to be read and add up, but one whose body may not be what its
+    // other numbers make (a pattern's misprint), or this isn't what was read. If
+    // that's the knitter's, it's sized from its other numbers, and the body is left
+    // as printed for the knitter to check.
     const all: ReadRaglan[] = [];
     for (let size = 1; size <= sizes; size++) {
         const raglan = readSize(text, found, size);
@@ -164,7 +164,7 @@ export function readSetupRaglan(context: MatchContext, pattern: Gauge, knitter: 
     }
     const own = all[position - 1];
     const clashing = all.filter(r => r.clashes.length > 0);
-    if (!own || clashing.length > 1 || !clashing.every(r => r.clashes.every(([, , isUnderarm]) => isUnderarm))) return null;
+    if (!own || clashing.length > 1 || !clashing.every(r => r.clashes.every(([, , isBody]) => isBody))) return null;
     // Any other number has to be one that stays.
     const start = found.castOn.start;
     const end = found.neck.end;
@@ -181,9 +181,10 @@ export function readSetupRaglan(context: MatchContext, pattern: Gauge, knitter: 
         const [printed, count] = line;
         if (!own.clashes.includes(line)) placements.add(printed, count(own.old, was), count(fresh, now));
     }
-    // The body worked out isn't the one printed when they don't agree.
+    // The body's part goes on from the body the knitter has, whatever's printed.
+    const printedBody = own.clashes[0]?.[0].value ?? was.body;
     const placed = result(placements, [
-        [was.castOn, now.castOn], [was.total, now.total], [was.sleeve, now.sleeve], ...(own.clashes.length ? [] : [[was.body, now.body] as [number, number]]),
+        [was.castOn, now.castOn], [was.total, now.total], [was.sleeve, now.sleeve], [printedBody, now.body],
     ], []);
     const leftAsPrinted = own.clashes.map(([printed]) => printed.offset);
     return placed && { ...placed, settled: [{ start, end }], countsWithin: { start, end }, leftAsPrinted };
