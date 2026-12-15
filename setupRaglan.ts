@@ -86,7 +86,7 @@ const SAME_AT_ANY_GAUGE = new RegExp([
 ].join("|"), "gi");
 
 type Count = (r: SetupRaglan, c: ReturnType<typeof raglanCounts>) => number;
-// The count, and whether it's an underarm.
+// The count.
 type Line = [Printed, Count];
 type Found = Record<keyof typeof PHRASES, NonNullable<ReturnType<typeof findInText>>>;
 
