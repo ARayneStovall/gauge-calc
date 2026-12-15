@@ -247,9 +247,74 @@ test("a toe's end is left to the toe, and so are the parts after it", () => {
     const text = "Dec every 3rd round 8 times. Graft the remaining 20 sts.";
     const toe = { name: "Toe", stitch_count: 20, repeat_multiple: 1, row_count: 0, shaping_phases: [{ start_stitch_count: 52, stitches_per_event: 4, event_count: 8, interval_rows: 3 }] };
     const finish = { name: "Finishing", stitch_count: 20, repeat_multiple: 1, row_count: 0, shaping_phases: [] };
-    const { sections } = alignShapingEnds([toe, finish], { sts: 32, rows: 44 }, { sts: 24, rows: 32 }, new Map([[0, { start: 0, end: text.length }]]), flaxContext(text));
-    assert.equal(sections[0].new_stitch_count, undefined);
+    const foot = { name: "Foot", stitch_count: 52, repeat_multiple: 4, row_count: 0, shaping_phases: [] };
+    const { sections } = alignShapingEnds([foot, toe, finish], { sts: 32, rows: 44 }, { sts: 24, rows: 32 }, new Map([[1, { start: 0, end: text.length }]]), flaxContext(text));
     assert.equal(sections[1].new_stitch_count, undefined);
+    assert.equal(sections[2].new_stitch_count, undefined);
+});
+
+// Utsubo's toe-up toe: "CO 20 sts ... Repeat Rounds 1 & 2, 7 more times,
+// until you have 52 sts". Parses count the rounds either as printed (7) or
+// in total (8).
+const toeUpText = "Make 10 wraps to CO 20 sts. Round 1: inc 4 sts. Round 2: knit. Repeat Rounds 1 & 2, 7 more times, until you have 52 sts total on your needles.";
+const toeUp = (eventCount: number) => ({ name: "Toe", stitch_count: 52, repeat_multiple: 1, row_count: 0, shaping_phases: [{ start_stitch_count: 20, stitches_per_event: 4, event_count: eventCount, interval_rows: 2 }] });
+
+for (const eventCount of [7, 8]) {
+    test(`a toe-up toe keeps its cast-on, and its times and end agree (event_count ${eventCount})`, () => {
+        const range = new Map([[0, { start: 0, end: toeUpText.length }]]);
+        const { sections } = alignShapingEnds([toeUp(eventCount)], { sts: 30, rows: 40 }, { sts: 20, rows: 28 }, range, flaxContext(toeUpText));
+        const end = sections[0].new_stitch_count;
+        const times = buildShapingTargets(sections[0], 0, 30, 20, 40, 28).find(t => t.type === "shaping_event_count");
+        assert.equal(times.numStsPtrn, 7);
+        // The round written out, then the more times, from the cast-on as printed.
+        assert.equal(20 + 4 * (times.precomputedRescaled + 1), end);
+        assert.ok(Math.abs(end - 52 * 20 / 30) <= 2, `end ${end}`);
+        const stamps = findItemStamps([times], toeUpText, 0, range, flaxContext(toeUpText));
+        assert.equal(stamps.length, 1);
+        assert.equal(toeUpText.slice(stamps[0]!.index, stamps[0]!.index + 6), "7 more");
+        assert.equal(stamps[0]!.rescaled, times.precomputedRescaled);
+    });
+}
+
+test("a further N times is taken for N more times", () => {
+    const text = "Make 10 wraps to CO 20 sts. Round 1: inc 4 sts. Round 2: knit. Repeat Rounds 1 & 2 a further 7 times, until you have 52 sts.";
+    const range = new Map([[0, { start: 0, end: text.length }]]);
+    const { sections } = alignShapingEnds([toeUp(8)], { sts: 30, rows: 40 }, { sts: 20, rows: 28 }, range, flaxContext(text));
+    const times = buildShapingTargets(sections[0], 0, 30, 20, 40, 28).find(t => t.type === "shaping_event_count");
+    assert.equal(times.numStsPtrn, 7);
+    assert.equal(20 + 4 * (times.precomputedRescaled + 1), sections[0].new_stitch_count);
+    const stamps = findItemStamps([times], text, 0, range, flaxContext(text));
+    assert.equal(stamps.length, 1);
+    assert.equal(text.slice(stamps[0]!.index, stamps[0]!.index + 7), "7 times");
+});
+
+test("a further N times is found in a later size's slot of a size list", () => {
+    const text = "Make 10 wraps to CO 20 sts. Round 1: inc 4 sts. Round 2: knit. Repeat Rounds 1 & 2 a further 6 (7, 8) times, until you have 52 sts.";
+    const range = new Map([[0, { start: 0, end: text.length }]]);
+    const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: { position: 2, totalSizes: 3 } as any };
+    const { sections } = alignShapingEnds([toeUp(8)], { sts: 30, rows: 40 }, { sts: 20, rows: 28 }, range, context);
+    const times = buildShapingTargets(sections[0], 0, 30, 20, 40, 28).find(t => t.type === "shaping_event_count");
+    assert.equal(times.numStsPtrn, 7);
+    assert.equal(findItemStamps([times], text, 0, range, context).length, 1);
+});
+
+// toe.ts can't take a toe from an odd round (52 at 24 sts from 32 is 39), so
+// the shaping fit lands it where its decreases reach instead.
+test("a top-down toe the toe module can't work out is fitted like other shaping", () => {
+    const text = "Dec every 3rd round 8 times. Graft the remaining 20 sts.";
+    const foot = { name: "Foot", stitch_count: 52, repeat_multiple: 1, row_count: 0, shaping_phases: [] };
+    const toe = { name: "Toe", stitch_count: 20, repeat_multiple: 1, row_count: 0, shaping_phases: [{ start_stitch_count: 52, stitches_per_event: 4, event_count: 8, interval_rows: 3 }] };
+    const { sections } = alignShapingEnds([foot, toe], { sts: 32, rows: 44 }, { sts: 24, rows: 32 }, new Map([[1, { start: 0, end: text.length }]]), flaxContext(text));
+    const end = sections[1].new_stitch_count;
+    assert.notEqual(end, undefined);
+    assert.equal((39 - end) % 4, 0, `end ${end}`);
+    assert.ok(Math.abs(end - 15) <= 2, `end ${end}`);
+});
+
+test("a total of N times isn't taken for N more times", () => {
+    const text = "Make 10 wraps to CO 20 sts. Repeat Rounds 1 & 2 a total of 7 times, until you have 52 sts.";
+    const { sections } = alignShapingEnds([toeUp(8)], { sts: 30, rows: 40 }, { sts: 20, rows: 28 }, new Map([[0, { start: 0, end: text.length }]]), flaxContext(text));
+    assert.equal(sections[0].shaping_offsets[0].more, undefined);
 });
 
 test("inches and including aren't a decrease or increase", () => {
