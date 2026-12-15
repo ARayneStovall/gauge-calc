@@ -50,16 +50,16 @@ export function keepPanelRoundsEven(sections: any[], context: MatchContext): any
 
 // `newRoundFor` gives the new count for the round that's cast on. That's placed
 // as well, since the parse can miss the cuff, and a new panel doesn't fit the
-// old cast-on.
-export function findCuffPanel(context: MatchContext, newRoundFor: (castOn: Printed) => number | undefined): PlacedCount[] {
+// old cast-on. Each count comes with its cast-on, to name the part it's in.
+export function findCuffPanel(context: MatchContext, newRoundFor: (castOn: Printed) => number | undefined): (PlacedCount & { castOn: Printed })[] {
     const placed = readCuffPanels(context).flatMap(({ castOn, side, panel }) => {
         const newRound = newRoundFor(castOn) ?? 0;
         const fresh = rescalePanel(side.value, panel.value, newRound);
         if (!fresh) return [];
         return [
-            { offset: castOn.offset, from: castOn.value, to: newRound },
-            { offset: side.offset, from: side.value, to: fresh.side },
-            { offset: panel.offset, from: panel.value, to: fresh.panel },
+            { offset: castOn.offset, from: castOn.value, to: newRound, castOn },
+            { offset: side.offset, from: side.value, to: fresh.side, castOn },
+            { offset: panel.offset, from: panel.value, to: fresh.panel, castOn },
         ];
     });
     // Each round the panel is in comes with the same cast-on.
