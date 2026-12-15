@@ -31,8 +31,8 @@ const TEXT = [
 const PATTERN = { sts: 15, rows: 21 };
 const NAMES = ["XS", "S", "M", "L", "XL", "2XL"];
 // Set up for each back half and sleeve, increase rounds, underarm. 2XL prints an
-// underarm of 10, but its body of 168 needs 8.
-const SIZES: SetupRaglan[] = [[10, 4, 16], [11, 6, 17], [12, 6, 18], [13, 8, 19], [14, 8, 20], [15, 8, 22]]
+// underarm of 10, which doesn't make its body of 168.
+const SIZES: SetupRaglan[] = [[10, 4, 16], [11, 6, 17], [12, 6, 18], [13, 8, 19], [14, 8, 20], [15, 10, 22]]
     .map(([part, underarm, increaseRounds]) => ({ back: part!, sleeve: part!, increaseRounds: increaseRounds!, underarm: underarm! }));
 const XXL = 6;
 
@@ -65,7 +65,8 @@ test("matches the approved gauge table", () => {
         [3, 18, 25, 92, 15, 14, 21, 260, 36, 56, 72, 8, 164],
         [4, 18, 25, 98, 16, 15, 23, 282, 39, 61, 78, 8, 176],
         [5, 18, 25, 106, 17, 17, 24, 298, 41, 65, 82, 10, 188],
-        [6, 18, 25, 114, 18, 19, 26, 322, 44, 71, 88, 10, 200],
+        // Sized from the printed underarm, not the printed body.
+        [6, 18, 25, 114, 18, 19, 26, 322, 44, 71, 88, 14, 208],
         [2, 12, 17, 56, 9, 8, 14, 168, 23, 36, 46, 4, 104],
         [2, 14, 20, 64, 10, 10, 16, 192, 26, 42, 52, 6, 120],
         [2, 15, 21, 70, 11, 11, 17, 206, 28, 45, 56, 6, 128],
@@ -82,25 +83,27 @@ test("matches the approved gauge table", () => {
     }
 });
 
-test("nothing changes at the pattern's own gauge but 2XL's misprinted underarm", () => {
-    for (let size = 1; size <= 6; size++) {
-        const { from, to, notes } = find(size, PATTERN)!;
-        assert.deepEqual(rescaleSetupRaglan(SIZES[size - 1]!, PATTERN, PATTERN), SIZES[size - 1]);
-        if (size === XXL) {
-            assert.deepEqual(to, from.map(n => n === 10 ? 8 : n));
-            assert.equal(from.filter(n => n === 10).length, 4);
-            assert.deepEqual(notes.map(n => n.text), ["the pattern's 10 should be 8 to make its 168 sts"]);
-        } else {
-            assert.deepEqual(to, from, NAMES[size - 1]!);
-            assert.deepEqual(notes, []);
-        }
+test("nothing changes at the pattern's own gauge", () => {
+    for (const [i, old] of SIZES.entries()) {
+        const { from, to, notes } = find(i + 1, PATTERN)!;
+        assert.deepEqual(rescaleSetupRaglan(old, PATTERN, PATTERN), old);
+        assert.deepEqual(to, from, NAMES[i]!);
+        assert.equal(from.length, i + 1 === XXL ? 25 : 26, NAMES[i]!);
+        assert.deepEqual(notes, []);
     }
 });
 
-test("2XL's body is sized from its printed 168", () => {
-    const { from, to } = find(XXL, { sts: 18, rows: 25 })!;
-    assert.equal(to[from.indexOf(168)], 200);
-    assert.deepEqual(from.map((n, i) => n === 10 ? to[i] : null).filter(n => n !== null), [10, 10, 10, 10]);
+test("2XL's body of 168, which its other numbers don't make, is left as printed", () => {
+    for (const knitter of [PATTERN, { sts: 18, rows: 25 }, { sts: 12, rows: 17 }]) {
+        const found = findResult(XXL, knitter)!;
+        const { from } = find(XXL, knitter)!;
+        assert.ok(!from.includes(168) && from.filter(n => n === 10).length === 4);
+        // The body's part goes on from the body the knitter has.
+        const fresh = rescaleSetupRaglan(SIZES[XXL - 1]!, PATTERN, knitter)!;
+        assert.equal(found.counts.get(168), raglanCounts(fresh).body);
+        assert.ok(!found.counts.has(172));
+        assert.deepEqual(found.leftAsPrinted, [TEXT.indexOf("168) sts on your needles")]);
+    }
 });
 
 test("every size knits out evenly and fits at any likely gauge", () => {
@@ -125,7 +128,8 @@ test("every size knits out evenly and fits at any likely gauge", () => {
             assert.ok(off(c.body, was.body) <= 2 / sts * 10 + 1e-9 || r.underarm === 2, at);
             const isLikely = sts >= 12 && sts <= 24 && rows === Math.round(sts * 1.4);
             if (isLikely) {
-                assert.ok(off(c.body, was.body) < 1.6 && off(c.castOn, was.castOn) < 1.7 && off(c.sleeve + r.underarm, was.sleeve + old.underarm) < 1.7, at);
+                // The sleeve and underarm worst at 2XL, 12x17: 1.8 cm.
+                assert.ok(off(c.body, was.body) < 1.6 && off(c.castOn, was.castOn) < 1.7 && off(c.sleeve + r.underarm, was.sleeve + old.underarm) < 1.9, at);
                 assert.ok(Math.abs(c.rounds / rows - was.rounds / PATTERN.rows) * 10 < 0.6, at);
             }
         }
@@ -139,8 +143,8 @@ test("numbers that don't add up, or weren't expected, are left to the general ru
         ["Knit 27 (29, 31", "Knit 27 (30, 31"], ["CO 4 (6, 6, 8, 8, 10) sts, knit 54", "CO 4 (8, 6, 8, 8, 10) sts, knit 54"], ["knit 54 (58, 62", "knit 54 (60, 62"],
         ["116 (128, 136", "116 (130, 136"], ["Move the 42 (45, 48", "Move the 42 (46, 48"], ["knit 4 (6, 6, 8, 8, 10 sts", "knit 4 (8, 6, 8, 8, 10 sts"],
         ["between the 4 (6, 6", "between the 4 (8, 6"], ["knit 64 (70, 76", "knit 64 (72, 76"],
-        // In another size than the knitter's.
-        ["116 (128, 136, 148, 156, 168)", "116 (128, 136, 148, 156, 170)"], ["CO 4 (6, 6, 8, 8, 10) sts, knit 54", "CO 4 (6, 6, 8, 8, 8) sts, knit 54"],
+        // In another size than the knitter's, on top of 2XL's.
+        ["116 (128, 136, 148, 156, 168)", "116 (128, 136, 148, 158, 168)"], ["CO 4 (6, 6, 8, 8, 10) sts, knit 54", "CO 4 (6, 6, 8, 6, 10) sts, knit 54"],
         // Something new.
         ["Place a stm at the beginning of round.", "Place a stm at the beginning of round. Knit 3 rounds."], ["This will be your beginning of round.", "This will be your beginning of round. Knit 5 rounds."],
     ] as const) {
@@ -149,23 +153,59 @@ test("numbers that don't add up, or weren't expected, are left to the general ru
     }
 });
 
+test("one other size whose body isn't what its numbers make is accepted, but nothing more", () => {
+    // Summer Lotus with 2XL's body made to add up.
+    const fixed = TEXT.replace("148, 156, 168)", "148, 156, 172)");
+    const S = find(2, { sts: 18, rows: 25 })!;
+    assert.equal(find(XXL, { sts: 18, rows: 25 }, fixed)!.from.length, 26);
+    for (const [from, to, isAccepted] of [
+        ["", "", true],
+        // XL's body, but not one of its underarms.
+        ["148, 156, 172)", "148, 158, 172)", true], ["CO 4 (6, 6, 8, 8, 10) sts, knit 54", "CO 4 (6, 6, 8, 6, 10) sts, knit 54", false],
+        ["CO 4 (6, 6, 8, 8, 10) sts, knit 27", "CO 4 (6, 6, 8, 6, 10) sts, knit 27", false], ["the 4 (6, 6, 8, 8, 10) new", "the 4 (6, 6, 8, 6, 10) new", false],
+        // XL's set-up, or two sizes.
+        ["19, 20, 22) increase", "19, 21, 22) increase", false], ["234, 248, 270)", "234, 250, 270)", false], ["136, 148, 156, 172)", "136, 150, 158, 172)", false],
+        // The knitter's own set-up or underarm.
+        ["Knit 27 (29, 31", "Knit 27 (30, 31", false], ["CO 4 (6, 6, 8, 8, 10) sts, knit 54", "CO 4 (8, 6, 8, 8, 10) sts, knit 54", false],
+    ] as const) {
+        assert.ok(fixed.includes(from), from);
+        const found = find(2, { sts: 18, rows: 25 }, fixed.replace(from, to));
+        if (isAccepted) assert.deepEqual(found, S, to);
+        else assert.equal(found, null, to);
+    }
+});
+
 test("a missing or mistyped gauge is left to the general rules", () => {
     for (const knitter of [{ sts: 18, rows: 0 }, { sts: 0, rows: 25 }, { sts: 1800, rows: 25 }, { sts: 18, rows: 2500 }]) assert.equal(find(2, knitter), null);
 });
 
+// What's drawn on the page for one size, given its printed cast-on and body.
+async function drawn(size: string, knitter: Gauge, castOn: number, body: number) {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const page = doc.addPage([3000, 1600]);
+    TEXT.split(/(?<=\.) /).forEach((line, n) => page.drawText(line, { x: 40, y: 1550 - 12 * n, size: 6, font }));
+    const section = (name: string, source_quote: string, stitch_count: number) => ({ name, source_quote, stitch_count, row_count: 0, repeat_multiple: 1, row_repeat_multiple: 1 });
+    const parsed = { stitches_per_4in: 15, rows_per_4in: 21, stitch_count: castOn, sections: { sections: [section("Yoke", "BLOUSE CO", castOn), section("Body", "Dividing for body and sleeves", body)] } };
+    const pdf = Buffer.from(await doc.save());
+    return stampPattern(pdf, knitter.sts, knitter.rows, 0, size, parsed);
+}
+
 test("every number worked out is drawn on the page, and nothing else", async () => {
     for (const knitter of [{ sts: 18, rows: 25 }, { sts: 12, rows: 17 }]) for (const [i, size] of NAMES.entries()) {
-        const doc = await PDFDocument.create();
-        const font = await doc.embedFont(StandardFonts.Helvetica);
-        const page = doc.addPage([3000, 1600]);
-        TEXT.split(/(?<=\.) /).forEach((line, n) => page.drawText(line, { x: 40, y: 1550 - 12 * n, size: 6, font }));
-        const section = (name: string, source_quote: string, stitch_count: number) => ({ name, source_quote, stitch_count, row_count: 0, repeat_multiple: 1, row_repeat_multiple: 1 });
         const c = raglanCounts(SIZES[i]!);
-        const parsed = { stitches_per_4in: 15, rows_per_4in: 21, stitch_count: c.castOn, sections: { sections: [section("Yoke", "BLOUSE CO", c.castOn), section("Body", "Dividing for body and sleeves", c.body)] } };
-        const pdf = Buffer.from(await doc.save());
-        const { stamps } = await stampPattern(pdf, knitter.sts, knitter.rows, 0, size, parsed);
+        const { stamps } = await drawn(size, knitter, c.castOn, i + 1 === XXL ? 168 : c.body);
         const { from, to } = find(i + 1, knitter)!;
         assert.equal(new Set(stamps.map(s => s.numberOffset)).size, stamps.length, size);
         assert.deepEqual(stamps.sort((a, b) => a.numberOffset - b.numberOffset).map(s => [Number(s.originalNumber), s.rescaledNumber]), from.map((n, j) => [n, to[j]]), `${size} at ${knitter.sts}x${knitter.rows}`);
+    }
+});
+
+test("2XL's body of 168 is the one number in its part the knitter is told to check", async () => {
+    for (const knitter of [{ sts: 18, rows: 25 }, { sts: 12, rows: 17 }]) {
+        const { missed, notes } = await drawn("2XL", knitter, 94, 168);
+        const inPart = (missed ?? []).filter(m => m.offset > TEXT.indexOf("BLOUSE CO") && m.offset < TEXT.indexOf("NECK I-cord") + 60);
+        assert.deepEqual(inPart.map(m => [m.original, m.suggestion]), [["168", null]], `2XL at ${knitter.sts}x${knitter.rows}`);
+        assert.deepEqual(notes, []);
     }
 });

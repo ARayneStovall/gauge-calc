@@ -76,6 +76,9 @@ export interface YokeResult {
     // Stretches of the text where every number has been dealt with, including
     // the ones that stay as they are ("K3, P to the last 3 sts").
     settled?: Array<{ start: number; end: number }>;
+    // Numbers in those stretches that don't add up with the rest, left as printed
+    // for the knitter to check.
+    leftAsPrinted?: number[];
 }
 
 // Collects replacements, refusing the lot if a number isn't what the pattern's
