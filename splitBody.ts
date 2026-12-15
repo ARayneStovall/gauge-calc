@@ -1,5 +1,5 @@
 import type { MatchContext } from "./matchRules.js";
-import { Placements, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
+import { everySize, Placements, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
 import { rescaleCount } from "./rescale.js";
 
 // Tops worked in the round from the hem and split in half under the arms, like
@@ -20,12 +20,6 @@ export interface RepeatedRows {
 export function rescaleTimes({ before, repeated, times }: RepeatedRows, pattern: Gauge, knitter: Gauge): number {
     const rows = (before + repeated * times) * knitter.rows / pattern.rows;
     return Math.max(1, Math.round((rows - before) / repeated));
-}
-
-// The number for every size in the list a number is from.
-function everySize(context: MatchContext, printed: Printed): number[] {
-    const slot = context.slots.get(printed.offset)!;
-    return [...context.patternText.slice(slot.listStart, slot.listEnd).matchAll(/\d+/g)].map(m => Number(m[0]));
 }
 
 const isSame = (a: number[], b: number[]) => a.length === b.length && a.every((n, i) => n === b[i]);
