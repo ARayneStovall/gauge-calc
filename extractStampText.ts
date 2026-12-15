@@ -503,17 +503,21 @@ export interface FittedPhase extends ShapingPhaseOut {
 
 // endMultiple: what the end has to fit, when the parts after it are worked
 // in a stitch pattern of their own.
+// The longest rate a shape like a toe's is made of (Atherley's: 4, 3, 2, 2).
+const LONGEST_SHAPE_INTERVAL = 4;
+
 export function fitSectionShaping(section: any, stsCnt: number, knitterGaugeSts: number, rowCnt: number, knitterGaugeRow: number, endMultiple?: number): Array<FittedPhase | null> {
     const phases = Array.isArray(section.shaping_phases) ? section.shaping_phases : [];
     const multiple = Number(section.repeat_multiple ?? 1) || 1;
     const sectionName = section.name ?? "";
     const wider = (count: number) => stsCnt > 0 && knitterGaugeSts > 0 ? count * knitterGaugeSts / stsCnt : 0;
     const longer = (count: number) => rowCnt > 0 && knitterGaugeRow > 0 ? count * knitterGaugeRow / rowCnt : 0;
-    // Rates that get closer together and finish every row or every other row
-    // (a toe's 3, then 2, then 1 even rounds) are the piece's shape, so they
-    // stay, like every other row does. Others are spread over a length.
+    // Short rates that get closer together and finish every row or every other
+    // row (a toe's 3, then 2, then 1 even rounds) are the piece's shape, so
+    // they stay, like every other row does. Others, like a sleeve's every 8th
+    // then every 2nd, are spread over a length.
     const intervals = phases.map((phase: any) => Number(phase.interval_rows ?? 0));
-    const isShape = phases.length > 1 && intervals.every((interval: number, i: number) => i === 0 || interval <= intervals[i - 1])
+    const isShape = phases.length > 1 && intervals.every((interval: number, i: number) => interval <= LONGEST_SHAPE_INTERVAL && (i === 0 || interval <= intervals[i - 1]))
         && intervals[intervals.length - 1] <= LONGEST_KEPT_INTERVAL;
     let previousEnd: number | undefined;
     return phases.map((phase: any, phaseIndex: number): FittedPhase | null => {
@@ -676,12 +680,13 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
 }
 
 // Whether a phase's spacing needs a note: two spacings, or one that can't be
-// stamped ("every 1st round", "Work 0 rounds", "Work 1 rounds", or plain
-// rounds that couldn't be told apart from others).
+// stamped ("every 1st round", "Work 0 rounds", "Work 1 rounds", plain rounds
+// that couldn't be told apart from others, or a spacing not found at all).
 function hasSpacingNote(phase: FittedPhase, wording: string | null, plainFound: boolean): boolean {
     if (phase.mix) return true;
     if (phase.intervalRows === phase.printedInterval) return false;
-    return phase.intervalRows === 1 || (wording === "plain" && (!plainFound || phase.intervalRows === 2));
+    // With the spacing found in neither form, the note is the only place for it.
+    return phase.intervalRows === 1 || wording === null || (wording === "plain" && (!plainFound || phase.intervalRows === 2));
 }
 
 // "Decrease every 7th row 8 times and every 6th row 3 times, mixed evenly",
@@ -714,9 +719,13 @@ export function spacingNote(phase: FittedPhase, unit: string, asPlain: boolean):
 }
 
 // What's drawn over a number, and how much of the text it covers: "every
-// 4th" becomes "every 3rd", not "every 3th", so the ending goes with it.
-export function stampedText(str: string, index: number, numberText: string, rescaled: number): { text: string; length: number } {
-    const suffix = /^(?:st|nd|rd|th)\b/i.exec(str.slice(index + numberText.length))?.[0];
+// 4th" becomes "every 3rd", not "every 3th", so the ending goes with it. Only
+// the right ending for the printed number is one, and never on a stitch count:
+// "80st" is 80 stitches.
+export function stampedText(str: string, index: number, numberText: string, rescaled: number, type = ""): { text: string; length: number } {
+    const ending = /^(?:st|nd|rd|th)\b/i.exec(str.slice(index + numberText.length))?.[0];
+    const isStitches = type === "stitches" || type === "heel_stitches" || type === "heel_pickup";
+    const suffix = ending && !isStitches && ordinal(Number(numberText)).toLowerCase() === (numberText + ending).toLowerCase() ? ending : undefined;
     return suffix ? { text: ordinal(rescaled), length: numberText.length + suffix.length } : { text: String(rescaled), length: numberText.length };
 }
 
@@ -1678,7 +1687,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
                 // coordinate space, which pdf-lib shares).
                 const fontSize = Math.hypot(item.transform[0], item.transform[1]) || Math.abs(item.transform[3]) || 10;
                 const originalNumberText = String(target.numStsPtrn);
-                const { text: drawnText, length: replacedLength } = stampedText(str, substringIndex, originalNumberText, stsRescaled);
+                const { text: drawnText, length: replacedLength } = stampedText(str, substringIndex, originalNumberText, stsRescaled, target.type);
                 const layout = layoutStamp(
                     str, substringIndex, substringIndex + replacedLength,
                     characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), char => font.widthOfTextAtSize(char === "\uFFFD" ? " " : char, fontSize), repeats.get(item)),

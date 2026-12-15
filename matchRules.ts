@@ -157,8 +157,9 @@ function isWholeNumberAt(text: string, offset: number, numberText: string): bool
 // ("Row 2"), a stitch instruction ("k2tog") or a measurement.
 // Not a label ("Work 6 Rounds:") or a range of them ("rounds 1-6").
 const PLAIN_ROWS_AFTER_REGEX = /^[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rows?|rnds?)\b(?!\s*:)(?!\s*\d+\s*[-\u2013])/i;
-// "dec", "decs", "decrease", "decreased", "increases"; not "inches" or "including".
-const SHAPING_WORD_REGEX = /\b(?:dec|inc)(?:s|reases?|reased)?\b/i;
+// "dec", "decs", "decrease", "decreased", "decreasing", "increases"; not
+// "inches" or "including".
+const SHAPING_WORD_REGEX = /\b(?:dec|inc)(?:s|reases?|reased|reasing)?\b/i;
 // How far back the decrease or increase round has to be described.
 const SHAPING_ROW_REACH = 300;
 

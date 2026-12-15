@@ -375,3 +375,34 @@ test("an ordinal is stamped with its new ending", () => {
     // "4 sts" isn't an ordinal.
     assert.deepEqual(stampedText("k4 sts", 1, "4", 3), { text: "3", length: 1 });
 });
+
+test("a stitch count written '80st' isn't an ordinal", () => {
+    assert.deepEqual(stampedText("Cast on 80st.", 8, "80", 88, "stitches"), { text: "88", length: 2 });
+    assert.deepEqual(stampedText("Cast on 80st.", 8, "80", 88), { text: "88", length: 2 });
+    assert.deepEqual(stampedText("every 21st row", 6, "21", 24, "shaping_interval"), { text: "24th", length: 4 });
+});
+
+test("a changed spacing the page doesn't print in either form still gets a note", () => {
+    const text = "Decrease at each end on the 7th row from here, and so on, 8 times in all. 38 sts.";
+    const { notes } = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 28 }, whole(text), plainContext(text));
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0]!.offset, text.indexOf("8 times"));
+    assert.equal(notes[0]!.text, "Decrease every 8th row 8 times");
+});
+
+test("'decreasing' describes the shaping round", () => {
+    const text = "Next rnd (decreasing): *k6, k2tog* around. Work 6 rounds even. Work these 7 rounds 8 times.";
+    const [section] = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 28 }, whole(text), plainContext(text)).sections;
+    assert.equal(section.shaping_offsets[0].plain, text.indexOf("6 rounds"));
+});
+
+test("a sleeve's long rate that speeds up to every other row is still rescaled", () => {
+    const sleeveTwoRates = { name: "Sleeve", stitch_count: 34, repeat_multiple: 1, row_count: 0, shaping_phases: [
+        { start_stitch_count: 54, stitches_per_event: 2, event_count: 6, interval_rows: 8 },
+        { start_stitch_count: 42, stitches_per_event: 2, event_count: 4, interval_rows: 2 },
+    ] };
+    // A third more rows to the inch: the 8th grows, every other row stays.
+    const fitted = fitSectionShaping(sleeveTwoRates, 18, 18, 24, 32);
+    assert.ok(fitted[0]!.intervalRows > 8, JSON.stringify(fitted));
+    assert.equal(fitted[1]!.intervalRows, 2);
+});
