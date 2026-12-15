@@ -3,7 +3,7 @@ import { numberAt, toNumberWordLike } from "./numberWords.js";
 import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "./rowRepeats.js";
 import { findYoke } from "./yoke.js";
 import { findCuffPanel, keepPanelRoundsEven } from "./cuffPanel.js";
-import { findMissedNumbers, wordsAround, type MissedNumber } from "./missedNumbers.js";
+import { findMissedNumbers, keepSuggestion, wordsAround, type MissedNumber } from "./missedNumbers.js";
 import { addsUp, knitBeforeFirstHole, knitToCenterHole, lastStitchesBeforeSecondHole, rescaleArmHoles } from "./armHoles.js";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
@@ -1122,20 +1122,36 @@ export interface PatternChange {
     at: number;
 }
 
+// A number left at the pattern's gauge, for the knitter to work out.
+// `suggestion` is a rough count, given only where scaling it on its own is safe
+// (see canSuggest in missedNumbers.ts); it's shown on the page, never stamped.
+export interface MissedChange {
+    section: string;
+    page: number;
+    was: string;
+    words: string;
+    at: number;
+    suggestion: number | null;
+}
+
 // What the results page shows. `missedParts` are the sections with numbers
-// still at the pattern's gauge, named but without the numbers, since some of
-// them depend on others.
+// still at the pattern's gauge, and `missed` the numbers themselves, in the
+// pattern's order.
 export interface PatternResults {
     changes: PatternChange[];
     notes: Array<{ page: number; text: string }>;
     missedParts: string[];
+    missed: MissedChange[];
 }
 
 export function describeResults({ changes, notes, missed }: Pick<StampedPattern, "changes" | "notes" | "missed">): PatternResults {
+    const inOrder = [...(missed ?? [])].sort((a, b) => a.offset - b.offset);
     return {
         changes,
         notes: notes.map(({ page, text }) => ({ page, text })),
-        missedParts: [...new Set((missed ?? []).map(({ sectionName }) => sectionName || "Other parts"))]
+        missedParts: [...new Set(inOrder.map(({ sectionName }) => sectionName || "Other parts"))],
+        missed: inOrder.map(({ sectionName, page, original, text, textIndex, suggestion }) =>
+            ({ section: sectionName, page, was: original, words: text, at: textIndex, suggestion }))
     };
 }
 
@@ -1622,12 +1638,18 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     // left alone on purpose. One that was placed should have been stamped.
     const placedOffsets = new Set(placedTargets.map((target: any) => target.offset));
     const isKept = (offset: number) => !placedOffsets.has(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
-    const missed = findMissedNumbers(matchContext, new Set(stamps.map(stamp => stamp.numberOffset)), { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) }, { sts: knitterGaugeSts, rows: knitterGaugeRow }, isKept)
-        ?.map(number => ({
-            ...number,
-            page: pageTextInfoArrays.findLastIndex(items => items.some(item => item.offset >= 0 && item.offset <= number.offset)) + 1,
-            sectionName: sectionList[fullRanges.find(([, range]) => range.start >= 0 && number.offset >= range.start && number.offset < range.end)?.[0] ?? -1]?.name ?? ""
-        })) ?? null;
+    const patternGauge = { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) };
+    const knitterGauge = { sts: knitterGaugeSts, rows: knitterGaugeRow };
+    const missed = findMissedNumbers(matchContext, new Set(stamps.map(stamp => stamp.numberOffset)), patternGauge, knitterGauge, isKept)
+        ?.map(number => {
+            const section = sectionList[fullRanges.find(([, range]) => range.start >= 0 && number.offset >= range.start && number.offset < range.end)?.[0] ?? -1];
+            return {
+                ...number,
+                suggestion: keepSuggestion(number, section),
+                page: pageTextInfoArrays.findLastIndex(items => items.some(item => item.offset >= 0 && item.offset <= number.offset)) + 1,
+                sectionName: section?.name ?? ""
+            };
+        }) ?? null;
     const words = wordsAround(matchContext);
     const changes = [...new Map(stamps.map(stamp => [stamp.numberOffset, stamp])).values()]
         .sort((a, b) => a.numberOffset - b.numberOffset)
