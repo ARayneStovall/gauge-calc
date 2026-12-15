@@ -234,6 +234,14 @@ function describe(text: string, number: OwnNumber, all: OwnNumber[]): { text: st
 
 const CLUTTER_REGEX = /(?:https?:\/\/|www\.)\S+\s*|\s\|\s/g;
 
+// Page headers and links can run into the first sentence on a page, so the words
+// start after the last one before the number.
+function cutClutter({ text, textIndex }: { text: string; textIndex: number }): { text: string; textIndex: number } {
+    const clutter = [...text.slice(0, textIndex).matchAll(CLUTTER_REGEX)].at(-1);
+    const cut = clutter ? clutter.index + clutter[0].length : 0;
+    return { text: text.slice(cut), textIndex: textIndex - cut };
+}
+
 // The words around any number in the pattern, for the results page. A number in
 // the knitter's place in a size list gets the same words as a missed one would.
 export function wordsAround(context: MatchContext): (offset: number, original: string) => { text: string; textIndex: number } {
@@ -243,11 +251,7 @@ export function wordsAround(context: MatchContext): (offset: number, original: s
         const number = own.find(n => offset >= n.offset && offset < n.offset + n.original.length);
         const alone = { offset, original, listStart: offset, listEnd: offset + original.length };
         const words = number ? describe(text, number, own) : describe(text, alone, [alone]);
-        const textIndex = words.textIndex + (number ? offset - number.offset : 0);
-        // Page headers and links can run into the first sentence on a page.
-        const clutter = [...words.text.slice(0, textIndex).matchAll(CLUTTER_REGEX)].at(-1);
-        const cut = clutter ? clutter.index + clutter[0].length : 0;
-        return { text: words.text.slice(cut), textIndex: textIndex - cut };
+        return cutClutter({ text: words.text, textIndex: words.textIndex + (number ? offset - number.offset : 0) });
     };
 }
 
@@ -271,6 +275,16 @@ export function findMissedNumbers(context: MatchContext, stamped: Set<number>, p
         if (staysTheSame(original, kind, pattern, knitter)) return [];
         const suggestion = pattern.sts > 0 && canSuggest(text, kind, number) ? Math.round(Number(original) * knitter.sts / pattern.sts) : null;
         const words = describe(text, number, own);
-        return [{ offset: number.offset + at, original, kind, text: words.text, textIndex: words.textIndex + at, suggestion }];
+        return [{ offset: number.offset + at, original, kind, ...cutClutter({ text: words.text, textIndex: words.textIndex + at }), suggestion }];
     });
+}
+
+// A rough count only where the part has no stitch repeat. Most missed numbers
+// are a share of a part ("place 60 sleeve stitches", "bind off 10"), so rounding
+// them to the part's repeat can bend them far off, even back to the pattern's own
+// number; a plain conversion could break the repeat instead. Outside any part
+// the repeat isn't known. In each of these the knitter works it out.
+export function keepSuggestion(number: Pick<MissedNumber, "suggestion">, section: { repeat_multiple?: unknown } | undefined): number | null {
+    if (!section || (Number(section.repeat_multiple ?? 1) || 1) > 1) return null;
+    return number.suggestion;
 }

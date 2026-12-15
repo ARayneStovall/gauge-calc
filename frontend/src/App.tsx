@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
-import { ReadyScreen, StuckScreen, type Leaving, type Recalculation } from './Results'
+import { NothingChangedScreen, ReadyScreen, type Leaving, type Recalculation } from './Results'
 import type { PatternResults } from './resultsText'
 
 // Set VITE_API_URL in the deployed environment to point at the hosted
@@ -59,21 +59,11 @@ class LostConnectionError extends Error {
   }
 }
 
-// A message the server wrote for the knitter. `parts` names the parts of a
-// pattern it couldn't work out, when that's why there's no PDF.
-class KnitterProblem extends Error {
-  parts: string[];
-  constructor(message: string, parts: string[] = []) {
-    super(message);
-    this.parts = parts;
-  }
-}
-
 // What's on screen: the form, or what came of the last recalculation.
 type View =
   | { kind: 'form' }
   | { kind: 'ready'; recalculation: Recalculation; results: PatternResults; download: { url: string; name: string } }
-  | { kind: 'stuck'; recalculation: Recalculation; parts: string[]; nothingChanged: boolean };
+  | { kind: 'nothing'; recalculation: Recalculation; results: PatternResults };
 
 // The history entry a results screen adds, so the browser's Back button
 // returns to the form instead of leaving the site. Each has its own id, so an
@@ -104,12 +94,10 @@ async function requestRescale(formData: FormData): Promise<{ pdf: Blob; results:
     // The backend writes these for the knitter; anything else is a fault.
     if (![413, 422, 503].includes(response.status)) throw new Error(`Server error: ${response.status} ${text}`);
     // JSON when the server can say more, plain text from the upload limit.
-    if (!response.headers.get('content-type')?.includes('json')) throw new KnitterProblem(text);
-    let problem: { message?: unknown; parts?: unknown } = {};
+    if (!response.headers.get('content-type')?.includes('json')) throw new Error(text);
+    let problem: { message?: unknown } = {};
     try { problem = JSON.parse(text) ?? {}; } catch { /* shown as a general message below */ }
-    const message = typeof problem.message === 'string' && problem.message ? problem.message : `Something went wrong (${response.status}). Please try again.`;
-    const parts = Array.isArray(problem.parts) ? problem.parts.filter(part => typeof part === 'string') : [];
-    throw new KnitterProblem(message, parts);
+    throw new Error(typeof problem.message === 'string' && problem.message ? problem.message : `Something went wrong (${response.status}). Please try again.`);
   }
   const reply = await response.formData().catch(() => { throw new LostConnectionError(); });
   return { pdf: reply.get('pdf') as Blob, results: JSON.parse(reply.get('results') as string) };
@@ -247,12 +235,11 @@ function App() {
       const recalculation = currentRecalculation(pdfFile);
       if (results.changes.length === 0 && results.notes.length === 0) {
         URL.revokeObjectURL(download.url);
-        showResults({ kind: 'stuck', recalculation, parts: results.missedParts, nothingChanged: true });
+        showResults({ kind: 'nothing', recalculation, results });
       } else showResults({ kind: 'ready', recalculation, results, download });
     } catch (err: any) {
       console.error('Recalculate failed', err);
-      if (err instanceof KnitterProblem && err.parts.length) showResults({ kind: 'stuck', recalculation: currentRecalculation(pdfFile), parts: err.parts, nothingChanged: false });
-      else setError(err?.message ?? String(err));
+      setError(err?.message ?? String(err));
     } finally {
       setLoading(false);
       setIsRetrying(false);
@@ -337,8 +324,8 @@ function App() {
     {view.kind === 'ready' && (
       <ReadyScreen recalculation={view.recalculation} results={view.results} download={view.download} leaving={leaving} />
     )}
-    {view.kind === 'stuck' && (
-      <StuckScreen recalculation={view.recalculation} parts={view.parts} nothingChanged={view.nothingChanged} canChangeSize={canChangeSize} onTryAnotherSize={tryAnotherSize} leaving={leaving} />
+    {view.kind === 'nothing' && (
+      <NothingChangedScreen recalculation={view.recalculation} results={view.results} canChangeSize={canChangeSize} onTryAnotherSize={tryAnotherSize} leaving={leaving} />
     )}
     {/* Hidden rather than removed, so the chosen PDF stays chosen. */}
     <div className="page" hidden={view.kind !== 'form'}>

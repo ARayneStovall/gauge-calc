@@ -11,11 +11,24 @@ export interface PatternChange {
   at: number;
 }
 
+// A number left at the pattern's gauge. `suggestion` is a rough count, sent
+// only for plain stitch counts, where scaling one number on its own is safe.
+export interface MissedChange {
+  section: string;
+  page: number;
+  was: string;
+  words: string;
+  at: number;
+  suggestion: number | null;
+}
+
 export interface PatternResults {
   changes: PatternChange[];
   notes: Array<{ page: number; text: string }>;
   // Parts with numbers still at the pattern's gauge.
   missedParts: string[];
+  // Those numbers. Missing from a server older than the page.
+  missed?: MissedChange[];
 }
 
 // Section names come as the pattern prints them: "collar", "RIBBING".
@@ -29,9 +42,9 @@ export function capitalize(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-// Changes grouped by part, in the order the parts come in the pattern.
-export function byPart(changes: PatternChange[]) {
-  const parts = new Map<string, PatternChange[]>();
+// Numbers grouped by part, in the order the parts come in the pattern.
+export function byPart<T extends { section: string }>(changes: T[]) {
+  const parts = new Map<string, T[]>();
   for (const change of changes) {
     const name = partName(change.section);
     parts.set(name, [...(parts.get(name) ?? []), change]);
@@ -84,8 +97,14 @@ function mendLigatures(text: string) {
   });
 }
 
+// Web addresses and the footer some PDF makers print on every page:
+// "TCPDF (www.tcpdf.org)". Each goes with the space before it, so the sentence
+// keeps its own full stop and brackets: "visit www.x.com. Cast on" reads
+// "visit. Cast on". An address in brackets goes with its brackets.
+const PAGE_CLUTTER = /\s*(?:\bTCPDF\s*\(www\.tcpdf\.org\)|\((?:https?:\/\/|www\.)[^\s()]*\)|\b(?:https?:\/\/|www\.)[^\s()]*[^\s().,;:!?])/gi;
+
 function tidy(text: string) {
-  return mendLigatures(text).replace(SHARE_ICONS, ' ').replace(/\s+/g, ' ');
+  return mendLigatures(text).replace(SHARE_ICONS, ' ').replace(PAGE_CLUTTER, '').replace(/\s+/g, ' ');
 }
 
 const BEFORE_CHARS = 70;
@@ -93,7 +112,7 @@ const AFTER_CHARS = 45;
 
 // The words around a change, with the number picked out: { before, number, after }.
 // Long runs of text are cut at a word, so each row stays a line or two.
-export function snippet({ words, at, was }: PatternChange) {
+export function snippet({ words, at, was }: { words: string; at: number; was: string }) {
   if (words.slice(at, at + was.length) !== was) return { before: tidy(words).trim(), number: '', after: '' };
   let before = tidy(words.slice(0, at)).trimStart();
   let after = tidy(words.slice(at + was.length)).trimEnd();

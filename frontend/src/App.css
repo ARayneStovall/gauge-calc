@@ -338,18 +338,6 @@ input[type='file']::file-selector-button:hover {
   color: var(--text-soft);
 }
 
-.panels {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  gap: 24px;
-}
-
-.panels > .panel {
-  flex: 1 1 340px;
-  min-width: 0;
-}
-
 .panel {
   background: var(--c-plum-dark);
   border: 1px solid var(--c-wine);
@@ -495,7 +483,25 @@ input[type='file']::file-selector-button:hover {
   color: var(--c-coral);
 }
 
+.part .about {
+  color: var(--text-strong);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .part .same {
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+/* On a phone, room for the pattern's words matters more than padding. */
+@media (max-width: 500px) {
+  .panel {
+    padding: 20px 14px;
+  }
+
+  .part th,
+  .part td {
+    padding: 10px 5px;
+  }
 }

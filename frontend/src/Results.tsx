@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { byPart, capitalize, partName, snippet, twoColumns, type PatternChange, type PatternResults } from './resultsText';
+import { byPart, capitalize, partName, snippet, twoColumns, type MissedChange, type PatternChange, type PatternResults } from './resultsText';
 
 // What the knitter asked for, shown at the top of either screen.
 export interface Recalculation {
@@ -84,26 +84,36 @@ function Layout({ heading, title, lede, actions, recalculation, leaving, childre
   );
 }
 
-function ChangeRow({ change }: { change: PatternChange }) {
-  const { before, number, after } = snippet(change);
-  const isSame = change.was === change.now;
+type Row = { words: string; at: number; was: string; page: number };
+
+function NumberRow({ row, yours }: { row: Row; yours: React.ReactNode }) {
+  const { before, number, after } = snippet(row);
   return (
     <tr>
       <th scope="row" className="where">
         {before}{number && <mark>{number}</mark>}{after}
       </th>
-      <td className="number">{change.was}</td>
-      <td className="number">{isSame ? <span className="same">stays {change.now}</span> : <strong className="new">{change.now}</strong>}</td>
-      <td className="number">{change.page}</td>
+      <td className="number">{row.was}</td>
+      <td className="number">{yours}</td>
+      <td className="number">{row.page}</td>
     </tr>
   );
 }
 
-function PartTable({ name, changes }: { name: string; changes: PatternChange[] }) {
+function changedTo(change: PatternChange) {
+  return change.was === change.now ? <span className="same">stays {change.now}</span> : <strong className="new">{change.now}</strong>;
+}
+
+// A rough count where the server could give one, otherwise left to the knitter.
+function missedTo(missed: MissedChange) {
+  return missed.suggestion === null ? <span className="same">work out</span> : <span className="about">about {missed.suggestion}</span>;
+}
+
+function PartTable<T extends Row>({ name, changes, yours, label }: { name: string; changes: T[]; yours: (row: T) => React.ReactNode; label: string }) {
   return (
     <section className="part">
       <h3>{name}</h3>
-      <table aria-label={`${name}, updated numbers`}>
+      <table aria-label={`${name}, ${label}`}>
         <thead>
           <tr>
             <th scope="col" className="where">Where</th>
@@ -113,9 +123,47 @@ function PartTable({ name, changes }: { name: string; changes: PatternChange[] }
           </tr>
         </thead>
         <tbody>
-          {changes.map((change, index) => <ChangeRow key={index} change={change} />)}
+          {changes.map((change, index) => <NumberRow key={index} row={change} yours={yours(change)} />)}
         </tbody>
       </table>
+    </section>
+  );
+}
+
+// The numbers left at the pattern's gauge, by part. Falls back to the part
+// names alone from a server that doesn't send the numbers.
+function MissedPanel({ missed, parts, hasPdf }: { missed: MissedChange[] | undefined; parts: string[]; hasPdf: boolean }) {
+  const names = [...new Set(parts.map(partName))];
+  if (!missed?.length && !names.length) return null;
+  const count = missed?.length ?? 0;
+  const where = hasPdf
+    ? `Your PDF still shows the pattern’s ${count === 1 ? 'number' : 'numbers'} here.`
+    : `${count === 1 ? 'This is the pattern’s number' : 'These are the pattern’s numbers'}.`;
+  const about = missed?.some(number => number.suggestion !== null)
+    ? ' “About” is a rough count from your gauge, given only for plain stitch counts, so check it against the pattern before you knit.'
+    : '';
+  return (
+    <section className="panel panel-alert">
+      <h2>{count === 1 ? 'Work out this number yourself' : count ? `Work out these ${countWord(count).toLowerCase()} numbers yourself` : `Check ${names.length === 1 ? 'this part' : 'these parts'} yourself`}</h2>
+      {missed?.length ? (
+        <>
+          <p>{where}{about}</p>
+          <div className="columns">
+            {twoColumns(byPart(missed)).filter(column => column.length).map((column, index) => (
+              <div className="column" key={index}>
+                {column.map(part => <PartTable key={part.name} name={part.name} changes={part.changes} yours={missedTo} label="numbers to work out" />)}
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <p>We couldn’t work out every number here, so some are still at the pattern’s gauge. Work them out for your gauge before you knit {names.length === 1 ? 'it' : 'them'}.</p>
+          <ul className="part-list">
+            {names.map(name => <li key={name}>{name}</li>)}
+          </ul>
+        </>
+      )}
     </section>
   );
 }
@@ -133,9 +181,15 @@ export function ReadyScreen({ recalculation, results, download, leaving }: {
   const [left, right] = twoColumns(byPart(results.changes));
 
   const notesWord = notes.length === 1 ? 'One instruction changed' : `${countWord(notes.length)} instructions changed`;
-  let lede = missed.length
-    ? `Some numbers in ${listOf(missed)} are still the pattern’s own, so check ${missed.length === 1 ? 'that part' : 'those parts'} before you knit.`
-    : 'Nothing is left in the size lists at the pattern’s gauge.';
+  const missedCount = results.missed?.length ?? 0;
+  let lede = 'Nothing is left in the size lists at the pattern’s gauge.';
+  if (missedCount) {
+    const numbers = missedCount === 1 ? 'One number' : `${countWord(missedCount)} numbers`;
+    lede = `${numbers} in ${listOf(missed)} ${missedCount === 1 ? 'is' : 'are'} still the pattern’s own, so work ${missedCount === 1 ? 'it' : 'them'} out before you knit.`;
+  } else if (missed.length) {
+    // From a server that names the parts but not the numbers.
+    lede = `Some numbers in ${listOf(missed)} are still the pattern’s own, so check ${missed.length === 1 ? 'that part' : 'those parts'} before you knit.`;
+  }
   if (notes.length) lede += ` ${notesWord}, so read the ${notes.length === 1 ? 'note' : 'notes'} before you start.`;
 
   let summary = 'New numbers are printed in red over the old ones.';
@@ -155,15 +209,7 @@ export function ReadyScreen({ recalculation, results, download, leaving }: {
         </>
       }
     >
-      {missed.length > 0 && (
-        <section className="panel panel-alert">
-          <h2>Check {missed.length === 1 ? 'this part' : 'these parts'} yourself</h2>
-          <p>We couldn’t work out every number here, so some are still at the pattern’s gauge. Work them out for your gauge before you knit {missed.length === 1 ? 'it' : 'them'}.</p>
-          <ul className="part-list">
-            {missed.map(name => <li key={name}>{name}</li>)}
-          </ul>
-        </section>
-      )}
+      <MissedPanel missed={results.missed} parts={results.missedParts} hasPdf />
 
       {notes.length > 0 && (
         <section className="panel panel-alert">
@@ -189,7 +235,7 @@ export function ReadyScreen({ recalculation, results, download, leaving }: {
           <div className="columns">
             {[left, right].filter(column => column.length).map((column, index) => (
               <div className="column" key={index}>
-                {column.map(part => <PartTable key={part.name} {...part} />)}
+                {column.map(part => <PartTable key={part.name} name={part.name} changes={part.changes} yours={changedTo} label="updated numbers" />)}
               </div>
             ))}
           </div>
@@ -199,55 +245,39 @@ export function ReadyScreen({ recalculation, results, download, leaving }: {
   );
 }
 
-// No PDF to download: either the server wouldn't rescale the pattern, naming
-// the parts it couldn't work out, or it found no numbers to change at all.
-export function StuckScreen({ recalculation, parts, nothingChanged, canChangeSize, onTryAnotherSize, leaving }: {
+// No numbers changed, so no PDF is offered: it would be the knitter's own.
+export function NothingChangedScreen({ recalculation, results, canChangeSize, onTryAnotherSize, leaving }: {
   recalculation: Recalculation;
-  parts: string[];
-  nothingChanged: boolean;
+  results: PatternResults;
   canChangeSize: boolean;
   onTryAnotherSize: () => void;
   leaving: Leaving;
 }) {
   const heading = useFocusOnOpen();
-  const names = [...new Set(parts.map(partName))];
   const forSize = recalculation.size ? ` for size ${recalculation.size}` : '';
-  const onChooseAnotherPattern = leaving.onStartAgain;
 
   return (
     <Layout
       heading={heading}
-      title={nothingChanged ? 'We didn’t change any numbers' : 'We can’t rescale this pattern reliably yet'}
-      lede={nothingChanged
-        ? `We couldn’t find any numbers to work out${forSize}, so there’s no new PDF. Your pattern is just as it was.`
-        : `Some of its numbers couldn’t be worked out${forSize}. Changing only some of them could leave you with pieces that don’t fit together, so we haven’t made a PDF.`}
+      title="We didn’t change any numbers"
+      lede={`We couldn’t change any numbers in your PDF${forSize}, so there’s no new PDF. Your pattern is just as it was.`}
       recalculation={recalculation}
       leaving={leaving}
       actions={
         <>
           {canChangeSize && <button type="button" className="action-button" onClick={onTryAnotherSize}>Try a different size</button>}
-          <button type="button" className={canChangeSize ? 'action-button secondary' : 'action-button'} onClick={onChooseAnotherPattern}>Choose another pattern</button>
+          <button type="button" className={canChangeSize ? 'action-button secondary' : 'action-button'} onClick={leaving.onStartAgain}>Choose another pattern</button>
         </>
       }
     >
-      <div className="panels">
-        {names.length > 0 && (
-          <section className="panel panel-alert">
-            <h2>Where it got stuck</h2>
-            <p>We couldn’t work out every number in {names.length === 1 ? 'this part' : 'these parts'}.</p>
-            <ul className="part-list">
-              {names.map(name => <li key={name}>{name}</li>)}
-            </ul>
-          </section>
-        )}
-        <section className="panel">
-          <h2>What you can do</h2>
-          <ul className="advice">
-            {canChangeSize && <li><strong>Try a different size.</strong> Some patterns work in one size and not another.</li>}
-            <li><strong>Try another pattern.</strong> Patterns written out row by row work best.</li>
-          </ul>
-        </section>
-      </div>
+      <MissedPanel missed={results.missed} parts={results.missedParts} hasPdf={false} />
+      <section className="panel">
+        <h2>What you can do</h2>
+        <ul className="advice">
+          {canChangeSize && <li><strong>Try a different size.</strong> Some patterns work in one size and not another.</li>}
+          <li><strong>Try another pattern.</strong> Patterns written out row by row work best.</li>
+        </ul>
+      </section>
     </Layout>
   );
 }

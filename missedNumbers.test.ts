@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots } from "./matchRules.js";
-import { findMissedNumbers, wordsAround } from "./missedNumbers.js";
+import { findMissedNumbers, keepSuggestion, wordsAround } from "./missedNumbers.js";
 import { resolveSizePosition, type ResolvedSize } from "./resolveSize.js";
 
 const PATTERN = { sts: 14, rows: 23 };
@@ -180,4 +180,30 @@ test("web addresses and page headers before a number are left out", () => {
     assert.equal(first.text.slice(0, first.textIndex), "PETTY HARBOUR Cast on ");
     const second = words(text.indexOf("188"), "188");
     assert.equal(second.text.slice(0, second.textIndex), "You will now have a total of ");
+});
+
+test("a missed number's words leave out page headers and links too", () => {
+    const text = "Nadir | www.example.ca PETTY HARBOUR Cast on 56 (56) 56 (56) 56 (56) 56 (56) stitches.";
+    const [missed] = find(text)!;
+    assert.equal(missed!.text.slice(0, missed!.textIndex), "PETTY HARBOUR Cast on ");
+});
+
+test("a rough count is given only in a part with no stitch repeat", () => {
+    // A k2, p2 rib cast on as 60, 20 to 22 sts: 66 breaks the rib, so no count.
+    assert.equal(keepSuggestion({ suggestion: 66 }, { repeat_multiple: 4 }), null);
+    // "bind off 10" in a 12-stitch repeat, 20 to 30 sts: rounding to the repeat
+    // would give back 10, so no count rather than the pattern's own.
+    assert.equal(keepSuggestion({ suggestion: 15 }, { repeat_multiple: 12 }), null);
+    assert.equal(keepSuggestion({ suggestion: 66 }, { repeat_multiple: 1 }), 66);
+    assert.equal(keepSuggestion({ suggestion: 66 }, {}), 66);
+    assert.equal(keepSuggestion({ suggestion: 66 }, undefined), null);
+    assert.equal(keepSuggestion({ suggestion: null }, { repeat_multiple: 1 }), null);
+});
+
+test("a plain rough count is never the pattern's own number", () => {
+    // 60 at 21/20 rounds to 63; 2 at 21/20 rounds back to 2, so it isn't listed.
+    const text = "COLLAR CO 60 (60) 60 (60) 60 (60) 60 (60) sts. Knit 2 (2) 2 (2) 2 (2) 2 (2) sts.";
+    const missed = findMissedNumbers({ patternText: text, slots: findSizeListSlots(text), resolved: EIGHT }, new Set(), { sts: 20, rows: 28 }, { sts: 21, rows: 28 })!;
+    assert.ok(missed.every(({ original, suggestion }) => suggestion === null || suggestion !== Number(original)), JSON.stringify(missed));
+    assert.ok(!missed.some(({ original }) => original === "2"), JSON.stringify(missed));
 });
