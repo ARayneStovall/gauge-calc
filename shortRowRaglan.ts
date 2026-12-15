@@ -1,5 +1,5 @@
 import type { MatchContext } from "./matchRules.js";
-import { findInText, pick, Placements, result, type Gauge, type Printed, type TextRange, type YokeNote, type YokeResult } from "./placements.js";
+import { findInText, pick, Placements, result, sizeNames, type Gauge, type Printed, type TextRange, type YokeNote, type YokeResult } from "./placements.js";
 
 // Top-down raglans that start with a few short rows to raise the back neck, like
 // Real Easy Raglan: every second round adds 8 stitches, then 4 on the body only,
@@ -236,13 +236,6 @@ interface ReadRaglan {
     read: TextRange[];
     start: number;
     end: number;
-}
-
-// "Sizes: XS (S, SM, M, L, XL, XXL)", for the rounds that go by name.
-function sizeNames(text: string, sizes: number): string[] | null {
-    const match = /\bSizes:\s*([A-Z\d]+\s*\([A-Z\d,\s]+\))/.exec(text);
-    const names = match?.[1]!.match(/[A-Z\d]+/g);
-    return names?.length === sizes ? names : null;
 }
 
 function readSize(text: string, position: number, sizes: number): ReadRaglan | null {
