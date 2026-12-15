@@ -35,6 +35,14 @@ test("Step by Step size C matches the approved table", () => {
     assert.deepEqual(values(find(STEP, 3, 7, STEP_GAUGE, KNITTER)), [92, 19, 4, 38, 4, 19, 31, 62, 28, 340, 66, 8, 224, 66, 8, 17, 4]);
 });
 
+test("Step by Step's short rows stay as they are, as long as they make up the missing rounds", () => {
+    const list = STEP.indexOf("1 (2, 2, 2) (2, 2, 2) times");
+    const kept = (text: string, size: number) => find(text, size, 7, STEP_GAUGE, KNITTER)!.settled;
+    assert.deepEqual(kept(STEP, 1), [{ start: list, end: list + 1 }]);
+    assert.deepEqual(kept(STEP, 3), [{ start: list + 6, end: list + 7 }]);
+    assert.deepEqual(kept(STEP.replace("rows 3-4 a total of 1 (2, 2, 2)", "rows 3-4 a total of 1 (2, 3, 2)"), 3), undefined);
+});
+
 test("FLAX size S matches the approved table", () => {
     assert.deepEqual(values(find(FLAX, 3, 4, FLAX_GAUGE, KNITTER)), [92, 28, 120, 14, 42, 17, 34, 256, 52, 76, 38, 54, 54, 6, 12, 52, 8, 76, 168, 52, 4, 4, 60, 6, 7, 9, 42]);
 });
