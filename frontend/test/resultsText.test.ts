@@ -31,6 +31,8 @@ test('a bracket with pattern words keeps them and loses the address', () => {
   assert.equal(after('Cast on 9 (or 44 sts, www.example.com/video). Join', '9'), '(or 44 sts). Join');
   assert.equal(before('Work (k2, p2, see www.example.com) to end 12', '12'), 'Work (k2, p2) to end');
   assert.equal(before('Cast on (Ravelry at www.example.com) 40'), 'Cast on (Ravelry)');
+  assert.equal(after('Knit 40 rows (or more, see www.example.com for help). Then', '40'), 'rows (or more, see for help). Then');
+  assert.equal(before('Cast on (for help see www.example.com) 40'), 'Cast on (for help)');
 });
 
 test('a bracket without an address is left alone', () => {

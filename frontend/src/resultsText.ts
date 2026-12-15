@@ -114,10 +114,15 @@ const BRACKETED = /\s*\(([^()]*)\)/g;
 const DROPPED = '\u0000';
 const ADDRESS = /(?:https?:\/\/|www\.)/i;
 const isAddress = (text: string) => ADDRESS.test(text) || text.includes(DROPPED);
+// A bracket goes whole only if it starts with one of these and its other
+// words are all POINTER_WORDS. "(or more, see www.example.com)" starts with a
+// pattern word, so it stays.
+const LEADING_POINTERS = new Set([
+  'see', 'visit', 'watch', 'video', 'videos', 'tutorial', 'tutorials', 'check', 'find', 'link',
+]);
 const POINTER_WORDS = new Set([
-  'see', 'visit', 'watch', 'video', 'videos', 'tutorial', 'tutorials', 'at', 'on', 'for', 'here',
-  'help', 'more', 'info', 'information', 'details', 'website', 'site', 'blog', 'link', 'the', 'my',
-  'our', 'a', 'find', 'check', 'out', 'go', 'to', 'also', 'and', 'or',
+  ...LEADING_POINTERS, 'at', 'on', 'for', 'here', 'help', 'info', 'information', 'details',
+  'website', 'site', 'blog', 'the', 'my', 'our', 'a', 'out', 'go', 'to', 'also',
 ]);
 const PAGE_CLUTTER = /\s*\b(?:https?:\/\/|www\.)[^\s()]*[^\s().,;:!?]/gi;
 // Words left hanging when a kept bracket's last words were its address:
@@ -145,7 +150,9 @@ function dropAddressBrackets(text: string) {
         .filter(word => !isAddress(word))
         .map(word => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
         .filter(word => word);
-      if (words.every(word => POINTER_WORDS.has(word))) return ` ${DROPPED}`;
+      const onlyPoints = words.length === 0
+        || (LEADING_POINTERS.has(words[0]) && words.every(word => POINTER_WORDS.has(word)));
+      if (onlyPoints) return ` ${DROPPED}`;
       return `${bracket.slice(0, bracket.indexOf('('))}(${trimAddressEnd(inside)})`;
     });
   } while (text !== before);
