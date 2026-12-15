@@ -182,6 +182,12 @@ test("web addresses and page headers before a number are left out", () => {
     assert.equal(second.text.slice(0, second.textIndex), "You will now have a total of ");
 });
 
+test("a missed number's words leave out page headers and links too", () => {
+    const text = "Nadir | www.example.ca PETTY HARBOUR Cast on 56 (56) 56 (56) 56 (56) 56 (56) stitches.";
+    const [missed] = find(text)!;
+    assert.equal(missed!.text.slice(0, missed!.textIndex), "PETTY HARBOUR Cast on ");
+});
+
 test("a rough count is given only in a part with no stitch repeat", () => {
     // A k2, p2 rib cast on as 60, 20 to 22 sts: 66 breaks the rib, so no count.
     assert.equal(keepSuggestion({ suggestion: 66 }, { repeat_multiple: 4 }), null);
