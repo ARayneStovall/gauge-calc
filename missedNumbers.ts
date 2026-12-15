@@ -10,7 +10,6 @@
 import { isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, WORKED_ROWS_REGEX, type MatchContext, type SizeListSlot } from "./matchRules.js";
 import type { Gauge } from "./placements.js";
 import { findSizeSubsetClauses, type ResolvedSize } from "./resolveSize.js";
-import { rescaleCount } from "./rescale.js";
 
 export type MissedKind = "stitches" | "rows" | "times" | "other";
 
@@ -276,10 +275,12 @@ export function findMissedNumbers(context: MatchContext, stamped: Set<number>, p
     });
 }
 
-// A rough count rounded to its part's stitch repeat, the way stamped counts are,
-// so "about 66" never breaks a k2, p2 rib cast on as 60. Outside any part the
-// repeat isn't known, so no count is given there.
-export function fitToRepeat(number: Pick<MissedNumber, "original" | "suggestion">, section: { repeat_multiple?: unknown } | undefined, pattern: Gauge, knitter: Gauge): number | null {
-    if (number.suggestion === null || !section) return null;
-    return rescaleCount(pattern.sts, knitter.sts, Number(number.original), Number(section.repeat_multiple ?? 1) || 1, "", "stitches") || null;
+// A rough count only where the part has no stitch repeat. Most missed numbers
+// are a share of a part ("place 60 sleeve stitches", "bind off 10"), so rounding
+// them to the part's repeat can bend them far off, even back to the pattern's own
+// number; a plain conversion could break the repeat instead. Outside any part
+// the repeat isn't known. In each of these the knitter works it out.
+export function keepSuggestion(number: Pick<MissedNumber, "suggestion">, section: { repeat_multiple?: unknown } | undefined): number | null {
+    if (!section || (Number(section.repeat_multiple ?? 1) || 1) > 1) return null;
+    return number.suggestion;
 }

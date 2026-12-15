@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots } from "./matchRules.js";
-import { findMissedNumbers, fitToRepeat, wordsAround } from "./missedNumbers.js";
+import { findMissedNumbers, keepSuggestion, wordsAround } from "./missedNumbers.js";
 import { resolveSizePosition, type ResolvedSize } from "./resolveSize.js";
 
 const PATTERN = { sts: 14, rows: 23 };
@@ -182,15 +182,22 @@ test("web addresses and page headers before a number are left out", () => {
     assert.equal(second.text.slice(0, second.textIndex), "You will now have a total of ");
 });
 
-test("a rough count keeps its part's stitch repeat, and isn't given outside a part", () => {
-    const rib = { repeat_multiple: 4 };
-    const pattern = { sts: 20, rows: 28 };
-    const knitter = { sts: 22, rows: 30 };
-    // 60 at 22/20 is 66, which breaks a k2, p2 rib; the nearest multiple of 4 is 64 or 68.
-    assert.equal(fitToRepeat({ original: "60", suggestion: 66 }, rib, pattern, knitter), 68);
-    // Edge stitches stay: 62 is 4n + 2, so the count is too.
-    assert.equal(fitToRepeat({ original: "62", suggestion: 68 }, rib, pattern, knitter)! % 4, 2);
-    assert.equal(fitToRepeat({ original: "60", suggestion: 66 }, { repeat_multiple: 1 }, pattern, knitter), 66);
-    assert.equal(fitToRepeat({ original: "60", suggestion: 66 }, undefined, pattern, knitter), null);
-    assert.equal(fitToRepeat({ original: "60", suggestion: null }, rib, pattern, knitter), null);
+test("a rough count is given only in a part with no stitch repeat", () => {
+    // A k2, p2 rib cast on as 60, 20 to 22 sts: 66 breaks the rib, so no count.
+    assert.equal(keepSuggestion({ suggestion: 66 }, { repeat_multiple: 4 }), null);
+    // "bind off 10" in a 12-stitch repeat, 20 to 30 sts: rounding to the repeat
+    // would give back 10, so no count rather than the pattern's own.
+    assert.equal(keepSuggestion({ suggestion: 15 }, { repeat_multiple: 12 }), null);
+    assert.equal(keepSuggestion({ suggestion: 66 }, { repeat_multiple: 1 }), 66);
+    assert.equal(keepSuggestion({ suggestion: 66 }, {}), 66);
+    assert.equal(keepSuggestion({ suggestion: 66 }, undefined), null);
+    assert.equal(keepSuggestion({ suggestion: null }, { repeat_multiple: 1 }), null);
+});
+
+test("a plain rough count is never the pattern's own number", () => {
+    // 60 at 21/20 rounds to 63; 2 at 21/20 rounds back to 2, so it isn't listed.
+    const text = "COLLAR CO 60 (60) 60 (60) 60 (60) 60 (60) sts. Knit 2 (2) 2 (2) 2 (2) 2 (2) sts.";
+    const missed = findMissedNumbers({ patternText: text, slots: findSizeListSlots(text), resolved: EIGHT }, new Set(), { sts: 20, rows: 28 }, { sts: 21, rows: 28 })!;
+    assert.ok(missed.every(({ original, suggestion }) => suggestion === null || suggestion !== Number(original)), JSON.stringify(missed));
+    assert.ok(!missed.some(({ original }) => original === "2"), JSON.stringify(missed));
 });

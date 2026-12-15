@@ -3,7 +3,7 @@ import { numberAt, toNumberWordLike } from "./numberWords.js";
 import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "./rowRepeats.js";
 import { findYoke } from "./yoke.js";
 import { findCuffPanel, keepPanelRoundsEven } from "./cuffPanel.js";
-import { findMissedNumbers, fitToRepeat, wordsAround, type MissedNumber } from "./missedNumbers.js";
+import { findMissedNumbers, keepSuggestion, wordsAround, type MissedNumber } from "./missedNumbers.js";
 import { addsUp, knitBeforeFirstHole, knitToCenterHole, lastStitchesBeforeSecondHole, rescaleArmHoles } from "./armHoles.js";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
@@ -1645,7 +1645,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             const section = sectionList[fullRanges.find(([, range]) => range.start >= 0 && number.offset >= range.start && number.offset < range.end)?.[0] ?? -1];
             return {
                 ...number,
-                suggestion: fitToRepeat(number, section, patternGauge, knitterGauge),
+                suggestion: keepSuggestion(number, section),
                 page: pageTextInfoArrays.findLastIndex(items => items.some(item => item.offset >= 0 && item.offset <= number.offset)) + 1,
                 sectionName: section?.name ?? ""
             };
