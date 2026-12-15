@@ -567,15 +567,19 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
         if (!fitted) return;
         const target = (numStsPtrn: number, precomputedRescaled: number, type: string, canBeZero = false) =>
             ({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn, repeatMultiple: 1, sectionName, sectionIndex: index, type, precomputedRescaled, canBeZero });
-        // The one round written out is all the shaping there is.
-        targets.push(target(fitted.printedCount, fitted.statedCount, "shaping_event_count", true));
+        const wording = section.shaping_wording?.[phaseIndex];
+        const found = section.shaping_offsets?.[phaseIndex] ?? {};
+        // The one round written out is all the shaping there is. "7 more
+        // times", for a count of every round, is the one alignShapingEnds()
+        // found after the round written out.
+        targets.push(found.more !== undefined
+            ? { ...target(fitted.printedCount - 1, fitted.statedCount - 1, "shaping_event_count", true), offset: found.more }
+            : target(fitted.printedCount, fitted.statedCount, "shaping_event_count", true));
         if (fitted.intervalRows !== fitted.printedInterval) {
             // "every 7th", or "Work 6 rounds" between decrease rounds worked
             // every 7th, whichever alignShapingEnds() found on the page. Plain
             // rounds are stamped only where it found them, with the "these 7
             // rounds" after them: "Work 6 rounds" is too common to look for.
-            const wording = section.shaping_wording?.[phaseIndex];
-            const found = section.shaping_offsets?.[phaseIndex] ?? {};
             // "every 1st round" and "Work 0 rounds" or "Work 1 rounds" aren't
             // stamped: a note says it (see hasSpacingNote).
             if (wording !== "plain" && fitted.intervalRows > 1) targets.push(target(fitted.printedInterval, fitted.intervalRows, "shaping_interval"));
@@ -596,8 +600,15 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
     const notes: YokeNote[] = [];
     sections.forEach((section: any, index: number) => {
         const phases = Array.isArray(section.shaping_phases) ? section.shaping_phases : [];
-        // A toe's own module settles where it ends (see buildToeTargets).
-        if (!phases.length || section.heel_turns?.length || /\btoe\b/i.test(section.name ?? "")) return;
+        // A toe worked down from a round has its own module (see
+        // buildToeTargets); a toe-up toe, cast on first, is fitted here.
+        if (!phases.length || section.heel_turns?.length || toeEnds(sections, index, pattern, knitter)) return;
+        // A toe-up toe starts from its cast-on, which nothing stamps (it and
+        // its halves would need a toe module of their own), so its increases
+        // start from the count as printed and the times and end agree with it.
+        if (section.new_start_count === undefined && /\btoe\b/i.test(section.name ?? "") && !sections.slice(0, index).some((s: any) => Number(s.stitch_count) > 0)) {
+            section.new_start_count = Number(phases[0].start_stitch_count);
+        }
         const previous = sections[index - 1];
         if (section.new_start_count === undefined && previous?.new_stitch_count !== undefined && Number(previous.stitch_count) === Number(phases[0].start_stitch_count)) {
             section.new_start_count = previous.new_stitch_count;
@@ -653,20 +664,27 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
             const withRepeat = plains.filter(at => repeatAfter(at) !== undefined);
             const plain = withRepeat.length ? withRepeat.reduce((best, at) => repeatAfter(at)! - at < repeatAfter(best)! - best ? at : best) : undefined;
             const repeat = plain !== undefined ? repeatAfter(plain) : undefined;
-            const times = findPrintedOffset(phase.printedCount, "shaping_event_count", range, context, from);
+            let times = findPrintedOffset(phase.printedCount, "shaping_event_count", range, context, from);
+            // A count of every round, when the page says "7 more times" after
+            // the one round written out: the 7 is stamped instead.
+            const more = times === undefined && phase.unstated === 0
+                ? findPrintedOffsets(phase.printedCount - 1, "shaping_event_count", range, context, from)
+                    .find(at => /^[\s)\]]*(?:more|additional|further|extra)\s/i.test(context.patternText.slice(context.slots.get(at)?.listEnd ?? at + String(phase.printedCount - 1).length)))
+                : undefined;
+            times ??= more;
             const at = every ?? plain;
             if (at !== undefined) from = at + 1;
-            return { every, plain, repeat, times, wording: every !== undefined ? "every" : plains.length ? "plain" : null };
+            return { every, plain, repeat, times, more, wording: every !== undefined ? "every" : plains.length ? "plain" : null };
         });
         section.shaping_wording = found.map(f => f?.wording ?? null);
-        section.shaping_offsets = found.map(f => ({ plain: f?.plain, repeat: f?.repeat }));
+        section.shaping_offsets = found.map(f => ({ plain: f?.plain, repeat: f?.repeat, more: f?.more }));
         fitted.forEach((phase, phaseIndex) => {
             const f = found[phaseIndex];
             if (!phase || !f || !hasSpacingNote(phase, f.wording, f.plain !== undefined)) return;
             // With neither wording found, the note goes by the count.
             const at = f.every ?? f.plain ?? f.times;
             if (at === undefined) return;
-            const printed = f.every !== undefined ? phase.printedInterval : f.plain !== undefined ? phase.printedInterval - 1 : phase.printedCount;
+            const printed = f.every !== undefined ? phase.printedInterval : f.plain !== undefined ? phase.printedInterval - 1 : f.more !== undefined ? phase.printedCount - 1 : phase.printedCount;
             const after = context.patternText.slice(context.slots.get(at)?.listEnd ?? at + String(printed).length).slice(0, 20);
             const inRounds = (f.every ?? f.plain) !== undefined
                 ? /^(?:st|nd|rd|th)?[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rnds?)\b/i.test(after)
@@ -1096,15 +1114,9 @@ export function alignRibbedEdges(sections: any[], pattern: Gauge, knitter: Gauge
 // how many more times its decrease round is repeated. Empty for any other
 // section, or a toe that can't be worked out.
 export function buildToeTargets(sections: any[], index: number, pattern: Gauge, knitter: Gauge, ranges: Map<number, { start: number; end: number }>, context: MatchContext): Array<any> {
-    const section = sections[index];
-    if (!/\btoe\b/i.test(section?.name ?? "")) return [];
-    const round = sections.slice(0, index).reverse().find((s: any) => Number(s.stitch_count) > 0);
-    if (!round) return [];
-    const start = Number(round.stitch_count);
-    const end = Number(section.stitch_count);
-    const newStart = round.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, start, Number(round.repeat_multiple ?? 1) || 1, round.name ?? "", "stitches");
-    const newEnd = rescaleToeEnd(start, end, newStart, pattern.sts, knitter.sts);
-    if (newEnd === null) return [];
+    const ends = toeEnds(sections, index, pattern, knitter);
+    if (!ends) return [];
+    const { start, end, newStart, newEnd } = ends;
 
     const pairs: Array<[number, number]> = [[start / 2, newStart / 2], [end / 2, newEnd / 2]];
     const repeats: Array<[number, number]> = [];
@@ -1126,6 +1138,21 @@ export function buildToeTargets(sections: any[], index: number, pattern: Gauge, 
         ...(uniquePairs([[end, newEnd], ...pairs]) ?? []).filter(([original]) => original !== end).map(([original, value]) => fixedTarget(sections, index, original, value, "heel_stitches")),
         ...(uniquePairs(repeats) ?? []).map(([original, value]) => fixedTarget(sections, index, original, value, "heel_repeat"))
     ];
+}
+
+// Where a toe worked down from the round before it starts and ends, before
+// and after; null for any other section, a toe-up toe (nothing before it to
+// start from) or a toe that can't be worked out.
+function toeEnds(sections: any[], index: number, pattern: Gauge, knitter: Gauge): { start: number; end: number; newStart: number; newEnd: number } | null {
+    const section = sections[index];
+    if (!/\btoe\b/i.test(section?.name ?? "")) return null;
+    const round = sections.slice(0, index).reverse().find((s: any) => Number(s.stitch_count) > 0);
+    if (!round) return null;
+    const start = Number(round.stitch_count);
+    const end = Number(section.stitch_count);
+    const newStart = round.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, start, Number(round.repeat_multiple ?? 1) || 1, round.name ?? "", "stitches");
+    const newEnd = rescaleToeEnd(start, end, newStart, pattern.sts, knitter.sts);
+    return newEnd === null ? null : { start, end, newStart, newEnd };
 }
 
 // Numbers are found on the page by value, so two that print the same but
