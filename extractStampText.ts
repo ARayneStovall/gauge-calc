@@ -1,7 +1,8 @@
-import type { PlacedCount, YokeNote } from "./placements.js";
+import type { PlacedCount, Printed, YokeNote } from "./placements.js";
 import { numberAt, toNumberWordLike } from "./numberWords.js";
 import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "./rowRepeats.js";
 import { findYoke } from "./yoke.js";
+import { findCuffPanel, keepPanelRoundsEven } from "./cuffPanel.js";
 import { findMissedNumbers, wordsAround, type MissedNumber } from "./missedNumbers.js";
 import { addsUp, knitBeforeFirstHole, knitToCenterHole, lastStitchesBeforeSecondHole, rescaleArmHoles } from "./armHoles.js";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -1332,11 +1333,25 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         }
         return { ...s, new_stitch_count: count };
     }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
-    const sock = alignSock(sections, ranges, context);
+    const sock = keepPanelRoundsEven(alignSock(sections, ranges, context), context);
     const sectionList = alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context);
-    const placedTargets = [...(yoke?.placed ?? []), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
+    // The cast-on's own section, if the parse has it on the right round.
+    const castOnSection = (castOn: Printed) => {
+        const own = sectionList[sectionAt(castOn.offset) ?? -1];
+        return Number(own?.stitch_count) === castOn.value ? own : undefined;
+    };
+    const panel = findCuffPanel(context, castOn => {
+        // Or if the parse has that wrong, another that's worked on the same round.
+        const round = castOnSection(castOn) ?? sectionList.find((s: any) => Number(s?.stitch_count) === castOn.value);
+        return round && (round.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, castOn.value, Number(round.repeat_multiple ?? 1) || 1, round.name ?? "", "stitches"));
+    });
+    // The heel can have the same numbers, and a range that covers the cuff, so
+    // the panel's are taken and named after the cuff, not whatever range they're in.
+    const panelNames = new Map(panel.map(({ offset, castOn }) => [offset, castOnSection(castOn)?.name || "cuff"]));
+    for (const offset of panelNames.keys()) context.taken!.add(offset);
+    const placedTargets = [...(yoke?.placed ?? []), ...panel, ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
-        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: (index !== undefined && sectionList[index]?.name) || "yoke", sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
+        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: panelNames.get(offset) ?? ((index !== undefined && sectionList[index]?.name) || "yoke"), sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
     });
     return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: yoke?.notes ?? [], settled: yoke?.settled ?? [] };
 }
