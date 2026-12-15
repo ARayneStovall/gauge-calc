@@ -156,7 +156,13 @@ function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): 
     const notes = plainRounds ? [{ offset: total[0]!.offset, text: `+ ${plainRounds} plain rounds before dividing` }]
         : skip ? everyRepeat.map(([repeat]) => ({ offset: repeat!.offset, text: `skip round 2 every ${ordinal(skip.every)} time` }))
         : [];
-    return result(p, [[yoke.start, fresh.start], [yoke.total, fresh.total], [yoke.body, fresh.body], [yoke.sleeve, fresh.sleeve]], notes);
+    const found = result(p, [[yoke.start, fresh.start], [yoke.total, fresh.total], [yoke.body, fresh.body], [yoke.sleeve, fresh.sleeve]], notes);
+    // Every row of the short-row neck is an increase row, so rows 1-2 and each
+    // repeat of rows 3-4 stand in for a round. They were taken off the rounds
+    // after them, so they're worked as often as before.
+    const [shortRows] = readPhrase(context, "work rows 3-4 a total of#times");
+    const isCounted = shortRows && everyRepeat.some(([repeat]) => yoke.rounds - repeat!.value === 1 + shortRows[0]!.value);
+    return found && isCounted ? { ...found, settled: [{ start: shortRows[0]!.offset, end: shortRows[0]!.offset + String(shortRows[0]!.value).length }] } : found;
 }
 
 // FLAX: "[k2, p8 (8, 10), k2, PM, k22 (26, 28), PM] twice", with a purled panel
