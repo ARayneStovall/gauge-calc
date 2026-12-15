@@ -152,6 +152,11 @@ function dropAddressBrackets(text: string) {
   return text.replaceAll(` ${DROPPED}`, '');
 }
 
+// Stands in for the changed number while the words around it are tidied, so
+// a bracket around the number is seen whole. It has a letter, so a bracket
+// holding it never counts as only pointing to an address.
+const NUMBER = '\u0001N\u0001';
+
 function tidy(text: string) {
   const withoutFooter = mendLigatures(text.replaceAll(DROPPED, ' '))
     .replace(SHARE_ICONS, ' ').replace(TCPDF_FOOTER, '');
@@ -168,8 +173,14 @@ const AFTER_CHARS = 45;
 // Long runs of text are cut at a word, so each row stays a line or two.
 export function snippet({ words, at, was }: { words: string; at: number; was: string }) {
   if (words.slice(at, at + was.length) !== was) return { before: tidy(words).trim(), number: '', after: '' };
-  let before = tidy(words.slice(0, at)).trimStart();
-  let after = tidy(words.slice(at + was.length)).trimEnd();
+  const [rawBefore, rawAfter] = [words.slice(0, at), words.slice(at + was.length)]
+    .map(side => side.replaceAll('\u0001', ' '));
+  const tidied = tidy(rawBefore + NUMBER + rawAfter);
+  const where = tidied.indexOf(NUMBER);
+  // The number is never lost in tidying, but should it be, each side is
+  // tidied on its own as before.
+  let before = (where >= 0 ? tidied.slice(0, where) : tidy(rawBefore)).trimStart();
+  let after = (where >= 0 ? tidied.slice(where + NUMBER.length) : tidy(rawAfter)).trimEnd();
   if (before.length > BEFORE_CHARS) {
     // At a word where there is one, otherwise mid-run. The space just before
     // the number doesn't count, since cutting there would leave nothing.
