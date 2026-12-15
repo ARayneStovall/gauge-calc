@@ -9,7 +9,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { createRequire } from "node:module";
 import path from "path";
-import { fitShaping, ordinal, rescaleCount, type ShapingPhaseOut } from "./rescale.js";
+import { fitShaping, LONGEST_KEPT_INTERVAL, ordinal, rescaleCount, type ShapingPhaseOut } from "./rescale.js";
 import { extraTurnCenter, extraTurnHeel, flapRows, gussetFromHeel, rescaleHeelTurn, turnRepeats, turnStyle, unworkedStitches, type Gauge, type HeelTurn } from "./heelTurn.js";
 import { rescaleToeEnd, toeRounds } from "./toe.js";
 import { findAcceptableNumberIndex, findSizeListSlots, isAcceptableMatch, isMoreTimes, type MatchContext } from "./matchRules.js";
@@ -494,6 +494,8 @@ export interface FittedPhase extends ShapingPhaseOut {
     // The printed count can be one off the number of events it takes to make
     // the change: "8 more times" after one already worked is 9.
     statedCount: number;
+    // How many of the events the printed count leaves out.
+    unstated: number;
     printedCount: number;
     printedInterval: number;
     decreasing: boolean;
@@ -505,6 +507,12 @@ export function fitSectionShaping(section: any, stsCnt: number, knitterGaugeSts:
     const sectionName = section.name ?? "";
     const wider = (count: number) => stsCnt > 0 && knitterGaugeSts > 0 ? count * knitterGaugeSts / stsCnt : 0;
     const longer = (count: number) => rowCnt > 0 && knitterGaugeRow > 0 ? count * knitterGaugeRow / rowCnt : 0;
+    // Rates that get closer together and finish every row or every other row
+    // (a toe's 3, then 2, then 1 even rounds) are the piece's shape, so they
+    // stay, like every other row does. Others are spread over a length.
+    const intervals = phases.map((phase: any) => Number(phase.interval_rows ?? 0));
+    const isShape = phases.length > 1 && intervals.every((interval: number, i: number) => i === 0 || interval <= intervals[i - 1])
+        && intervals[intervals.length - 1] <= LONGEST_KEPT_INTERVAL;
     let previousEnd: number | undefined;
     return phases.map((phase: any, phaseIndex: number): FittedPhase | null => {
         const continuing = previousEnd;
@@ -522,21 +530,19 @@ export function fitSectionShaping(section: any, stsCnt: number, knitterGaugeSts:
 
         const newStart = continuing ?? (phaseIndex === 0 ? section.new_start_count : undefined) ?? rescaleCount(stsCnt, knitterGaugeSts, rawStart, multiple, sectionName, "shaping-start");
         if (!(newStart > 0)) return null;
+        // The shaping's own length is all the room it has: a section's other
+        // rows can come before it as well as after.
         const rawRows = actualEvents * printedInterval;
-        // Plain rows after the shaping, if the section's own length says so.
-        const roomRaw = isLast && phases.length === 1 && Number(section.row_count) >= rawRows ? Number(section.row_count) : rawRows;
         const fitted = fitShaping({
             newStart, rawStart, rawEnd, idealEnd: wider(rawEnd),
             fixedEnd: isLast ? section.new_stitch_count : undefined,
             multiple, stitchesPerEvent: perEvent, rawInterval: printedInterval,
-            // Rates that speed up or slow down (a toe's 3, then 2, then 1 even
-            // rounds) are the piece's shape, so they stay like every other row.
-            idealRows: phases.length > 1 ? 0 : longer(rawRows), roomRows: longer(roomRaw), rowsPer10Cm: knitterGaugeRow * 10 / 10.16,
+            idealRows: isShape ? 0 : longer(rawRows), roomRows: longer(rawRows), rowsPer10Cm: knitterGaugeRow * 10 / 10.16,
         });
         if (!fitted) return null;
         previousEnd = fitted.newEnd;
         const unstated = actualEvents - printedCount;
-        return { ...fitted, statedCount: Math.max(0, fitted.eventCount - unstated), printedCount, printedInterval, decreasing: rawEnd < rawStart };
+        return { ...fitted, statedCount: Math.max(0, fitted.eventCount - unstated), unstated, printedCount, printedInterval, decreasing: rawEnd < rawStart };
     });
 }
 
@@ -551,18 +557,21 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
         const { from, to } = section.first_event_count;
         targets.push({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName, sectionIndex: index, type: "listed", precomputedRescaled: to });
     }
-    for (const fitted of fitSectionShaping(section, stsCnt, knitterGaugeSts, rowCnt, knitterGaugeRow)) {
-        if (!fitted) continue;
+    fitSectionShaping(section, stsCnt, knitterGaugeSts, rowCnt, knitterGaugeRow).forEach((fitted, phaseIndex) => {
+        if (!fitted) return;
         const target = (numStsPtrn: number, precomputedRescaled: number, type: string, canBeZero = false) =>
             ({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn, repeatMultiple: 1, sectionName, sectionIndex: index, type, precomputedRescaled, canBeZero });
         // The one round written out is all the shaping there is.
         targets.push(target(fitted.printedCount, fitted.statedCount, "shaping_event_count", true));
         if (fitted.intervalRows !== fitted.printedInterval) {
-            targets.push(target(fitted.printedInterval, fitted.intervalRows, "shaping_interval"));
-            // "Work 6 rounds" between decrease rounds worked every 7th.
-            targets.push(target(fitted.printedInterval - 1, fitted.intervalRows - 1, "shaping_plain_rows"));
+            // "every 7th", or "Work 6 rounds" between decrease rounds worked
+            // every 7th: whichever alignShapingEnds() found on the page, or
+            // both if it wasn't run.
+            const wording = section.shaping_wording?.[phaseIndex];
+            if (wording !== "plain") targets.push(target(fitted.printedInterval, fitted.intervalRows, "shaping_interval"));
+            if (wording !== "every") targets.push(target(fitted.printedInterval - 1, fitted.intervalRows - 1, "shaping_plain_rows"));
         }
-    }
+    });
     return targets.filter((target) => !(target.precomputedRescaled === 0 && target.numStsPtrn !== 0 && !target.canBeZero));
 }
 
@@ -574,7 +583,8 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
     const notes: YokeNote[] = [];
     sections.forEach((section: any, index: number) => {
         const phases = Array.isArray(section.shaping_phases) ? section.shaping_phases : [];
-        if (!phases.length || section.heel_turns?.length) return;
+        // A toe's own module settles where it ends (see buildToeTargets).
+        if (!phases.length || section.heel_turns?.length || /\btoe\b/i.test(section.name ?? "")) return;
         const previous = sections[index - 1];
         if (section.new_start_count === undefined && previous?.new_stitch_count !== undefined && Number(previous.stitch_count) === Number(phases[0].start_stitch_count)) {
             section.new_start_count = previous.new_stitch_count;
@@ -588,23 +598,31 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
                 sections[next].new_stitch_count = last.newEnd;
             }
         }
-        for (const phase of fitted) {
-            if (!phase?.mix) continue;
-            const { longer, shorter } = phase.mix;
-            const verb = phase.decreasing ? "Decrease" : "Increase";
-            const every = findPrintedOffset(phase.printedInterval, "shaping_interval", ranges.get(index), context);
-            const plain = every === undefined ? findPrintedOffset(phase.printedInterval - 1, "shaping_plain_rows", ranges.get(index), context) : undefined;
-            const at = every ?? plain;
-            if (at === undefined) continue;
-            const printed = String(every !== undefined ? phase.printedInterval : phase.printedInterval - 1);
-            const slot = context.slots.get(at);
-            const after = context.patternText.slice(slot?.listEnd ?? at + printed.length).slice(0, 20);
+        section.shaping_wording = fitted.map(phase => {
+            if (!phase) return null;
+            if (findPrintedOffset(phase.printedInterval, "shaping_interval", ranges.get(index), context) !== undefined) return "every";
+            if (findPrintedOffset(phase.printedInterval - 1, "shaping_plain_rows", ranges.get(index), context) !== undefined) return "plain";
+            return null;
+        });
+        fitted.forEach((phase, phaseIndex) => {
+            const wording = section.shaping_wording[phaseIndex];
+            if (!phase?.mix || !wording) return;
+            const printed = wording === "every" ? phase.printedInterval : phase.printedInterval - 1;
+            const at = findPrintedOffset(printed, wording === "every" ? "shaping_interval" : "shaping_plain_rows", ranges.get(index), context)!;
+            const after = context.patternText.slice(context.slots.get(at)?.listEnd ?? at + String(printed).length).slice(0, 20);
             const unit = /^(?:st|nd|rd|th)?[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rnds?)\b/i.test(after) ? "round" : "row";
-            const text = every !== undefined
-                ? `${verb} every ${ordinal(longer.interval)} ${unit} ${longer.times} times and every ${ordinal(shorter.interval)} ${unit} ${shorter.times} times, mixed evenly`
-                : `Between ${phase.decreasing ? "decreases" : "increases"}, work ${plural(longer.interval - 1, unit)} ${longer.times} times and ${plural(shorter.interval - 1, unit)} ${shorter.times} times, mixed evenly`;
-            notes.push({ offset: at, needed: true, text });
-        }
+            // Counted like the stamped count: one the page has already worked
+            // isn't in it, so it comes off the spacing used most.
+            const { longer, shorter } = phase.mix;
+            const worked = Math.max(0, phase.unstated);
+            const [longerTimes, shorterTimes] = longer.times >= shorter.times ? [longer.times - worked, shorter.times] : [longer.times, shorter.times - worked];
+            const first = worked > 0 ? `After the first ${phase.decreasing ? "decrease" : "increase"}, ` : "";
+            const verb = phase.decreasing ? "decrease" : "increase";
+            const text = wording === "every"
+                ? `${first}${verb} every ${ordinal(longer.interval)} ${unit} ${longerTimes} times and every ${ordinal(shorter.interval)} ${unit} ${shorterTimes} times, mixed evenly`
+                : `${first}${first ? "w" : "Between " + verb + "s, w"}ork ${plural(longer.interval - 1, unit)} ${longerTimes} times and ${plural(shorter.interval - 1, unit)} ${shorterTimes} times, mixed evenly`;
+            notes.push({ offset: at, needed: true, text: text[0]!.toUpperCase() + text.slice(1) });
+        });
     });
     return { sections, notes };
 }
@@ -1390,8 +1408,8 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         return { ...s, new_stitch_count: count };
     }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
     const sock = keepPanelRoundsEven(alignSock(sections, ranges, context), context);
-    const shaped = alignShapingEnds(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context);
-    const sectionList = alignRibbedEdges(shaped.sections, pattern, knitter, ranges, context);
+    const shaped = alignShapingEnds(alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context), pattern, knitter, ranges, context);
+    const sectionList = shaped.sections;
     // The cast-on's own section, if the parse has it on the right round.
     const castOnSection = (castOn: Printed) => {
         const own = sectionList[sectionAt(castOn.offset) ?? -1];

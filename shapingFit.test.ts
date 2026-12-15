@@ -167,3 +167,47 @@ test("a toe's rates that speed up keep their spacing", () => {
         assert.ok(!buildShapingTargets(toe, 0, 32, sts, 44, rows).some(t => t.type === "shaping_interval" || t.type === "shaping_plain_rows"));
     }
 });
+
+test("a note leaves out the decrease the page has already worked, like the stamped count", () => {
+    // "Dec row. Then dec every 7th row 7 more times": 8 decreases, 7 printed.
+    const text = "Dec 1 st at each end. Then dec every 7th row 7 more times. 38 sts.";
+    const section = { ...sleeve(), shaping_phases: [{ start_stitch_count: 54, stitches_per_event: 2, event_count: 7, interval_rows: 7 }] };
+    const { notes } = alignShapingEnds([section], { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, new Map([[0, { start: 0, end: text.length }]]), flaxContext(text));
+    const [fitted] = fitSectionShaping(section, 18, 24, 24, 32);
+    assert.equal(fitted!.statedCount, 10);
+    assert.equal(notes[0]!.text, "After the first decrease, decrease every 7th row 7 times and every 6th row 3 times, mixed evenly");
+});
+
+test("a toe's end is left to the toe, and so are the parts after it", () => {
+    const text = "Dec every 3rd round 8 times. Graft the remaining 20 sts.";
+    const toe = { name: "Toe", stitch_count: 20, repeat_multiple: 1, row_count: 0, shaping_phases: [{ start_stitch_count: 52, stitches_per_event: 4, event_count: 8, interval_rows: 3 }] };
+    const finish = { name: "Finishing", stitch_count: 20, repeat_multiple: 1, row_count: 0, shaping_phases: [] };
+    const { sections } = alignShapingEnds([toe, finish], { sts: 32, rows: 44 }, { sts: 24, rows: 32 }, new Map([[0, { start: 0, end: text.length }]]), flaxContext(text));
+    assert.equal(sections[0].new_stitch_count, undefined);
+    assert.equal(sections[1].new_stitch_count, undefined);
+});
+
+test("inches and including aren't a decrease or increase", () => {
+    const plain = { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: 6, repeatMultiple: 1, sectionName: "Sleeve", sectionIndex: 0, type: "shaping_plain_rows", precomputedRescaled: 5 };
+    for (const text of ["Work until piece measures 12 inches. Work 6 rows of rib.", "Including the edge, work 6 rows."]) {
+        assert.equal(findItemStamps([plain], text, 0, new Map([[0, { start: 0, end: text.length }]]), flaxContext(text)).length, 0, text);
+    }
+});
+
+test("where the page says every Nth, other plain rows are left alone", () => {
+    const text = "Dec every 7th row 8 times. Work 6 rows of rib.";
+    const [section] = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 28 }, new Map([[0, { start: 0, end: text.length }]]), flaxContext(text)).sections;
+    const types = buildShapingTargets(section, 0, 18, 18, 24, 28).map(t => t.type);
+    assert.ok(types.includes("shaping_interval"));
+    assert.ok(!types.includes("shaping_plain_rows"));
+});
+
+test("a sleeve with two spacings that don't speed up to every other row rescales both", () => {
+    const twoRates = { name: "Sleeve", stitch_count: 38, repeat_multiple: 1, row_count: 0, shaping_phases: [
+        { start_stitch_count: 54, stitches_per_event: 2, event_count: 5, interval_rows: 6 },
+        { start_stitch_count: 44, stitches_per_event: 2, event_count: 3, interval_rows: 8 },
+    ] };
+    // Half again as many rows to the inch.
+    const fitted = fitSectionShaping(twoRates, 18, 18, 24, 36);
+    assert.ok(fitted[0]!.intervalRows > 6 && fitted[1]!.intervalRows > 8, JSON.stringify(fitted));
+});
