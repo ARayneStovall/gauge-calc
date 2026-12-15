@@ -6,9 +6,6 @@ services:
     buildCommand: npm install --include=dev && npm run build
     # Runs node directly, so the shutdown signal is sure to reach server.ts.
     startCommand: node server.js
-    # Seconds to finish recalculations before a new version replaces this one.
-    # The default of 30 is too short: some take over 40.
-    maxShutdownDelaySeconds: 120
     # Each new version cuts off recalculations in progress, so changes that
     # don't affect the server don't start one.
     buildFilter:
