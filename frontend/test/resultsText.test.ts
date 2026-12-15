@@ -1,0 +1,66 @@
+// How the results page tidies the pattern's words around a number: web
+// addresses, the brackets they sit in, and the TCPDF footer.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { snippet } from '../src/resultsText.ts';
+
+// The tidied words before the number, as the results row shows them.
+function before(words: string, number = '40') {
+  return snippet({ words, at: words.lastIndexOf(number), was: number }).before.trim();
+}
+
+// The tidied words after the number.
+function after(words: string, number: string) {
+  return snippet({ words, at: words.indexOf(number), was: number }).after.trim();
+}
+
+test('a bracket that only points to an address goes whole', () => {
+  assert.equal(before('Cast on (see www.example.com) 40'), 'Cast on');
+  assert.equal(before('Cast on (video at www.example.com) 40'), 'Cast on');
+  assert.equal(before('Cast on (see www.example.com for help) 40'), 'Cast on');
+  assert.equal(before('Cast on (See: www.example.com) 40'), 'Cast on');
+  assert.equal(before('Cast on (watch the video on our website, https://example.com/a) 40'), 'Cast on');
+  assert.equal(before('Cast on (https://youtu.be/abc) 40'), 'Cast on');
+});
+
+test('the TCPDF footer goes with its name', () => {
+  assert.equal(before('Sleeve | Powered by TCPDF (www.tcpdf.org) Cast on 40'), 'Sleeve | Powered by Cast on');
+});
+
+test('a bracket with pattern words keeps them and loses the address', () => {
+  assert.equal(after('Cast on 9 (or 44 sts, www.example.com/video). Join', '9'), '(or 44 sts). Join');
+  assert.equal(before('Work (k2, p2, see www.example.com) to end 12', '12'), 'Work (k2, p2) to end');
+  assert.equal(before('Cast on (Ravelry at www.example.com) 40'), 'Cast on (Ravelry)');
+});
+
+test('a bracket without an address is left alone', () => {
+  assert.equal(before('Cast on (k2, p2) 40'), 'Cast on (k2, p2)');
+  assert.equal(before('Cast on (knit to the end) 40'), 'Cast on (knit to the end)');
+});
+
+test('words left hanging before an address at the end of a bracket go', () => {
+  assert.equal(before('Cast on (k2, p2, then see www.example.com) 40'), 'Cast on (k2, p2)');
+  assert.equal(before('Cast on (k2, p2, see: www.example.com) 40'), 'Cast on (k2, p2)');
+  assert.equal(before('Cast on (watch the long tail video at https://example.com/a) 40'), 'Cast on (watch the long tail video)');
+  assert.equal(before('Cast on (k2, p2, more at www.example.com ) 40'), 'Cast on (k2, p2, more)');
+});
+
+test('an address in the middle of a kept bracket loses only the address', () => {
+  assert.equal(before('Cast on (see www.example.com for size 2) sts 40'), 'Cast on (see for size 2) sts');
+});
+
+test('nested brackets are checked again once an inner one goes', () => {
+  assert.equal(before('Cast on (see (www.example.com)) 40'), 'Cast on');
+  assert.equal(before('Cast on (k2, p2 (see www.example.com)) 40'), 'Cast on (k2, p2)');
+  assert.equal(before('Cast on (see (www.example.com) for 3 sts) 40'), 'Cast on (see for 3 sts)');
+  assert.equal(before('Cast on (k2 (p2) k2) (see www.example.com) 40'), 'Cast on (k2 (p2) k2)');
+});
+
+test('no space is kept just inside a bracket', () => {
+  assert.equal(before('Cast on (www.example.com has a video of this step) 40'), 'Cast on (has a video of this step)');
+  assert.equal(before('Cast on ( k2, p2 ) 40'), 'Cast on (k2, p2)');
+});
+
+test('an address outside brackets goes, and the sentence keeps its full stop', () => {
+  assert.equal(before('visit www.example.com. Cast on 40'), '…visit. Cast on');
+});
