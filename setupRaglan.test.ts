@@ -98,8 +98,10 @@ test("2XL's body of 168, which its other numbers don't make, is left as printed"
         const found = findResult(XXL, knitter)!;
         const { from } = find(XXL, knitter)!;
         assert.ok(!from.includes(168) && from.filter(n => n === 10).length === 4);
-        // Nor does anything else change it.
-        assert.ok(![...found.counts.keys()].includes(168) && ![...found.counts.keys()].includes(172));
+        // The body's part goes on from the body the knitter has.
+        const fresh = rescaleSetupRaglan(SIZES[XXL - 1]!, PATTERN, knitter)!;
+        assert.equal(found.counts.get(168), raglanCounts(fresh).body);
+        assert.ok(!found.counts.has(172));
         assert.deepEqual(found.leftAsPrinted, [TEXT.indexOf("168) sts on your needles")]);
     }
 });
@@ -151,19 +153,20 @@ test("numbers that don't add up, or weren't expected, are left to the general ru
     }
 });
 
-test("one other size whose underarms and body don't agree is left as printed, but nothing more", () => {
+test("one other size whose body isn't what its numbers make is accepted, but nothing more", () => {
     // Summer Lotus with 2XL's body made to add up.
     const fixed = TEXT.replace("148, 156, 168)", "148, 156, 172)");
     const S = find(2, { sts: 18, rows: 25 })!;
     assert.equal(find(XXL, { sts: 18, rows: 25 }, fixed)!.from.length, 26);
     for (const [from, to, isAccepted] of [
         ["", "", true],
-        // XL's body, or one of its underarms.
-        ["148, 156, 172)", "148, 158, 172)", true], ["CO 4 (6, 6, 8, 8, 10) sts, knit 54", "CO 4 (6, 6, 8, 6, 10) sts, knit 54", true],
+        // XL's body, but not one of its underarms.
+        ["148, 156, 172)", "148, 158, 172)", true], ["CO 4 (6, 6, 8, 8, 10) sts, knit 54", "CO 4 (6, 6, 8, 6, 10) sts, knit 54", false],
+        ["CO 4 (6, 6, 8, 8, 10) sts, knit 27", "CO 4 (6, 6, 8, 6, 10) sts, knit 27", false], ["the 4 (6, 6, 8, 8, 10) new", "the 4 (6, 6, 8, 6, 10) new", false],
         // XL's set-up, or two sizes.
         ["19, 20, 22) increase", "19, 21, 22) increase", false], ["234, 248, 270)", "234, 250, 270)", false], ["136, 148, 156, 172)", "136, 150, 158, 172)", false],
-        // The knitter's own set-up.
-        ["Knit 27 (29, 31", "Knit 27 (30, 31", false],
+        // The knitter's own set-up or underarm.
+        ["Knit 27 (29, 31", "Knit 27 (30, 31", false], ["CO 4 (6, 6, 8, 8, 10) sts, knit 54", "CO 4 (8, 6, 8, 8, 10) sts, knit 54", false],
     ] as const) {
         assert.ok(fixed.includes(from), from);
         const found = find(2, { sts: 18, rows: 25 }, fixed.replace(from, to));
