@@ -72,12 +72,15 @@ const LIGATURE_WORDS = new Set([
 ]);
 
 function mendLigatures(text: string) {
-  return text.replace(/[\p{L}-]*�[\p{L}�-]*/gu, word => {
+  return text.replace(/[\p{L}-]*\uFFFD[\p{L}\uFFFD-]*/gu, word => {
+    // A word with two gaps may have lost two different ligatures, so only a
+    // listed word will do for it.
+    const gaps = word.split('\uFFFD').length - 1;
     for (const lig of LIGATURES) {
-      const mended = word.replaceAll('�', lig);
-      if (LIGATURE_WORDS.has(mended.toLowerCase()) || /tions?$/i.test(mended)) return mended;
+      const mended = word.replaceAll('\uFFFD', lig);
+      if (LIGATURE_WORDS.has(mended.toLowerCase()) || (gaps === 1 && /tions?$/i.test(mended))) return mended;
     }
-    return word.replaceAll('�', '·');
+    return word.replaceAll('\uFFFD', '·');
   });
 }
 
@@ -94,7 +97,13 @@ export function snippet({ words, at, was }: PatternChange) {
   if (words.slice(at, at + was.length) !== was) return { before: tidy(words).trim(), number: '', after: '' };
   let before = tidy(words.slice(0, at)).trimStart();
   let after = tidy(words.slice(at + was.length)).trimEnd();
-  if (before.length > BEFORE_CHARS) before = '…' + before.slice(before.indexOf(' ', before.length - BEFORE_CHARS) + 1);
+  if (before.length > BEFORE_CHARS) {
+    // At a word where there is one, otherwise mid-run. The space just before
+    // the number doesn't count, since cutting there would leave nothing.
+    const start = before.length - BEFORE_CHARS;
+    const space = before.trimEnd().indexOf(' ', start);
+    before = '…' + before.slice(space >= 0 ? space + 1 : start);
+  }
   else if (/^\p{Ll}/u.test(before)) before = '…' + before;
   const cut = after.lastIndexOf(' ', AFTER_CHARS);
   if (after.length > AFTER_CHARS && cut > 0) after = after.slice(0, cut) + '…';
