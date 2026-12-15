@@ -10,8 +10,8 @@ export function rescaleCount(ptrnCnt: number, knitterCnt: number, numStsPtrn: nu
     var ptrnIn = numStsPtrn / ptrnStsPerIn;
     var numStsToKnitUnrounded = knitterStsPerIn * ptrnIn;
 
-    // 0 means "not stated" (e.g. rescaleShaping reads a 0 row span as an
-    // unknown length), so it stays 0 instead of rounding up to a real count.
+    // 0 means "not stated" (a row span of 0 is an unknown length), so it
+    // stays 0 instead of rounding up to a real count.
     if (!(numStsToKnitUnrounded > 0)) return 0;
     return roundToValidCount(numStsToKnitUnrounded, repeatMultiple, numStsPtrn % repeatMultiple, sectionName, type);
 }
@@ -44,43 +44,98 @@ export function roundToValidCount(numStsToKnitUnrounded: number, repeatMultiple:
     return numStsToKnit;
 }
 
-// Recomputes one shaping phase's cadence (how many times a decrease/increase
-// round is worked, and how many rows/rounds apart each one falls) to match
-// its own already-rescaled endpoint stitch counts and row span — rather than
-// just rescaling the flat totals and leaving the shaping instructions printed
-// in the pattern text disconnected from them. Callers pass in values that
-// have already been through rescaleCount(): newStartStitches (from rescaling
-// that phase's own start_stitch_count with the section's repeat_multiple),
-// newEndStitches (the next phase's rescaled start_stitch_count, or the
-// section's own rescaled stitch_count for the last phase), and newTotalRows
-// (that phase's own rescaled row span — see buildShapingTargets() in
-// extractStampText.ts for how a single-phase section's row span collapses to
-// just the section's row_count, and a multi-phase one doesn't).
-// stitchesPerEvent is never rescaled — it's a fixed technique constant (e.g.
-// a k2tog+ssk pair always removes exactly 2 sts) independent of gauge.
-// Called once per phase — a section with more than one distinct shaping rate
-// (e.g. a sock toe that decreases at one rate then a faster rate near the
-// end) calls this once per rate, chaining phase boundaries together; see
-// buildShapingTargets().
-//
-// Because newStartStitches/newEndStitches/newTotalRows were each already
-// independently rounded to their own repeat_multiple, eventCount *
-// stitchesPerEvent won't always land exactly on the total stitch change —
-// that's an accepted approximation, the same rounding trade-off the rest of
-// this file already makes, not a new source of error.
-export function rescaleShaping(newStartStitches: number, newEndStitches: number, stitchesPerEvent: number, newTotalRows: number): { eventCount: number; intervalRows: number } {
-    if (stitchesPerEvent === 0) return { eventCount: 0, intervalRows: 0 };
+// One shaping phase worked out so it adds up: the end is a whole number of
+// shaping rows from the start, and the rows they're spread over come as close
+// to the right length as they can.
+export interface ShapingPhaseIn {
+    // Already rescaled.
+    newStart: number;
+    // The pattern's own start and end, and the end at the knitter's gauge
+    // before rounding.
+    rawStart: number;
+    rawEnd: number;
+    idealEnd: number;
+    // Set when another part of the pattern already settled the end.
+    fixedEnd?: number;
+    // The stitch pattern's repeat; the end keeps the leftover the pattern's has.
+    multiple: number;
+    stitchesPerEvent: number;
+    // As printed: rows from one shaping row to the next.
+    rawInterval: number;
+    // The phase's rows at the knitter's gauge before rounding, and the most it
+    // can take before the next part of the piece starts.
+    idealRows: number;
+    roomRows: number;
+    // The knitter's rows in 10 cm.
+    rowsPer10Cm: number;
+}
 
-    const totalChange = Math.abs(newStartStitches - newEndStitches);
-    // Extraction noise (rescaled start ≈ rescaled end) shouldn't be read as
-    // "one shaping event" — treat it the same as no shaping at all.
-    if (totalChange === 0) return { eventCount: 0, intervalRows: 0 };
+export interface ShapingPhaseOut {
+    newEnd: number;
+    eventCount: number;
+    // The spacing to print: the only one, or the one used most in a mix.
+    intervalRows: number;
+    // Two spacings spread evenly, when one alone would be too far off.
+    mix?: { longer: { interval: number; times: number }; shorter: { interval: number; times: number } };
+}
 
-    const eventCount = Math.max(1, Math.round(totalChange / stitchesPerEvent));
-    // A row count of 0 means the section's total rows were never stated in
-    // the pattern (measurement-driven length) — defaulting the interval to 1
-    // ("every row") would be worse than leaving it unknown.
-    const intervalRows = newTotalRows > 0 ? Math.max(1, Math.round(newTotalRows / eventCount)) : 0;
+// Every row or every other row is how a piece is made (toes, crowns, raglan
+// lines), not a way of spreading shaping over a length, so it stays.
+export const LONGEST_KEPT_INTERVAL = 2;
+// One spacing further off the length than this gets a mix of two instead.
+export const MOST_CM_OFF = 2.5;
+// Far enough for any count a gauge change gives.
+const MOST_EVENTS = 1000;
 
-    return { eventCount, intervalRows };
+export function fitShaping(phase: ShapingPhaseIn): ShapingPhaseOut | null {
+    const { newStart, rawStart, rawEnd, idealEnd, fixedEnd, stitchesPerEvent, rawInterval } = phase;
+    const perEvent = Math.abs(stitchesPerEvent);
+    // Decreasing or increasing, as the pattern does.
+    const direction = Math.sign(rawEnd - rawStart);
+    if (!(perEvent > 0 && newStart > 0 && direction !== 0)) return null;
+    const multiple = phase.multiple > 0 ? phase.multiple : 1;
+    const fits = (count: number) => ((count - rawEnd) % multiple + multiple) % multiple === 0;
+
+    // A. The end the shaping reaches that fits the stitch pattern and is
+    // nearest the right size; a tie goes to the larger count.
+    let best: { newEnd: number; eventCount: number } | null = null;
+    for (let eventCount = 1; eventCount <= MOST_EVENTS; eventCount++) {
+        const newEnd = newStart + direction * eventCount * perEvent;
+        if (newEnd <= 0) break;
+        if (fixedEnd !== undefined ? newEnd !== fixedEnd : !fits(newEnd)) continue;
+        const error = Math.abs(newEnd - idealEnd);
+        const bestError = best ? Math.abs(best.newEnd - idealEnd) : Infinity;
+        if (error < bestError || (error === bestError && newEnd > best!.newEnd)) best = { newEnd, eventCount };
+    }
+    if (!best) return null;
+    const { newEnd, eventCount } = best;
+
+    // B. Every row or every other row stays.
+    if (rawInterval <= LONGEST_KEPT_INTERVAL || !(phase.idealRows > 0)) {
+        return { newEnd, eventCount, intervalRows: rawInterval };
+    }
+
+    // C. The one spacing nearest the length that still fits in the room.
+    const room = Math.max(eventCount, Math.floor(phase.roomRows));
+    let intervalRows = 1;
+    for (let interval = 1; eventCount * interval <= room; interval++) {
+        if (Math.abs(eventCount * interval - phase.idealRows) < Math.abs(eventCount * intervalRows - phase.idealRows)) intervalRows = interval;
+    }
+    const cmOff = Math.abs(eventCount * intervalRows - phase.idealRows) * 10 / phase.rowsPer10Cm;
+    if (cmOff <= MOST_CM_OFF || eventCount < 2) return { newEnd, eventCount, intervalRows };
+
+    // Two spacings a row apart, which together make the length exactly.
+    const rows = Math.min(Math.round(phase.idealRows), room);
+    const shorter = Math.floor(rows / eventCount);
+    const longerTimes = rows - shorter * eventCount;
+    if (shorter < 1 || longerTimes === 0) return { newEnd, eventCount, intervalRows: Math.max(1, shorter) };
+    const mix = { longer: { interval: shorter + 1, times: longerTimes }, shorter: { interval: shorter, times: eventCount - longerTimes } };
+    return { newEnd, eventCount, intervalRows: mix.longer.times >= mix.shorter.times ? mix.longer.interval : mix.shorter.interval, mix };
+}
+
+// "1st", "2nd", "3rd", "4th", "11th", "22nd".
+export function ordinal(n: number): string {
+    const teen = n % 100 >= 11 && n % 100 <= 13;
+    const suffix = teen ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
+    return `${n}${suffix}`;
 }

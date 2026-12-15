@@ -9,7 +9,7 @@ import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { createRequire } from "node:module";
 import path from "path";
-import { rescaleCount, rescaleShaping } from "./rescale.js";
+import { fitShaping, ordinal, rescaleCount, type ShapingPhaseOut } from "./rescale.js";
 import { extraTurnCenter, extraTurnHeel, flapRows, gussetFromHeel, rescaleHeelTurn, turnRepeats, turnStyle, unworkedStitches, type Gauge, type HeelTurn } from "./heelTurn.js";
 import { rescaleToeEnd, toeRounds } from "./toe.js";
 import { findAcceptableNumberIndex, findSizeListSlots, isAcceptableMatch, isMoreTimes, type MatchContext } from "./matchRules.js";
@@ -481,106 +481,146 @@ function linkCounts({ before, end, change }: ShapingLink, idealBefore: number, i
     return best;
 }
 
-// Builds the shaping-cadence stamp targets (event count + row/round interval
-// per phase) for a section, one pair per entry in section.shaping_phases.
-// Unlike the plain stitches/rows targets, these need a *precomputed*
-// replacement value — rescaleShaping() depends on the phase's own
-// already-rescaled start/end stitch counts and row span, not a simple
-// ptrnCnt/knitterCnt ratio — so callers must use `precomputedRescaled`
-// instead of calling rescaleCount() for these target types.
-//
-// A phase's own end stitch count isn't a field the model reports — it's
-// implicitly wherever the next phase starts, or the section's own final
-// stitch_count for the last phase — so phases are chained: phase i's end is
-// phase i+1's (rescaled) start. Likewise a phase's own row span isn't
-// reported directly (only the section's total row_count is); it's
-// approximated as that phase's own event_count * interval_rows (both already
-// read straight off the text for that phase) and rescaled with the row gauge
-// ratio. repeatMultiple is 1 for this derived row span — row_repeat_multiple
-// is documented as unrelated to shaping cadence, so it shouldn't apply here
-// either, same as it doesn't for the single-phase case this generalizes.
-//
-// Two guards keep a bad parse from corrupting the page. Both leave the
-// pattern's own numbers untouched rather than stamping a guess, so a skipped
-// phase just isn't rescaled:
-// - A phase whose event_count * stitches_per_event doesn't match its own
-//   start-to-end stitch change (within one event's worth, for off-by-one
-//   phrasings like "then work one more row") is skipped entirely. The model
-//   sometimes reports a cadence from one part of the text and endpoints from
-//   another (e.g. 12 events of 4 sts against a 20-st change), and fitting
-//   those together produced intervals like "every 4th row" for shaping
-//   actually worked every 2nd.
-// - A rescaled value of 0 is never stamped over a nonzero original.
-//   rescaleShaping() returns 0 to mean "no shaping", which is right for the
-//   math but wrong as page text: these numbers are matched loosely, and
-//   stamping 0 turned "k2tog" into "k0tog" and "Rnd 2" into "Rnd 0".
-export function buildShapingTargets(section: any, index: number, stsCnt: number, knitterGaugeSts: number, rowCnt: number, knitterGaugeRow: number): Array<any> {
+// A section's shaping phases worked out together (see fitShaping() in
+// rescale.ts): each phase starts where the one before it ends, and the last
+// ends on the section's own count. Null for a phase that can't be read or
+// worked out, which leaves its numbers as printed. One guard keeps a bad parse
+// off the page: a phase whose event_count * stitches_per_event doesn't match
+// its own start-to-end change (within one event's worth, for "then work one
+// more row") is skipped. The model sometimes reports a cadence from one part
+// of the text and endpoints from another (12 events of 4 sts against a 20-st
+// change).
+export interface FittedPhase extends ShapingPhaseOut {
+    // The printed count can be one off the number of events it takes to make
+    // the change: "8 more times" after one already worked is 9.
+    statedCount: number;
+    printedCount: number;
+    printedInterval: number;
+    decreasing: boolean;
+}
+
+export function fitSectionShaping(section: any, stsCnt: number, knitterGaugeSts: number, rowCnt: number, knitterGaugeRow: number): Array<FittedPhase | null> {
     const phases = Array.isArray(section.shaping_phases) ? section.shaping_phases : [];
-    if (phases.length === 0) return [];
-
-    const repeatMultiple = Number(section.repeat_multiple ?? 1) || 1;
+    const multiple = Number(section.repeat_multiple ?? 1) || 1;
     const sectionName = section.name ?? "";
-    const finalEndStitches = section.new_stitch_count ?? rescaleCount(stsCnt, knitterGaugeSts, Number(section.stitch_count ?? 0), repeatMultiple, sectionName, "stitches");
+    const wider = (count: number) => stsCnt > 0 && knitterGaugeSts > 0 ? count * knitterGaugeSts / stsCnt : 0;
+    const longer = (count: number) => rowCnt > 0 && knitterGaugeRow > 0 ? count * knitterGaugeRow / rowCnt : 0;
+    let previousEnd: number | undefined;
+    return phases.map((phase: any, phaseIndex: number): FittedPhase | null => {
+        const continuing = previousEnd;
+        previousEnd = undefined;
+        // Sometimes parsed as -2. Which way the count goes is in its two ends.
+        const perEvent = Math.abs(Number(phase.stitches_per_event ?? 0));
+        const rawStart = Number(phase.start_stitch_count ?? 0);
+        const isLast = phaseIndex === phases.length - 1;
+        const rawEnd = Number(isLast ? section.stitch_count ?? 0 : phases[phaseIndex + 1].start_stitch_count ?? 0);
+        const printedCount = Number(phase.event_count ?? 0);
+        const printedInterval = Number(phase.interval_rows ?? 0);
+        if (!perEvent || !(rawStart > 0 && rawEnd > 0) || rawStart === rawEnd) return null;
+        const actualEvents = Math.round(Math.abs(rawStart - rawEnd) / perEvent);
+        if (Math.abs(printedCount * perEvent - Math.abs(rawStart - rawEnd)) > perEvent) return null;
 
+        const newStart = continuing ?? (phaseIndex === 0 ? section.new_start_count : undefined) ?? rescaleCount(stsCnt, knitterGaugeSts, rawStart, multiple, sectionName, "shaping-start");
+        if (!(newStart > 0)) return null;
+        const rawRows = actualEvents * printedInterval;
+        // Plain rows after the shaping, if the section's own length says so.
+        const roomRaw = isLast && phases.length === 1 && Number(section.row_count) >= rawRows ? Number(section.row_count) : rawRows;
+        const fitted = fitShaping({
+            newStart, rawStart, rawEnd, idealEnd: wider(rawEnd),
+            fixedEnd: isLast ? section.new_stitch_count : undefined,
+            multiple, stitchesPerEvent: perEvent, rawInterval: printedInterval,
+            // Rates that speed up or slow down (a toe's 3, then 2, then 1 even
+            // rounds) are the piece's shape, so they stay like every other row.
+            idealRows: phases.length > 1 ? 0 : longer(rawRows), roomRows: longer(roomRaw), rowsPer10Cm: knitterGaugeRow * 10 / 10.16,
+        });
+        if (!fitted) return null;
+        previousEnd = fitted.newEnd;
+        const unstated = actualEvents - printedCount;
+        return { ...fitted, statedCount: Math.max(0, fitted.eventCount - unstated), printedCount, printedInterval, decreasing: rawEnd < rawStart };
+    });
+}
+
+// The shaping's stamp targets: per phase, how many times it's worked and how
+// many rows apart, worked out by fitSectionShaping(). A rescaled value of 0
+// is never stamped over a nonzero original: these numbers are matched
+// loosely, and stamping 0 turned "k2tog" into "k0tog".
+export function buildShapingTargets(section: any, index: number, stsCnt: number, knitterGaugeSts: number, rowCnt: number, knitterGaugeRow: number): Array<any> {
+    const sectionName = section.name ?? "";
     const targets: Array<any> = [];
     if (section.first_event_count) {
         const { from, to } = section.first_event_count;
         targets.push({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName, sectionIndex: index, type: "listed", precomputedRescaled: to });
     }
-    phases.forEach((phase: any, phaseIndex: number) => {
-        // Sometimes parsed as -2, which would divide a 26-stitch change into
-        // -13 events. Which way the count goes is already in its two ends.
-        const stitchesPerEvent = Math.abs(Number(phase.stitches_per_event ?? 0));
-        if (!stitchesPerEvent) return;
-
-        const nextPhaseForCheck = phases[phaseIndex + 1];
-        const rawEndStitches = Number(nextPhaseForCheck ? nextPhaseForCheck.start_stitch_count ?? 0 : section.stitch_count ?? 0);
-        const statedChange = Number(phase.event_count ?? 0) * Math.abs(stitchesPerEvent);
-        const actualChange = Math.abs(Number(phase.start_stitch_count ?? 0) - rawEndStitches);
-        if (Math.abs(statedChange - actualChange) > Math.abs(stitchesPerEvent)) return;
-
-        const newStartStitches = (phaseIndex === 0 ? section.new_start_count : undefined) ?? rescaleCount(stsCnt, knitterGaugeSts, Number(phase.start_stitch_count ?? 0), repeatMultiple, sectionName, "shaping-start");
-        const nextPhase = phases[phaseIndex + 1];
-        const newEndStitches = nextPhase
-            ? rescaleCount(stsCnt, knitterGaugeSts, Number(nextPhase.start_stitch_count ?? 0), repeatMultiple, sectionName, "shaping-start")
-            : finalEndStitches;
-
-        const rawPhaseRows = Number(phase.event_count ?? 0) * Number(phase.interval_rows ?? 0);
-        const newPhaseRows = rescaleCount(rowCnt, knitterGaugeRow, rawPhaseRows, 1, sectionName, "shaping-phase-rows");
-
-        const { eventCount, intervalRows } = rescaleShaping(newStartStitches, newEndStitches, stitchesPerEvent, newPhaseRows);
-        // The printed count can be one off the number of events it takes to
-        // make the change: "8 more times" after one already worked is 9. The
-        // new count keeps that difference.
-        const unstated = Math.round(actualChange / Math.abs(stitchesPerEvent)) - Number(phase.event_count ?? 0);
-        const newStatedCount = eventCount === 0 ? 0 : Math.max(0, eventCount - unstated);
-
-        targets.push(
-            {
-                ptrnCnt: 0,
-                knitterCnt: 0,
-                numStsPtrn: Number(phase.event_count ?? 0),
-                repeatMultiple: 1,
-                sectionName,
-                sectionIndex: index,
-                type: "shaping_event_count",
-                precomputedRescaled: newStatedCount,
-                // The one round written out is all the shaping there is.
-                canBeZero: eventCount > 0
-            },
-            {
-                ptrnCnt: 0,
-                knitterCnt: 0,
-                numStsPtrn: Number(phase.interval_rows ?? 0),
-                repeatMultiple: 1,
-                sectionName,
-                sectionIndex: index,
-                type: "shaping_interval",
-                precomputedRescaled: intervalRows
-            }
-        );
-    });
+    for (const fitted of fitSectionShaping(section, stsCnt, knitterGaugeSts, rowCnt, knitterGaugeRow)) {
+        if (!fitted) continue;
+        const target = (numStsPtrn: number, precomputedRescaled: number, type: string, canBeZero = false) =>
+            ({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn, repeatMultiple: 1, sectionName, sectionIndex: index, type, precomputedRescaled, canBeZero });
+        // The one round written out is all the shaping there is.
+        targets.push(target(fitted.printedCount, fitted.statedCount, "shaping_event_count", true));
+        if (fitted.intervalRows !== fitted.printedInterval) {
+            targets.push(target(fitted.printedInterval, fitted.intervalRows, "shaping_interval"));
+            // "Work 6 rounds" between decrease rounds worked every 7th.
+            targets.push(target(fitted.printedInterval - 1, fitted.intervalRows - 1, "shaping_plain_rows"));
+        }
+    }
     return targets.filter((target) => !(target.precomputedRescaled === 0 && target.numStsPtrn !== 0 && !target.canBeZero));
+}
+
+// Gives each section the end its shaping reaches, and the sections after it
+// that are worked on the same count; starts a section's shaping from the
+// count the section before it settled on; and adds a note where two spacings
+// are needed. Run after anything else that settles counts.
+export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge, ranges: Map<number, { start: number; end: number }>, context: MatchContext): { sections: any[]; notes: YokeNote[] } {
+    const notes: YokeNote[] = [];
+    sections.forEach((section: any, index: number) => {
+        const phases = Array.isArray(section.shaping_phases) ? section.shaping_phases : [];
+        if (!phases.length || section.heel_turns?.length) return;
+        const previous = sections[index - 1];
+        if (section.new_start_count === undefined && previous?.new_stitch_count !== undefined && Number(previous.stitch_count) === Number(phases[0].start_stitch_count)) {
+            section.new_start_count = previous.new_stitch_count;
+        }
+        const fitted = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows);
+        const last = fitted[fitted.length - 1];
+        if (last && section.new_stitch_count === undefined) {
+            const rawEnd = Number(section.stitch_count);
+            section.new_stitch_count = last.newEnd;
+            for (let next = index + 1; next < sections.length && Number(sections[next].stitch_count) === rawEnd && sections[next].new_stitch_count === undefined; next++) {
+                sections[next].new_stitch_count = last.newEnd;
+            }
+        }
+        for (const phase of fitted) {
+            if (!phase?.mix) continue;
+            const { longer, shorter } = phase.mix;
+            const verb = phase.decreasing ? "Decrease" : "Increase";
+            const every = findPrintedOffset(phase.printedInterval, "shaping_interval", ranges.get(index), context);
+            const plain = every === undefined ? findPrintedOffset(phase.printedInterval - 1, "shaping_plain_rows", ranges.get(index), context) : undefined;
+            const at = every ?? plain;
+            if (at === undefined) continue;
+            const printed = String(every !== undefined ? phase.printedInterval : phase.printedInterval - 1);
+            const slot = context.slots.get(at);
+            const after = context.patternText.slice(slot?.listEnd ?? at + printed.length).slice(0, 20);
+            const unit = /^(?:st|nd|rd|th)?[\s)\]]*(?:more\s+|plain\s+|even\s+)?(?:rounds?|rnds?)\b/i.test(after) ? "round" : "row";
+            const text = every !== undefined
+                ? `${verb} every ${ordinal(longer.interval)} ${unit} ${longer.times} times and every ${ordinal(shorter.interval)} ${unit} ${shorter.times} times, mixed evenly`
+                : `Between ${phase.decreasing ? "decreases" : "increases"}, work ${plural(longer.interval - 1, unit)} ${longer.times} times and ${plural(shorter.interval - 1, unit)} ${shorter.times} times, mixed evenly`;
+            notes.push({ offset: at, needed: true, text });
+        }
+    });
+    return { sections, notes };
+}
+
+const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"}`;
+
+// Where a number is first printed in a section's range, in a spot the stamper
+// would accept for that type.
+function findPrintedOffset(value: number, type: string, range: { start: number; end: number } | undefined, context: MatchContext): number | undefined {
+    if (!range || !Number.isFinite(value) || value <= 1) return undefined;
+    const { patternText } = context;
+    const numberText = String(value);
+    for (let at = patternText.indexOf(numberText, range.start); at !== -1 && at < range.end; at = patternText.indexOf(numberText, at + 1)) {
+        if (isAcceptableMatch(context, at, numberText, type)) return at;
+    }
+    return undefined;
 }
 
 // Whether a number is printed somewhere in a section's range, in a spot the
@@ -1266,7 +1306,7 @@ export function findItemStamps(targets: any[], str: string, itemOffset: number, 
     for (const target of [...targets.filter(t => !isPlainCount(t)), ...targets.filter(isPlainCount)]) {
         const index = findTargetIndex(target, str, itemOffset, ranges, context);
         if (index === -1 || stamps.has(index)) continue;
-        // Shaping targets carry a precomputed value from rescaleShaping() (it
+        // Shaping targets carry a precomputed value from fitSectionShaping() (it
         // depends on the section's own rescaled start/end stitch counts and row
         // count, not a flat ptrnCnt/knitterCnt ratio), as do the parts worked
         // out together; the rest go through rescaleCount().
@@ -1350,7 +1390,8 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         return { ...s, new_stitch_count: count };
     }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
     const sock = keepPanelRoundsEven(alignSock(sections, ranges, context), context);
-    const sectionList = alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context);
+    const shaped = alignShapingEnds(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context);
+    const sectionList = alignRibbedEdges(shaped.sections, pattern, knitter, ranges, context);
     // The cast-on's own section, if the parse has it on the right round.
     const castOnSection = (castOn: Printed) => {
         const own = sectionList[sectionAt(castOn.offset) ?? -1];
@@ -1369,7 +1410,7 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: panelNames.get(offset) ?? ((index !== undefined && sectionList[index]?.name) || "yoke"), sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
     });
-    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: yoke?.notes ?? [], settled: yoke?.settled ?? [] };
+    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: yoke?.settled ?? [] };
 }
 
 export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any) {

@@ -1,0 +1,169 @@
+// Shaping worked out so it adds up: it lands on its end count, keeps "every
+// other row", and spreads longer spacings over the right length. Run with
+// `npm test`.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fitShaping, ordinal, type ShapingPhaseIn } from "./rescale.js";
+import { alignShapingEnds, buildShapingTargets, findItemStamps, fitSectionShaping } from "./extractStampText.js";
+import { findSizeListSlots, type MatchContext } from "./matchRules.js";
+
+const phase = (over: Partial<ShapingPhaseIn>): ShapingPhaseIn => ({
+    newStart: 72, rawStart: 54, rawEnd: 38, idealEnd: 50.7, multiple: 1, stitchesPerEvent: 2,
+    rawInterval: 7, idealRows: 75, roomRows: 75, rowsPer10Cm: 31.5, ...over,
+});
+
+test("the shaping lands on its end count, the reachable one nearest the right size", () => {
+    // FLAX's long sleeve at 24 sts: 72 can't reach 51 two at a time.
+    const fitted = fitShaping(phase({}))!;
+    assert.equal(fitted.newEnd, 50);
+    assert.equal(fitted.eventCount, 11);
+    // An exact tie goes to the larger count.
+    assert.equal(fitShaping(phase({ idealEnd: 51 }))!.newEnd, 52);
+});
+
+test("the end keeps the stitch pattern's leftover", () => {
+    // Rib in 4s ending on 4n + 2: 98, not 96 or 100.
+    const fitted = fitShaping(phase({ newStart: 120, rawStart: 110, rawEnd: 90, idealEnd: 97, multiple: 4, stitchesPerEvent: 2 }))!;
+    assert.equal(fitted.newEnd % 4, 2);
+    assert.equal(fitted.newEnd, 98);
+});
+
+test("an end another part already settled is reached exactly, or nothing changes", () => {
+    assert.equal(fitShaping(phase({ fixedEnd: 50 }))!.newEnd, 50);
+    // 72 can't reach 51 two at a time.
+    assert.equal(fitShaping(phase({ fixedEnd: 51 })), null);
+});
+
+test("increases count up from the start", () => {
+    // Summer Lotus at 20 sts: 93 up to about 275, eight at a time.
+    const fitted = fitShaping(phase({ newStart: 93, rawStart: 70, rawEnd: 206, idealEnd: 274.7, stitchesPerEvent: 8, rawInterval: 2 }))!;
+    assert.equal(fitted.newEnd, 277);
+    assert.equal(fitted.eventCount, 23);
+});
+
+test("every row and every other row stay as printed", () => {
+    for (const rawInterval of [1, 2]) {
+        const fitted = fitShaping(phase({ rawInterval, idealRows: 40, roomRows: 40 }))!;
+        assert.equal(fitted.intervalRows, rawInterval);
+        assert.equal(fitted.mix, undefined);
+    }
+});
+
+test("a longer spacing comes as close to the length as fits in the room", () => {
+    // 11 decreases in 75 rows: every 7th is 77, past the room; every 6th is 66.
+    // 66 is 9 rows (2.9 cm) short, so two spacings make 75 exactly.
+    const fitted = fitShaping(phase({}))!;
+    assert.equal(fitted.eventCount, 11);
+    assert.deepEqual(fitted.mix, { longer: { interval: 7, times: 9 }, shorter: { interval: 6, times: 2 } });
+    assert.equal(fitted.intervalRows, 7);
+    // With plain rows after the shaping, every 7th fits.
+    const roomy = fitShaping(phase({ roomRows: 90 }))!;
+    assert.equal(roomy.intervalRows, 7);
+    assert.equal(roomy.mix, undefined);
+});
+
+test("a spacing within 2.5 cm of the length needs no second one", () => {
+    // 11 decreases in 68 rows: every 6th is 66, 2 rows (0.6 cm) short.
+    const fitted = fitShaping(phase({ idealRows: 68, roomRows: 68 }))!;
+    assert.equal(fitted.intervalRows, 6);
+    assert.equal(fitted.mix, undefined);
+});
+
+test("two spacings always add up to the length and the number of decreases", () => {
+    for (let idealRows = 20; idealRows <= 200; idealRows += 7) {
+        const fitted = fitShaping(phase({ idealRows, roomRows: idealRows, rowsPer10Cm: 60 }))!;
+        if (!fitted.mix) continue;
+        const { longer, shorter } = fitted.mix;
+        assert.equal(longer.times + shorter.times, fitted.eventCount);
+        assert.equal(longer.interval * longer.times + shorter.interval * shorter.times, idealRows);
+        assert.equal(longer.interval, shorter.interval + 1);
+    }
+});
+
+test("ordinals", () => {
+    assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111].map(ordinal),
+        ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "101st", "111th"]);
+});
+
+// A sleeve: 54 sts, decreased 2 at a time every 7th row 8 times, to 38.
+const sleeve = () => ({ name: "Sleeve", stitch_count: 38, repeat_multiple: 1, row_count: 0, shaping_phases: [{ start_stitch_count: 54, stitches_per_event: 2, event_count: 8, interval_rows: 7 }] });
+
+test("the stamped count and spacing are the ones that add up", () => {
+    // FLAX's gauge is 18 x 24; the knitter's 24 x 32.
+    const targets = buildShapingTargets(sleeve(), 0, 18, 24, 24, 32);
+    const [fitted] = fitSectionShaping(sleeve(), 18, 24, 24, 32);
+    assert.equal(targets.find(t => t.type === "shaping_event_count")!.precomputedRescaled, fitted!.eventCount);
+    assert.equal(72 - 2 * fitted!.eventCount, fitted!.newEnd);
+});
+
+test("the section's end and the parts worked on it get the count the shaping reaches", () => {
+    const text = "Decrease 1 st at each end of every 7th row 8 times. 38 sts.";
+    const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null as any };
+    const sections = [sleeve(), { name: "Cuff", stitch_count: 38, repeat_multiple: 1, row_count: 0, shaping_phases: [] }];
+    const { sections: aligned, notes } = alignShapingEnds(sections, { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, new Map([[0, { start: 0, end: text.length }]]), context);
+    const [fitted] = fitSectionShaping(sleeve(), 18, 24, 24, 32);
+    assert.equal(aligned[0].new_stitch_count, fitted!.newEnd);
+    assert.equal(aligned[1].new_stitch_count, fitted!.newEnd);
+    // 72 to 50 is 11 decreases. 56 rows scale to 74.7: every 7th row (77)
+    // passes it, every 6th (66) is 2.8 cm short, so the two make 74.
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0]!.text, "Decrease every 7th row 8 times and every 6th row 3 times, mixed evenly");
+    assert.equal(notes[0]!.offset, text.indexOf("7th"));
+});
+
+test("a section whose start another part settled shapes from there", () => {
+    const text = "every 7th row 8 times";
+    const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null as any };
+    const sections = [{ name: "Upper arm", stitch_count: 54, repeat_multiple: 1, row_count: 0, shaping_phases: [], new_stitch_count: 70 }, sleeve()];
+    const { sections: aligned } = alignShapingEnds(sections, { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, new Map([[1, { start: 0, end: text.length }]]), context);
+    assert.equal(aligned[1].new_start_count, 70);
+    assert.equal((70 - aligned[1].new_stitch_count) % 2, 0);
+});
+
+// FLAX's long sleeve, as printed for sizes 0-6 and on: a decrease round, then
+// plain rounds, 8 times. The knitter's size is the first.
+const FLAX = "Decrease round: k1, ssk, work in pattern to 3 sts before BOR marker, k2tog, k1 [2 sts dec] Work 6 (6, 6) rounds in pattern. Work these 7 rounds 8 (8, 8) times in all.";
+const flaxContext = (text = FLAX): MatchContext => ({ patternText: text, slots: findSizeListSlots(text), resolved: { position: 1, totalSizes: 3 } as any });
+
+test("plain rounds between decrease rounds are stamped as one less than the spacing", () => {
+    // More rows to the inch: 56 rows become 65.3, so every 8th round (64).
+    const targets = buildShapingTargets(sleeve(), 0, 18, 18, 24, 28);
+    const plain = targets.find(t => t.type === "shaping_plain_rows")!;
+    assert.equal(plain.numStsPtrn, 6);
+    assert.equal(plain.precomputedRescaled, 7);
+    const ranges = new Map([[0, { start: 0, end: FLAX.length }]]);
+    const stamps = findItemStamps([plain], FLAX, 0, ranges, flaxContext());
+    assert.deepEqual(stamps.map(s => FLAX.slice(s.index - 5, s.index + 1)), ["Work 6"]);
+});
+
+test("only plain rounds after a decrease or increase round, worked or knit", () => {
+    const plain = { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: 6, repeatMultiple: 1, sectionName: "Sleeve", sectionIndex: 0, type: "shaping_plain_rows", precomputedRescaled: 5 };
+    for (const text of ["Work 6 rounds of rib.", "Decrease round done. Work 6 sts.", "Decrease round done. Cast on 6 rounds."]) {
+        assert.equal(findItemStamps([plain], text, 0, new Map([[0, { start: 0, end: text.length }]]), flaxContext(text)).length, 0, text);
+    }
+    for (const text of ["Increase round done. Knit 6 rounds.", "Dec rnd done. Work 6 plain rows."]) {
+        assert.equal(findItemStamps([plain], text, 0, new Map([[0, { start: 0, end: text.length }]]), flaxContext(text)).length, 1, text);
+    }
+});
+
+test("a mix of spacings written as plain rounds gets a note in the same words", () => {
+    const { notes } = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, new Map([[0, { start: 0, end: FLAX.length }]]), flaxContext());
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0]!.text, "Between decreases, work 6 rounds 8 times and 5 rounds 3 times, mixed evenly");
+    assert.equal(notes[0]!.offset, FLAX.indexOf("6 (6, 6)"));
+});
+
+test("a toe's rates that speed up keep their spacing", () => {
+    // Atherley: one decrease then 3 even rounds, twice with 2, then every other round.
+    const toe = { name: "Shape Toe", stitch_count: 8, repeat_multiple: 1, row_count: 0, shaping_phases: [
+        { start_stitch_count: 64, stitches_per_event: 4, event_count: 1, interval_rows: 4 },
+        { start_stitch_count: 60, stitches_per_event: 4, event_count: 2, interval_rows: 3 },
+        { start_stitch_count: 52, stitches_per_event: 4, event_count: 3, interval_rows: 2 },
+        { start_stitch_count: 40, stitches_per_event: 4, event_count: 8, interval_rows: 2 },
+    ] };
+    for (const [sts, rows] of [[20, 28], [36, 60]] as const) {
+        const fitted = fitSectionShaping(toe, 32, sts, 44, rows);
+        assert.deepEqual(fitted.map(f => f?.intervalRows), [4, 3, 2, 2]);
+        assert.ok(!buildShapingTargets(toe, 0, 32, sts, 44, rows).some(t => t.type === "shaping_interval" || t.type === "shaping_plain_rows"));
+    }
+});
