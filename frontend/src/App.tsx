@@ -75,9 +75,14 @@ type View =
   | { kind: 'ready'; recalculation: Recalculation; results: PatternResults; download: { url: string; name: string } }
   | { kind: 'stuck'; recalculation: Recalculation; parts: string[]; nothingChanged: boolean };
 
-// Marks the history entry a results screen adds, so the browser's Back button
-// returns to the form instead of leaving the site.
-const RESULTS_STATE = 'gaugeCalc-results';
+// The history entry a results screen adds, so the browser's Back button
+// returns to the form instead of leaving the site. Each has its own id, so an
+// entry left over from before a reload can't bring back other results.
+type ResultsEntry = { gaugeCalcResults: string };
+
+function resultsId(state: unknown) {
+  return (state as ResultsEntry | null)?.gaugeCalcResults ?? null;
+}
 
 // "HARVEST-tincanknits.pdf" is shown as "HARVEST tincanknits".
 function patternName(file: File) {
@@ -100,7 +105,10 @@ async function requestRescale(formData: FormData): Promise<{ pdf: Blob; results:
     if (![413, 422, 503].includes(response.status)) throw new Error(`Server error: ${response.status} ${text}`);
     // JSON when the server can say more, plain text from the upload limit.
     if (!response.headers.get('content-type')?.includes('json')) throw new KnitterProblem(text);
-    const { message, parts } = JSON.parse(text);
+    let problem: { message?: unknown; parts?: unknown } = {};
+    try { problem = JSON.parse(text) ?? {}; } catch { /* shown as a general message below */ }
+    const message = typeof problem.message === 'string' && problem.message ? problem.message : `Something went wrong (${response.status}). Please try again.`;
+    const parts = Array.isArray(problem.parts) ? problem.parts.filter(part => typeof part === 'string') : [];
     throw new KnitterProblem(message, parts);
   }
   const reply = await response.formData().catch(() => { throw new LostConnectionError(); });
@@ -118,7 +126,7 @@ function App() {
 
   const [view, setView] = useState<View>({ kind: 'form' });
   // The last results screen, so the browser's Forward button can bring it back.
-  const lastResults = useRef<View | null>(null);
+  const lastResults = useRef<{ id: string; view: View } | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const sizeInput = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const [loading, setLoading] = useState(false);
@@ -135,8 +143,9 @@ function App() {
   // Forward shows the results again.
   useEffect(() => {
     const onHistory = () => {
-      const isResults = window.history.state === RESULTS_STATE && lastResults.current;
-      setView(isResults ? lastResults.current! : { kind: 'form' });
+      const last = lastResults.current;
+      const isResults = last !== null && resultsId(window.history.state) === last.id;
+      setView(isResults ? last.view : { kind: 'form' });
       if (!isResults) window.scrollTo(0, 0);
     };
     window.addEventListener('popstate', onHistory);
@@ -153,6 +162,8 @@ function App() {
     setPdfFile(file);
     setPreferredSize('');
     setError(null);
+    // Forward mustn't show the last pattern's results with this one chosen.
+    forgetResults();
     sizesRequest.current?.abort();
     if (file) readSizes(file);
     else setSizes({ status: 'none' });
@@ -234,7 +245,7 @@ function App() {
       // No automatic download: the knitter sees what changed first. A PDF
       // with nothing changed isn't offered at all.
       const recalculation = currentRecalculation(pdfFile);
-      if (results.changes.length === 0) {
+      if (results.changes.length === 0 && results.notes.length === 0) {
         URL.revokeObjectURL(download.url);
         showResults({ kind: 'stuck', recalculation, parts: results.missedParts, nothingChanged: true });
       } else showResults({ kind: 'ready', recalculation, results, download });
@@ -255,21 +266,27 @@ function App() {
 
   function showResults(next: View) {
     forgetResults();
-    lastResults.current = next;
-    window.history.pushState(RESULTS_STATE, '');
+    const id = crypto.randomUUID();
+    lastResults.current = { id, view: next };
+    // Already on a results entry (one left from before a reload, or reached
+    // with Forward while this was loading): reuse it, so Back still reaches the form.
+    const entry: ResultsEntry = { gaugeCalcResults: id };
+    if (resultsId(window.history.state)) window.history.replaceState(entry, '');
+    else window.history.pushState(entry, '');
     setView(next);
   }
 
   // Lets go of the last PDF, once it can't be shown again.
   function forgetResults() {
-    if (lastResults.current?.kind === 'ready') URL.revokeObjectURL(lastResults.current.download.url);
+    const last = lastResults.current?.view;
+    if (last?.kind === 'ready') URL.revokeObjectURL(last.download.url);
     lastResults.current = null;
   }
 
   // Back to the form, through the browser's history so a later Back doesn't
   // land on the results entry and do nothing.
   function showForm() {
-    if (window.history.state === RESULTS_STATE) window.history.back();
+    if (resultsId(window.history.state)) window.history.back();
     setView({ kind: 'form' });
     window.scrollTo(0, 0);
   }

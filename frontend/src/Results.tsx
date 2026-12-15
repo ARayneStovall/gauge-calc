@@ -127,7 +127,7 @@ export function ReadyScreen({ recalculation, results, download, leaving }: {
   leaving: Leaving;
 }) {
   const heading = useFocusOnOpen();
-  const missed = results.missedParts.map(partName);
+  const missed = [...new Set(results.missedParts.map(partName))];
   const notes = results.notes;
   const sameCount = results.changes.filter(change => change.was === change.now).length;
   const [left, right] = twoColumns(byPart(results.changes));
@@ -170,8 +170,8 @@ export function ReadyScreen({ recalculation, results, download, leaving }: {
           <h2>{notesWord}</h2>
           <p>The pattern’s own {notes.length === 1 ? 'instruction' : 'instructions'} would come out the wrong size at your gauge. {notes.length === 1 ? 'The note is' : 'The notes are'} in your PDF too.</p>
           <ul className="note-list">
-            {notes.map(note => (
-              <li key={`${note.page}-${note.text}`}>
+            {notes.map((note, index) => (
+              <li key={index}>
                 <strong>{capitalize(note.text)}</strong>
                 <span className="muted">Page {note.page}</span>
               </li>
