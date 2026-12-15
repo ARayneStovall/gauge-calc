@@ -107,7 +107,11 @@ function mendLigatures(text: string) {
 // loses only the address.
 const TCPDF_FOOTER = /\s*\bTCPDF\s*\(www\.tcpdf\.org\)/gi;
 const BRACKETED = /\s*\(([^()]*)\)/g;
+// A dropped bracket leaves this mark while brackets around it are checked, so
+// "(see (www.example.com))" sees an address in the outer bracket too.
+const DROPPED = '\u0000';
 const ADDRESS = /(?:https?:\/\/|www\.)/i;
+const isAddress = (text: string) => ADDRESS.test(text) || text.includes(DROPPED);
 const POINTER_WORDS = new Set([
   'see', 'visit', 'watch', 'video', 'videos', 'tutorial', 'tutorials', 'at', 'on', 'for', 'here',
   'help', 'more', 'info', 'information', 'details', 'website', 'site', 'blog', 'link', 'the', 'my',
@@ -116,14 +120,20 @@ const POINTER_WORDS = new Set([
 const PAGE_CLUTTER = /\s*\b(?:https?:\/\/|www\.)[^\s()]*[^\s().,;:!?]/gi;
 
 function dropAddressBrackets(text: string) {
-  return text.replace(BRACKETED, (bracket, inside: string) => {
-    if (!ADDRESS.test(inside)) return bracket;
-    const words = inside.split(/\s+/)
-      .filter(word => !ADDRESS.test(word))
-      .map(word => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
-      .filter(word => word);
-    return words.every(word => POINTER_WORDS.has(word)) ? '' : bracket;
-  });
+  // Innermost brackets first, then again for the brackets around them.
+  let before;
+  do {
+    before = text;
+    text = text.replace(BRACKETED, (bracket, inside: string) => {
+      if (!isAddress(inside)) return bracket;
+      const words = inside.split(/\s+/)
+        .filter(word => !isAddress(word))
+        .map(word => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
+        .filter(word => word);
+      return words.every(word => POINTER_WORDS.has(word)) ? ` ${DROPPED}` : bracket;
+    });
+  } while (text !== before);
+  return text.replaceAll(` ${DROPPED}`, '');
 }
 
 function tidy(text: string) {
