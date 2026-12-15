@@ -61,9 +61,10 @@ export function rescaleToeUpSock(old: ToeUpSock, pattern: Gauge, knitter: Gauge)
     // Each size keeps its own rows on top of the rule (the largest turns 2 more).
     const turnRows = turnRowsFor(half) + old.turnRows - turnRowsFor(was.half);
     const legRows = turnRows + old.legRows - old.turnRows;
-    const instepRows = legRows + old.instepRows - old.legRows;
-    // Each half needs a double stitch on either side.
-    if (instepRows < 2 || turnRows < 3) return null;
+    // Each half needs a double stitch on either side, so the front works at
+    // least 4 rows (a small sock at a loose gauge would otherwise get 2).
+    const instepRows = Math.max(4, legRows + old.instepRows - old.legRows);
+    if (turnRows < 3) return null;
     return { castOn: old.castOn, toeMore: toeRounds - 1, gussetMore: gussetRounds - 2, turnRows, legRows, instepRows };
 }
 
@@ -124,11 +125,11 @@ function readSize(text: string, found: Found, size: number): { old: ToeUpSock; p
         castOn: value("castOn/1"), toeMore: value("toe/0"), gussetMore: value("gusset/0"),
         turnRows: value("turn/0"), legRows: value("legRows/0"), instepRows: value("instepRows/0"),
     };
-    // The toe's increases reach its round, the halves split evenly on the needles,
-    // and the short rows end on the side the pattern says.
+    // The toe's increases reach its round, the halves split evenly on the needles
+    // (a cast-on of a multiple of 4 keeps them even), and the short rows end on
+    // the side the pattern says.
     if (old.castOn % 4 || old.turnRows % 2 === 0 || old.legRows % 2 || old.instepRows % 2) return null;
     const counts = toeUpSockCounts(old);
-    if (counts.half % 2) return null;
     return [...castOnLines, ...LINES].every(([key, group, count]) => value(`${key}/${group}`) === count(old, counts)) ? { old, printed } : null;
 }
 

@@ -113,9 +113,12 @@ test("every size knits out at any likely gauge", () => {
             assert.equal(c.flapEnd, c.half + 2, at);
             // Slip 1, (k1, slip 1) N times, then the decrease: across the heel.
             assert.equal(1 + 2 * c.flapTimes + 1, c.half, at);
-            assert.ok(r.turnRows % 2 === 1 && r.legRows % 2 === 0 && r.instepRows >= 2 && c.instepDsRight >= 0, at);
+            // Each short-rowed half ends with a double stitch on either side.
+            assert.ok(r.turnRows % 2 === 1 && r.legRows % 2 === 0 && r.instepRows % 2 === 0 && c.instepDsRight >= 1, at);
             // Within a stitch or two of the width each half should be.
             assert.ok(Math.abs(c.toe - (old.castOn + 4 * (old.toeMore + 1)) * sts / PATTERN.sts) <= 2 || c.toe === r.castOn + 4, at);
+            // And the whole page is stamped, not left to the general rules.
+            assert.notEqual(find(i + 1, { sts, rows: 40 }), null, at);
         }
     }
 });
