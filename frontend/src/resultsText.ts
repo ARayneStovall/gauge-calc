@@ -138,7 +138,10 @@ function dropAddressBrackets(text: string) {
 
 function tidy(text: string) {
   const withoutFooter = mendLigatures(text).replace(SHARE_ICONS, ' ').replace(TCPDF_FOOTER, '');
-  return dropAddressBrackets(withoutFooter).replace(PAGE_CLUTTER, '').replace(/\s+/g, ' ');
+  // An address removed from the start or end of a kept bracket would leave
+  // "( has a video)", so no space is kept just inside a bracket.
+  return dropAddressBrackets(withoutFooter).replace(PAGE_CLUTTER, '').replace(/\s+/g, ' ')
+    .replace(/\( /g, '(').replace(/ \)/g, ')');
 }
 
 const BEFORE_CHARS = 70;
