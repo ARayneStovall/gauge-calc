@@ -97,6 +97,7 @@ The owner has decided these are fine. Don't report them as findings unless they 
 
 - In Copper Crest, sleeve decreases that end up to 2 inches before or after where the pattern's do.
 - In the Roomy Raglan, an underarm up to 1.1 inches wider than the pattern's, which makes up width so the yoke keeps its depth.
+- In Hazy Whisper, a yoke up to 0.7 inches deeper than the pattern's, since it already increases almost every row.
 - Ordinals that keep their printed ending, such as "4rd".
 
 A limit written only in the code or tests hasn't been accepted. Judge it like any other rule.
