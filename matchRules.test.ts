@@ -56,6 +56,17 @@ test("size lists: slash-separated", () => {
     assert.deepEqual(accepted("pick up 94/98/104/108/112 sts", "104", "stitches", sizes(2, 5)), []);
 });
 
+test("size lists: slashes inside brackets", () => {
+    // Ananke and Pleione: two groups of sizes, slashes between the bracketed ones.
+    assert.deepEqual(slotsOf("Hem CO 202 (242 / 242 / 282 / 282), 322 (362 / 402 / 402 / 442) sts"),
+        ["202@1/10", "242@2/10", "242@3/10", "282@4/10", "282@5/10", "322@6/10", "362@7/10", "402@8/10", "402@9/10", "442@10/10"]);
+    assert.deepEqual(slotsOf("CO 8 (6 / 7 / 9 / 12 / 11), 13 (15 / 15 / 17 / 17 / 21) sts, rm, k3").length, 12);
+    assert.deepEqual(slotsOf("(120/130/140) sts"), ["120@1/3", "130@2/3", "140@3/3"]);
+    // Outside brackets a slash still doesn't join a list, and a fraction after one stays out.
+    assert.deepEqual(slotsOf("k2 (3, 4) sts, then 1/2 inch"), ["2@1/3", "3@2/3", "4@3/3"]);
+    assert.deepEqual(slotsOf("rounds 1 / 2 then 6 (7) sts"), ["6@1/2", "7@2/2"]);
+});
+
 test("size lists: numbers without brackets aren't lists", () => {
     assert.deepEqual(slotsOf("Repeat rounds 1 & 2 until 12 sts remain. 22 sts x 31 rows = 10 cm"), []);
 });
