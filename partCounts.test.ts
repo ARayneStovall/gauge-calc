@@ -59,7 +59,7 @@ test("parts in pairs make an even total", () => {
     const text = "(32 sts inc'd; 120 sts); 48 sts each Front/Back, 12 sts each sleeve. WORK RAGLAN";
     const sections = [{ name: "SHORT ROWS", stitch_count: 120 }];
     const ranges = new Map([[0, { start: 0, end: text.length }]]);
-    // 121 at a gauge of 22 per 4 in, which pairs can't make.
+    // 133 at a gauge of 22.2, which pairs can't make: the nearest they can is 132.
     const odd = { sts: 22.2, rows: 30 };
     settlePartTotals(contextFor(text), sections, ranges, pattern, odd);
     assert.equal((sections[0] as any).new_stitch_count, 132);
@@ -103,4 +103,75 @@ test("the knitter's size is read from size lists", () => {
     assert.equal(to(100), 108);
     assert.equal(to(25) * 2, to(50));
     assert.equal(to(25) * 2 + to(50), 108);
+});
+
+test("a shaped section's count moves only if its shaping can still reach it", () => {
+    const text = "(32 sts inc'd; 120 sts); 48 sts each Front/Back, 12 sts each sleeve. WORK RAGLAN";
+    const odd = { sts: 22.2, rows: 30 };
+    const shaped = () => [{ name: "SHORT ROWS", stitch_count: 120, shaping_phases: [{ start_stitch_count: 88 }] }];
+    const ranges = new Map([[0, { start: 0, end: text.length }]]);
+    for (const [fits, expected] of [[undefined, undefined], [() => false, undefined], [() => true, 132]] as const) {
+        const sections: any[] = shaped();
+        settlePartTotals(contextFor(text), sections, ranges, pattern, odd, fits ? { fits } : {});
+        assert.equal(sections[0].new_stitch_count, expected);
+    }
+});
+
+test("a later section on one part's stitches starts from that part's new count", () => {
+    const text = "Fronts: 50 sts each, Back: 100 sts, Sleeves: 70 sts each. Total: 340 sts. Body. SLEEVES Knit the 70 held sleeve sts, dec.";
+    const sleevesAt = text.indexOf("SLEEVES");
+    const sections: any[] = [{ name: "Yoke", stitch_count: 340 }, { name: "Sleeves", stitch_count: 50, shaping_phases: [{ start_stitch_count: 70 }] }];
+    const ranges = new Map([[0, { start: 0, end: sleevesAt }], [1, { start: sleevesAt, end: text.length }]]);
+    const runs = settlePartTotals(contextFor(text), sections, ranges, pattern, knitter);
+    const placed = rescalePartCounts(contextFor(text), sections, ranges, pattern, knitter, runs).placed;
+    const sleeves = placed.find(p => p.offset === text.indexOf("70 sts each"))!.to;
+    assert.equal(sections[1].new_start_count, sleeves);
+    assert.equal(placed.find(p => p.offset === text.indexOf("70 held"))?.to, sleeves);
+    // A section whose total then moves leaves the mention to the section.
+    sections[0].new_stitch_count = 380;
+    const moved = rescalePartCounts(contextFor(text), sections, ranges, pattern, knitter, runs).placed;
+    assert.equal(moved.find(p => p.offset === text.indexOf("70 held")), undefined);
+});
+
+test("a printed total moves only its own section or the next", () => {
+    const text = "Fronts: 50 sts each, Back: 100 sts, Sleeves: 70 sts each. Total: 340 sts. BODY Knit. SLEEVE Cast on 340 sts.";
+    const at = (word: string) => text.indexOf(word);
+    const sections: any[] = [{ name: "Neck", stitch_count: 62 }, { name: "Body", stitch_count: 200 }, { name: "Sleeve", stitch_count: 340 }];
+    const ranges = new Map([[0, { start: 0, end: at("BODY") }], [1, { start: at("BODY"), end: at("SLEEVE") }], [2, { start: at("SLEEVE"), end: text.length }]]);
+    const odd = { sts: 22.2, rows: 30 };
+    const runs = settlePartTotals(contextFor(text), sections, ranges, pattern, odd);
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0]!.section, undefined);
+    assert.equal(sections[2].new_stitch_count, undefined);
+});
+
+test("both steps use the same lists, without the numbers a cuff panel takes", () => {
+    const text = "(32 sts inc'd; 120 sts); 48 sts each Front/Back, 12 sts each sleeve. WORK RAGLAN";
+    const sections: any[] = [{ name: "SHORT ROWS", stitch_count: 120 }];
+    const ranges = new Map([[0, { start: 0, end: text.length }]]);
+    assert.equal(settlePartTotals(contextFor(text), sections, ranges, pattern, knitter, { exclude: new Set([text.indexOf("48")]) }).length, 0);
+    const runs = settlePartTotals(contextFor(text), sections, ranges, pattern, knitter);
+    assert.equal(runs.length, 1);
+    // Taken by something else since: left alone.
+    const context = { ...contextFor(text), taken: new Set([text.indexOf("12 sts")]) };
+    assert.deepEqual(rescalePartCounts(context, sections, ranges, pattern, knitter, runs).placed, []);
+});
+
+test("a list that can't be split gives up quickly", () => {
+    const text = "10 sts each back, 11 sts each front, 12 sts each sleeve, 13 sts each back, 14 sts each front, 15 sts each sleeve, 16 sts each back, 17 sts each front. Next";
+    // Every part is in pairs, so an odd total can't be made.
+    const sections = [{ name: "Yoke", stitch_count: 216, new_stitch_count: 237 }];
+    const ranges = new Map([[0, { start: 0, end: text.length }]]);
+    const started = Date.now();
+    assert.deepEqual(findPartLists(contextFor(text), sections, ranges, pattern, knitter), []);
+    assert.ok(Date.now() - started < 1000);
+});
+
+test("raglan lines don't hold the parts that match them", () => {
+    // The sleeves (12 in all) match the raglan lines (4 of 3) but still grow.
+    const text = "Fronts: 10 sts each, Back: 30 sts, Sleeves: 6 sts each, Raglan: 3 sts each. Total: 74 sts.";
+    const wide = { sts: 30, rows: 30 };
+    const placed = rescalePartCounts(contextFor(text), [], new Map(), pattern, wide).placed;
+    assert.ok(placed.some(p => p.from === 6 && p.to > 7));
+    assert.ok(!placed.some(p => p.from === 3));
 });

@@ -34,6 +34,11 @@ function readCuffPanels(context: MatchContext): CuffPanel[] {
     });
 }
 
+// Every number a panel could take, before its new counts are known.
+export function cuffPanelOffsets(context: MatchContext): Set<number> {
+    return new Set(readCuffPanels(context).flatMap(({ castOn, side, panel }) => [castOn.offset, side.offset, panel.offset]));
+}
+
 // The parse can give a round with a panel an odd multiple, or none once the cuff
 // is missing, and half of an odd round isn't a whole number of stitches. Every
 // section on that round needs the same even one.

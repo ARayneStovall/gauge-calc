@@ -4,7 +4,7 @@ import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "./rowRe
 import { findYoke } from "./yoke.js";
 import { rescalePartCounts, settlePartTotals } from "./partCounts.js";
 import { readToeUpSock } from "./toeUpSock.js";
-import { findCuffPanel, keepPanelRoundsEven } from "./cuffPanel.js";
+import { cuffPanelOffsets, findCuffPanel, keepPanelRoundsEven } from "./cuffPanel.js";
 import { findMissedNumbers, keepSuggestion, wordsAround, type MissedNumber } from "./missedNumbers.js";
 import { addsUp, knitBeforeFirstHole, knitToCenterHole, lastStitchesBeforeSecondHole, rescaleArmHoles } from "./armHoles.js";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -1549,7 +1549,13 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         }
         return { ...s, new_stitch_count: count };
     }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
-    settlePartTotals(context, sections, ranges, pattern, knitter);
+    const partRuns = settlePartTotals(context, sections, ranges, pattern, knitter, {
+        exclude: cuffPanelOffsets(context),
+        fits: section => {
+            const fitted = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows);
+            return !!fitted[fitted.length - 1];
+        },
+    });
     const sock = keepPanelRoundsEven(alignSock(sections, ranges, context), context);
     const shaped = alignShapingEnds(alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context), pattern, knitter, ranges, context);
     const sectionList = shaped.sections;
@@ -1568,7 +1574,7 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
     const panelNames = new Map(panel.map(({ offset, castOn }) => [offset, castOnSection(castOn)?.name || "cuff"]));
     for (const offset of panelNames.keys()) context.taken!.add(offset);
     // How a total is split between the yoke's parts, and the parts' later mentions.
-    const parts = rescalePartCounts(context, sectionList, ranges, pattern, knitter);
+    const parts = rescalePartCounts(context, sectionList, ranges, pattern, knitter, partRuns);
     for (const { start, end } of parts.taken) {
         for (const m of context.patternText.slice(start, end).matchAll(/\d+/g)) context.taken!.add(start + m.index);
     }
