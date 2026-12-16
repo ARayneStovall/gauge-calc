@@ -15,10 +15,11 @@ const STILL_WORKING_AFTER_MS = 25000;
 const RETRY_AFTER_MS = 2000;
 
 // What's known about the chosen pattern's sizes. "unknown" is a pattern with no
-// size list that can be read, or a server that didn't answer: the knitter can
-// type a size instead.
+// size list that can be read, or (`unreached`) a server that couldn't be asked:
+// either way the knitter can type a size instead.
 type Sizes =
-  | { status: 'none' | 'reading' | 'unreadable' | 'unknown' }
+  | { status: 'none' | 'reading' | 'unreadable' }
+  | { status: 'unknown'; unreached: boolean }
   | { status: 'listed'; names: string[] };
 
 // What the dropdown says before a size is picked.
@@ -57,6 +58,18 @@ class LostConnectionError extends Error {
   constructor() {
     super('We lost the connection. Please try again.');
   }
+}
+
+// Asks for a pattern's sizes. A dropped connection, or the host answering for
+// a server that stopped partway through, is a LostConnectionError; being
+// cancelled (another pattern chosen, or the time running out) is not.
+async function requestSizes(file: File, signal: AbortSignal) {
+  const formData = new FormData();
+  formData.append('pdf', file);
+  const response = await fetch(`${API_URL}/api/sizes`, { method: 'POST', body: formData, signal })
+    .catch(err => { throw signal.aborted ? err : new LostConnectionError(); });
+  if ([502, 504].includes(response.status)) throw new LostConnectionError();
+  return response;
 }
 
 // What's on screen: the form, or what came of the last recalculation.
@@ -162,15 +175,22 @@ function App() {
     sizesRequest.current = request;
     const timer = setTimeout(() => request.abort(), SIZES_TIMEOUT_MS);
     setSizes({ status: 'reading' });
-    let found: Sizes = { status: 'unknown' };
+    // Stays "unreached" unless the server answers: a lost connection, a
+    // server error or the time running out.
+    let found: Sizes = { status: 'unknown', unreached: true };
     let problem: string | null = null;
     try {
-      const formData = new FormData();
-      formData.append('pdf', file);
-      const response = await fetch(`${API_URL}/api/sizes`, { method: 'POST', body: formData, signal: request.signal });
+      // Render drops requests in progress when a new version goes live, so a
+      // lost connection gets one more try, within the same time limit.
+      const response = await requestSizes(file, request.signal).catch(async err => {
+        if (!(err instanceof LostConnectionError)) throw err;
+        console.log('Lost the connection reading sizes, trying once more');
+        await new Promise(resolve => setTimeout(resolve, RETRY_AFTER_MS));
+        return requestSizes(file, request.signal);
+      });
       if (response.ok) {
         const { sizes: names } = await response.json();
-        if (names) found = { status: 'listed', names };
+        found = names ? { status: 'listed', names } : { status: 'unknown', unreached: false };
       } else if ([413, 422].includes(response.status)) {
         problem = await response.text();
         found = { status: 'unreadable' };
@@ -182,9 +202,28 @@ function App() {
       clearTimeout(timer);
     }
     // Another pattern has been chosen since.
-    if (sizesRequest.current !== request) return;
+    if (sizesRequest.current !== request) return null;
     setSizes(found);
+    // A size typed while the list couldn't be read stays only if it's listed,
+    // in the list's spelling: "m" or " M" becomes "M".
+    if (found.status === 'listed') {
+      const names = found.names;
+      const plain = (size: string) => size.toLowerCase().replace(/\s+/g, '');
+      setPreferredSize(typed => names.find(name => plain(name) === plain(typed)) ?? '');
+    }
     setError(problem);
+    return found;
+  }
+
+  // The button goes while the sizes are read, so the size box takes the
+  // focus once they're in, unless another pattern has been chosen meanwhile.
+  // An unreadable PDF leaves the size box disabled, and choosing another
+  // pattern is what's next.
+  async function readSizesAgain(file: File) {
+    const found = await readSizes(file);
+    if (!found) return;
+    const next = found.status === 'unreadable' ? fileInput : sizeInput;
+    setTimeout(() => next.current?.focus());
   }
 
   function handleStsChange(event: React.ChangeEvent<HTMLInputElement>) {
@@ -313,7 +352,9 @@ function App() {
 
   let sizeHint = '';
   if (sizes.status === 'reading' && isStillReading) sizeHint = 'Still reading your pattern. This can take up to a minute, so add your gauge while you wait.';
-  if (sizes.status === 'unknown') sizeHint = "We couldn't find a list of sizes. If your pattern has more than one, type yours. If not, leave this blank.";
+  if (sizes.status === 'unknown') sizeHint = sizes.unreached
+    ? "We couldn't get your pattern's sizes just now. Try again, or type your size. If your pattern has only one, leave this blank."
+    : "We couldn't find a list of sizes. If your pattern has more than one, type yours. If not, leave this blank.";
 
   let progress = '';
   if (loading) progress = isSlow ? 'Still working. Long patterns take a little longer.' : 'Reading your pattern and working out the new numbers.';
@@ -362,6 +403,11 @@ function App() {
             </select>
           )}
           <p id="size-hint" className="hint" role="status">{sizeHint}</p>
+          {sizes.status === 'unknown' && sizes.unreached && pdfFile && (
+            <button type="button" className="text-button" disabled={loading} onClick={() => readSizesAgain(pdfFile)}>
+              Try again
+            </button>
+          )}
         </div>
 
         <button className="primary-button" onClick={handleSubmit} disabled={loading || pdfFile === null || !hasGauge || !isSizeReady}>
