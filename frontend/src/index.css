@@ -1,28 +1,99 @@
+/* Paper and ink. Light unless the device asks for dark, and the switch in the
+   header can choose either (data-theme on <html>, set before the page draws).
+   The dark colors are listed twice: once for the device, once for the switch. */
 :root {
-  --c-coral: #ff8274;
-  --c-rose: #d53c6a;
-  --c-wine: #7c183c;
-  --c-plum: #460e2b;
-  --c-plum-dark: #31051e;
-  --c-near-black: #1f0510;
-  --c-black: #130208;
-
-  --text: #f6e9e6;
-  --text-muted: #caa2ab;
-  --text-strong: #fff5f3;
-  --text-soft: #ecd2d4;
-  --c-line: #58122f;
+  --bg: #f6efe4;
+  --surface: #fffcf7;
+  --field: #ffffff;
+  --line: #e3d6c3;
+  --line-strong: #d9c9b3;
+  --text: #2b1d22;
+  --text-soft: #4a3a40;
+  --text-muted: #6e5c62;
+  --accent: #7c183c;
+  --accent-hover: #4f0d25;
+  --chip: #efe3d3;
+  --button: #2b1d22;
+  --button-hover: #45323a;
+  --button-text: #fffcf7;
+  --new: #e00000;
+  --alert: #b3261e;
+  --alert-bg: rgba(179, 38, 30, 0.07);
+  --ring: rgba(124, 24, 60, 0.22);
+  --shadow: rgba(80, 50, 30, 0.08);
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%237c183c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");
 
   --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --serif: Fraunces, Georgia, 'Times New Roman', serif;
 
-  color-scheme: dark;
+  color-scheme: light;
   font: 16px/1.5 var(--sans);
   color: var(--text);
-  background: var(--c-black);
+  background: var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #1a1416;
+    --surface: #241c1f;
+    --field: #1a1416;
+    --line: #3a2e31;
+    --line-strong: #4a3c40;
+    --text: #f3ebe0;
+    --text-soft: #d9cbc0;
+    --text-muted: #b9a9a0;
+    --accent: #f0a3b8;
+    --accent-hover: #f8c6d3;
+    --chip: #3a2e31;
+    --button: #f3ebe0;
+    --button-hover: #ffffff;
+    --button-text: #1a1416;
+    --new: #ff6b6b;
+    --alert: #ff8a80;
+    --alert-bg: rgba(255, 138, 128, 0.08);
+    --ring: rgba(240, 163, 184, 0.3);
+    --shadow: rgba(0, 0, 0, 0.35);
+    --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23f0a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");
+
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #1a1416;
+  --surface: #241c1f;
+  --field: #1a1416;
+  --line: #3a2e31;
+  --line-strong: #4a3c40;
+  --text: #f3ebe0;
+  --text-soft: #d9cbc0;
+  --text-muted: #b9a9a0;
+  --accent: #f0a3b8;
+  --accent-hover: #f8c6d3;
+  --chip: #3a2e31;
+  --button: #f3ebe0;
+  --button-hover: #ffffff;
+  --button-text: #1a1416;
+  --new: #ff6b6b;
+  --alert: #ff8a80;
+  --alert-bg: rgba(255, 138, 128, 0.08);
+  --ring: rgba(240, 163, 184, 0.3);
+  --shadow: rgba(0, 0, 0, 0.35);
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23f0a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");
+
+  color-scheme: dark;
+}
+
+a {
+  color: var(--accent);
+}
+
+a:hover {
+  color: var(--accent-hover);
 }
 
 * {
@@ -36,15 +107,18 @@ body {
 
 /* Holds the form's space so the text below it doesn't jump when React loads.
    Just short of the full screen, so the first heading below shows, but never
-   less than the page needs: about 780px beside the introduction, 920px under
-   it on a phone or a tablet held upright. */
+   less than the page needs, header included: about 780px beside the
+   introduction, 1015px under it on a phone or a tablet held upright. The form
+   fills whatever the header leaves. */
 #root {
+  display: grid;
+  grid-template-rows: auto 1fr;
   min-height: max(780px, calc(100svh - 120px));
 }
 
 @media (max-width: 860px) {
   #root {
-    min-height: max(920px, calc(100svh - 120px));
+    min-height: max(1015px, calc(100svh - 120px));
   }
 }
 
@@ -55,48 +129,91 @@ body {
 
 body {
   margin: 0;
-  background: radial-gradient(circle at 50% -10%, var(--c-near-black), var(--c-black) 60%);
+  background: var(--bg);
 }
 
 /* The static text under the form, in index.html. */
-.about {
-  max-width: 640px;
+section.about {
+  max-width: 1080px;
   margin: 0 auto;
-  padding: 24px 24px 72px;
+  padding: 40px 24px 64px;
+  border-top: 1px solid var(--line);
   color: var(--text-muted);
 }
 
-.about h2 {
-  margin: 36px 0 10px;
-  font-size: 1.25rem;
-  line-height: 1.3;
-  color: var(--c-coral);
-}
-
-.about p {
-  margin: 0;
-}
-
-.about ol {
-  margin: 0;
-  padding-left: 22px;
-}
-
-.about li {
-  margin-bottom: 8px;
-}
-
-.about strong {
+section.about h2 {
+  margin: 0 0 18px;
+  font-family: var(--serif);
+  font-size: 1.5rem;
+  font-weight: 500;
+  line-height: 1.25;
   color: var(--text);
 }
 
-.about .made-by {
+section.about p {
+  margin: 0;
+}
+
+/* The three steps, side by side. */
+.how-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: how;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px 32px;
+}
+
+.how-steps li {
+  counter-increment: how;
+}
+
+.how-steps strong {
+  display: block;
+  margin-bottom: 6px;
+  font-family: var(--serif);
+  font-size: 1.1875rem;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.how-steps strong::before {
+  content: counter(how) '. ';
+}
+
+.about-more {
+  margin-top: 44px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
+}
+
+section.about .about-more h2 {
+  margin-bottom: 8px;
+  font-size: 1.1875rem;
+}
+
+section.about .made-by {
   margin-top: 48px;
   padding-top: 20px;
-  border-top: 1px solid var(--c-wine);
+  border-top: 1px solid var(--line);
   font-size: 0.95rem;
 }
 
-.about a {
-  color: var(--c-coral);
+@media (max-width: 860px) {
+  section.about {
+    max-width: 520px;
+    padding: 32px 16px 56px;
+  }
+
+  .how-steps,
+  .about-more {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .about-more {
+    margin-top: 36px;
+  }
 }

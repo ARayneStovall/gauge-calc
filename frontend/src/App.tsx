@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import './App.css'
 import { NothingChangedScreen, ReadyScreen, type Leaving, type Recalculation } from './Results'
+import { ThemeSwitch } from './ThemeSwitch'
 import type { PatternResults } from './resultsText'
 
 // Set VITE_API_URL in the deployed environment to point at the hosted
@@ -444,8 +445,22 @@ function App() {
 
   return (
     <>
+    <header className={view.kind === 'form' ? 'site-header' : 'site-header wide'}>
+      <span className="brand">gauge<span>Calc</span></span>
+      <nav className="site-nav" aria-label="gaugeCalc">
+        {view.kind === 'form' ? (
+          <a href="#how">How it works</a>
+        ) : (
+          <>
+            <button type="button" className="text-button" onClick={leaving.onChange}>Change size or gauge</button>
+            <button type="button" className="text-button" onClick={leaving.onStartAgain}>Start another pattern</button>
+          </>
+        )}
+      </nav>
+      <ThemeSwitch />
+    </header>
     {view.kind === 'ready' && (
-      <ReadyScreen recalculation={view.recalculation} results={view.results} download={view.download} leaving={leaving} />
+      <ReadyScreen recalculation={view.recalculation} results={view.results} download={view.download} />
     )}
     {view.kind === 'nothing' && (
       <NothingChangedScreen recalculation={view.recalculation} results={view.results} canChangeSize={canChangeSize} onTryAnotherSize={tryAnotherSize} leaving={leaving} />
@@ -453,8 +468,7 @@ function App() {
     {/* Hidden rather than removed, so the chosen PDF stays chosen. */}
     <div className="page" hidden={view.kind !== 'form'}>
       <div className="intro">
-        <h1>gaugeCalc</h1>
-        <p className="tagline">Your knitting pattern, recalculated for your gauge.</p>
+        <h1>Your knitting pattern, recalculated for your gauge.</h1>
         {/* What comes back, before anything is uploaded. */}
         <figure className="example">
           <div className="example-page" aria-hidden="true">
