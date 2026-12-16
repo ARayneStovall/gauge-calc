@@ -53,24 +53,16 @@ export interface Leaving {
   onStartAgain: () => void;
 }
 
-function Layout({ heading, title, lede, actions, recalculation, leaving, children }: {
+function Layout({ heading, title, lede, actions, recalculation, children }: {
   heading: React.RefObject<HTMLHeadingElement | null>;
   title: string;
   lede: string;
   actions: React.ReactNode;
   recalculation: Recalculation;
-  leaving: Leaving;
   children: React.ReactNode;
 }) {
   return (
     <div className="results">
-      <header className="results-header">
-        <strong className="brand">gaugeCalc</strong>
-        <nav className="results-nav">
-          <button type="button" className="text-button" onClick={leaving.onChange}>Change size or gauge</button>
-          <button type="button" className="text-button" onClick={leaving.onStartAgain}>Start another pattern</button>
-        </nav>
-      </header>
       <div className="results-intro">
         <div className="results-title">
           <h1 ref={heading} tabIndex={-1}>{title}</h1>
@@ -168,11 +160,10 @@ function MissedPanel({ missed, parts, hasPdf }: { missed: MissedChange[] | undef
   );
 }
 
-export function ReadyScreen({ recalculation, results, download, leaving }: {
+export function ReadyScreen({ recalculation, results, download }: {
   recalculation: Recalculation;
   results: PatternResults;
   download: { url: string; name: string };
-  leaving: Leaving;
 }) {
   const heading = useFocusOnOpen();
   const missed = [...new Set(results.missedParts.map(partName))];
@@ -201,7 +192,6 @@ export function ReadyScreen({ recalculation, results, download, leaving }: {
       title="Your pattern is ready"
       lede={lede}
       recalculation={recalculation}
-      leaving={leaving}
       actions={
         <>
           <a className="action-button" href={download.url} download={download.name}>Download pattern</a>
@@ -262,7 +252,6 @@ export function NothingChangedScreen({ recalculation, results, canChangeSize, on
       title="We didn’t change any numbers"
       lede={`We couldn’t change any numbers in your PDF${forSize}, so there’s no new PDF. Your pattern is just as it was.`}
       recalculation={recalculation}
-      leaving={leaving}
       actions={
         <>
           {canChangeSize && <button type="button" className="action-button" onClick={onTryAnotherSize}>Try a different size</button>}
