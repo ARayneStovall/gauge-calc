@@ -43,7 +43,11 @@ const SEPARATOR = /[\s,()[\]]*/y;
 // Inside brackets, some patterns separate sizes with slashes instead of commas:
 // "CO 202 (242 / 242 / 282 / 282), 322 (362 / 402 / 402 / 442) sts". Only a
 // slash with spaces on both sides: "7 (7 1/2, 8)" has a fraction, not sizes.
+// And only in a run of three or more numbers or dashes ("(- / 30 / - / 14)"),
+// since two can be prose or a spaced fraction: "a cropped (3 / 4 length)
+// sleeve", "7 (7 1 / 2, 8)".
 const SLASH_SEPARATOR = /\s+\/\s+/y;
+const SLASH_RUN = /\s+\/\s+(?:\d+(?:\.\d+)?|[-–X](?![\w-]))\s+\/\s+(?:\d|[-–X](?![\w-]))/y;
 
 // How many brackets are still open after these separators, counting one the
 // list started inside.
@@ -90,8 +94,10 @@ export function findSizeListSlots(text: string): Map<number, SizeListSlot> {
             if (!token) break;
             tokens.push({ start: at, ...token });
             at += token.text.length;
+            SLASH_RUN.lastIndex = at;
+            const inSlashRun = (separators.length > 0 && separators[separators.length - 1]!.includes("/")) || SLASH_RUN.test(text);
             SLASH_SEPARATOR.lastIndex = at;
-            const slash = openBrackets(separators, precededByOpenBracket(text, start.index)) > 0 ? SLASH_SEPARATOR.exec(text) : null;
+            const slash = inSlashRun && openBrackets(separators, precededByOpenBracket(text, start.index)) > 0 ? SLASH_SEPARATOR.exec(text) : null;
             SEPARATOR.lastIndex = at;
             const separator = slash ? slash[0] : SEPARATOR.exec(text)![0];
             const next = separator ? readToken(text, at + separator.length) : null;

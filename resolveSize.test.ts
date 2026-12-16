@@ -58,6 +58,15 @@ test("sizes named by a measurement can have decimals", () => {
     assert.equal(resolveSizePosition(oneSize, "M"), null);
     assert.equal(sizesToChooseFrom(oneSize, "M"), null);
     assert.deepEqual(resolveSizePosition("Sizes 1 (2, 3, 4) 32.5 (36, 40, 44) in", "2")?.labels, ["1", "2", "3", "4"]);
+    // Nor does one in centimetres after the list in inches has closed.
+    assert.deepEqual(resolveSizePosition("Sizes 36 (40, 44) 91.5 (101.5, 112) cm", "40")?.labels, ["36", "40", "44"]);
+    // A clause for some of the sizes can name decimal ones.
+    const clause = text + " Sizes 31 (36) [38.5] only: work 2 more rows.";
+    assert.deepEqual(findSizeSubsetClauses(clause, resolveSizePosition(clause, "38.5")!).map(c => [c.isMember, c.localPosition, c.subsetSize]), [[true, 3, 3]]);
+});
+
+test("an inch mark before the list doesn't end it", () => {
+    assert.deepEqual(resolveSizePosition("Sizes to fit 32\" chest: XS (S, M)", "S")?.labels, ["XS", "S", "M"]);
 });
 
 test("sizes named in words count when the instructions use lists that long", () => {
@@ -71,6 +80,9 @@ test("sizes named in words count when the instructions use lists that long", () 
     assert.deepEqual(sizesToChooseFrom(intro.replace("Size! Baby", "Size! SIZE GUIDE Baby") + body, "Adult"), ["Baby", "Toddler", "Kid", "Adult Small/Medium", "Adult Large"]);
     // Without lists of five sizes in the instructions, the words are just words.
     assert.equal(resolveSizePosition(intro, "Kid"), null);
+    // Words after a needle size are the yarn, not sizes.
+    const yarn = "Needle size: US 7. Yarn: Malabrigo Rios (Pollen, Teal, Plum)";
+    assert.equal(sizesToChooseFrom(yarn + " CO 80 (90, 100, 110) sts. Work 10 (12, 14, 16) rows.", "Teal"), null);
 });
 
 test("2L is a size", () => {

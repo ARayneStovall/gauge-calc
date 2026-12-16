@@ -69,6 +69,12 @@ test("size lists: slashes inside brackets", () => {
     assert.deepEqual(slotsOf("measures 7 (7 1/2, 8, 8 1/2) inches"), ["7@1/3", "7@2/3", "1@3/3"]);
     assert.deepEqual(slotsOf("(6) 1/2 inch"), ["6@1/2", "1@2/2"]);
     assert.deepEqual(slotsOf("(6 / 7 / 8) sts, then 1/2 inch"), ["6@1/3", "7@2/3", "8@3/3"]);
+    // Dashes for sizes a line skips count toward the run (Ananke, Pleione).
+    assert.deepEqual(slotsOf("*k25 (- / 30 / - / 14), 40 (- / - / 67 / -), m1L*"), ["25@1/10", "30@3/10", "14@5/10", "40@6/10", "67@9/10"]);
+    assert.equal(slotsOf("a total of 7 (5 / 5 / 5 / 3 / 2), 2 (2 / - / - / - / -) times").length, 8);
+    // Two numbers with a spaced slash are prose or a fraction, not sizes.
+    assert.deepEqual(slotsOf("Knit a cropped (3 / 4 length) sleeve."), []);
+    assert.deepEqual(slotsOf("measures 7 (7 1 / 2, 8) inches"), ["7@1/3", "7@2/3", "1@3/3"]);
 });
 
 test("size lists: numbers without brackets aren't lists", () => {
