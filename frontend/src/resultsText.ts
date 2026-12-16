@@ -133,8 +133,10 @@ const PAGE_CLUTTER = /\s*\b(?:https?:\/\/|www\.)[^\s()]*[^\s().,;:!?]/gi;
 // "(k2, p2, see www.example.com)" reads "(k2, p2)". "then", "and", "also" and
 // "please" go only just before one of the pointing words, since on their own
 // they can end a real instruction: "(knit to end, then www.example.com)"
-// keeps "then". The first word of the bracket always stays.
-const DANGLING = /(?:[\s,;:]+(?:(?:then|and|also|please)[\s,;:]+)*(?:see|visit|at|here)\b)+[\s,;:]*$/i;
+// keeps "then". Only the last pointing word goes, since one before it may be
+// the pattern's: "(repeat from here, see www.example.com)" keeps "here". The
+// first word of the bracket always stays.
+const DANGLING = /[\s,;:]+(?:(?:then|and|also|please)[\s,;:]+)*(?:see|visit|at|here)\b[\s,;:]*$/i;
 
 // A kept bracket that ends in an address loses the address and the words
 // hanging before it. An address elsewhere in it is left to PAGE_CLUTTER.

@@ -75,6 +75,7 @@ test('words that can end an instruction stay unless they lead to a pointing word
   assert.equal(before('Cast on (knit to end, then www.example.com) 40'), 'Cast on (knit to end, then)');
   assert.equal(before('Cast on (k2, p2, work to www.example.com) 40'), 'Cast on (k2, p2, work to)');
   assert.equal(before('Cast on (k2, p2 and www.example.com) 40'), 'Cast on (k2, p2 and)');
+  assert.equal(before('Repeat (repeat from here, see www.example.com) 40'), 'Repeat (repeat from here)');
 });
 
 test('an address in the middle of a kept bracket loses only the address', () => {
