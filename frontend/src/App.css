@@ -294,7 +294,8 @@ input[type='file']::file-selector-button:hover {
   background: rgba(255, 130, 116, 0.12);
 }
 
-.results :is(button, a):focus-visible {
+.results :is(button, a):focus-visible,
+.card .text-button:focus-visible {
   outline: 3px solid var(--c-coral);
   outline-offset: 3px;
 }
