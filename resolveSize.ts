@@ -41,7 +41,8 @@ export interface SubsetClause {
 // real list) and fell back to a longer but wrong run elsewhere in the text
 // (the "To Fit Bust" measurement numbers) — SM/ML were previously only
 // recognized by the separate prose-list strategy below, not this one.
-const SIZE_LABEL_REGEX = /^(?:\d{1,2}|X{0,3}S|M|X{0,3}L|\d{1,2}X{1,2}L|SM|ML)$/i;
+// Some patterns shorten 2XL to 2L ("XXS (XS, S, M, L, XL, 2L, 3XL, 4XL)").
+const SIZE_LABEL_REGEX = /^(?:\d{1,2}|X{0,3}S|M|X{0,3}L|\d{1,2}X{1,2}L|[2-6]L|SM|ML)$/i;
 
 // pdfjs occasionally splits one word across two text items with a stray space
 // in between (the same font-kerning artifact documented in extractStampText.ts),
@@ -50,20 +51,44 @@ const SIZE_LABEL_REGEX = /^(?:\d{1,2}|X{0,3}S|M|X{0,3}L|\d{1,2}X{1,2}L|SM|ML)$/i
 const SIZE_KEYWORD_REGEX = /\bs\s*i\s*z\s*e\s*s?\b/gi;
 
 function extractLabelRun(windowText: string): string[] {
-    const stripped = windowText.replace(/[()]/g, " ");
+    // Square brackets group sizes the same way round ones do ("XS (S M L) [XL
+    // XXL XXXL]"). A note in brackets right after the keyword is prose, not
+    // sizes: "Sizes: (Intended to fit with some positive ease.) XS (S M L)".
+    const stripped = windowText
+        .replace(/^\s*:?\s*\((?=[^()]*[a-z]{3})[^()]{0,250}\)/, " ")
+        .replace(/[([]/g, " ( ")
+        .replace(/[)\]]/g, " ) ");
     const tokens = stripped.split(/[,\s/]+/).filter(Boolean);
     const labels: string[] = [];
     let skipped = 0;
+    let openBrackets = 0;
     // Once the run starts, it must stay consistently all-numeric or
     // all-letter-based — a lone stray digit (e.g. a page-number artifact
     // that slipped past extractPatternText, or vice versa) shouldn't be
     // able to extend or contaminate a list of the other kind.
     let runIsNumeric: boolean | null = null;
-    for (const token of tokens) {
+    for (const rawToken of tokens) {
+        if (rawToken === "(") { openBrackets++; continue; }
+        if (rawToken === ")") { openBrackets = Math.max(0, openBrackets - 1); continue; }
+        // Sizes named by a measurement can end in an inch mark, which ends the
+        // list ("31 (33.25, 36) [48, 52]\" at bust") once it has two sizes. A
+        // lone one before the list is skipped ("Sizes to fit 32\" chest: XS").
+        const token = rawToken.replace(/["”″]$/, "");
+        const endsList = token !== rawToken;
         const isNumeric = /^\d+$/.test(token);
-        if (SIZE_LABEL_REGEX.test(token) && (runIsNumeric === null || runIsNumeric === isNumeric)) {
+        // Sizes named by a measurement can go on in decimals ("31 (33.25, 36,
+        // 38.5)"), but only in a list of measurements: inside a bracket, every
+        // size so far 20 or more, and growing. A decimal can't start a list
+        // ("4.5 mm"), or follow a needle size ("US 7 (4.5 mm)"), numbered sizes
+        // ("1 (2, 3, 4) 32.5") or a closed list ("36 (40, 44) 91.5 cm").
+        const isMeasurement: boolean = runIsNumeric === true && openBrackets > 0 && /^\d{1,2}\.\d{1,2}$/.test(token)
+            && labels.every(label => Number(label) >= 20) && Number(token) > Number(labels[labels.length - 1]);
+        if (endsList && labels.length === 0 && skipped < 6) {
+            skipped++;
+        } else if (isMeasurement || (SIZE_LABEL_REGEX.test(token) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
             labels.push(token);
-            runIsNumeric = isNumeric;
+            runIsNumeric = isMeasurement || isNumeric;
+            if (endsList) break;
         } else if (labels.length === 0 && skipped < 6) {
             // Tolerate a few leading non-label tokens (e.g. "&", "FINISHED",
             // "MEASUREMENTS", or a stray "Si"/"ze" fragment from a second,
@@ -213,8 +238,36 @@ function findNamedSizeLabelList(patternText: string): string[] | null {
     return best.length >= 2 ? best : null;
 }
 
+// Sizes named in words, close after a sizes heading: "SIZES ... Baby (Toddler,
+// Kid, Adult Small/Medium, Adult Large) To fit". Words like these could be any
+// prose, so a list only counts when the instructions print size lists of the
+// same length (see isUsedInPattern). Tried after every other strategy. The
+// heading is "SIZE"/"SIZES" in capitals or "Size(s):", never a needle or hook
+// size, whose window can run into the yarn ("Malabrigo Rios (Pollen, Teal)").
+// The first size is the one word just before the bracket, so a heading in
+// capitals before it ("SIZE GUIDE Baby (Toddler, ...)") stays out.
+const WORD_SIZE_REGEX = /(?<![A-Za-z/-])([A-Z][A-Za-z/-]*) ?\(([^()]{3,160})\)/g;
+const WORD_SIZE_LABEL = /^[A-Z][A-Za-z/-]*(?: [A-Za-z/-]+){0,2}$/;
+const WORD_SIZE_HEADING = /\bSIZES?\b|\b[Ss]izes?\s*:/g;
+
+function findWordSizeLabelList(patternText: string): string[] | null {
+    let listCounts: Map<number, number> | undefined;
+    for (const keyword of patternText.matchAll(WORD_SIZE_HEADING)) {
+        if (/\b(?:needle|hook)\s*$/i.test(patternText.slice(Math.max(0, keyword.index - 12), keyword.index))) continue;
+        const start = keyword.index + keyword[0].length;
+        const window = patternText.slice(start, start + 300);
+        for (const match of window.matchAll(WORD_SIZE_REGEX)) {
+            const labels = [match[1]!, ...match[2]!.split(",").map(label => label.trim())];
+            if (labels.length < 3 || !labels.every(label => WORD_SIZE_LABEL.test(label))) continue;
+            listCounts ??= countListsByLength(patternText);
+            if ((listCounts.get(labels.length) ?? 0) >= FEWEST_MATCHING_LISTS) return labels;
+        }
+    }
+    return null;
+}
+
 // One spelling for the same size: "6 months" and "6 Month", "newborn" and "NB",
-// "2XL" and "XXL", "size E" and "E".
+// "2XL", "XXL" and "2L", "size E" and "E".
 function normalizeLabel(label: string): string {
     return label.toLowerCase().trim()
         .replace(/^size\s+/, "")
@@ -222,6 +275,7 @@ function normalizeLabel(label: string): string {
         .replace(/(\d)(?:months?|mos?)$/, "$1mo")
         .replace(/(\d)(?:years?|yrs?)$/, "$1yr")
         .replace(/^newborn$/, "nb")
+        .replace(/^(\d)l$/, "$1xl")
         .replace(/^(x{2,})([sl])$/, (_, xs: string, end: string) => `${xs.length}x${end}`);
 }
 
@@ -244,7 +298,7 @@ function findSizeList(patternText: string): SizeList | null {
     const proseResult = findProseSizeLabelList(patternText);
     const known = proseResult?.labels ?? findSizeLabelList(patternText) ?? findMeasurementTableLabelList(patternText);
     if (known) return { labels: known, categoryMarkers: proseResult?.categoryMarkers, named: false };
-    const named = findNamedSizeLabelList(patternText);
+    const named = findNamedSizeLabelList(patternText) ?? findWordSizeLabelList(patternText);
     return named && { labels: named, named: true };
 }
 
@@ -276,10 +330,18 @@ function findLabelIndexes(list: SizeList, size: string): number[] {
 // like two sizes, but then nothing else in the pattern comes in twos.
 const FEWEST_MATCHING_LISTS = 2;
 
+// How many size lists of each length the pattern prints.
+function countListsByLength(patternText: string): Map<number, number> {
+    const starts = new Map<number, Set<number>>();
+    for (const slot of findSizeListSlots(patternText).values()) {
+        if (!starts.has(slot.length)) starts.set(slot.length, new Set());
+        starts.get(slot.length)!.add(slot.listStart);
+    }
+    return new Map([...starts].map(([length, lists]) => [length, lists.size]));
+}
+
 function isUsedInPattern(patternText: string, totalSizes: number): boolean {
-    const lists = new Set<number>();
-    for (const slot of findSizeListSlots(patternText).values()) if (slot.length === totalSizes) lists.add(slot.listStart);
-    return lists.size >= FEWEST_MATCHING_LISTS;
+    return (countListsByLength(patternText).get(totalSizes) ?? 0) >= FEWEST_MATCHING_LISTS;
 }
 
 // The sizes to choose from when `size` isn't one of the pattern's, or could be
@@ -332,8 +394,8 @@ export function resolveSizePosition(patternText: string, preferredSizeLabel: str
 // e.g. "Sizes 1 (2) - (-) 5 (-) 7 (8) – Only" marks which of the 8 sizes
 // aren't in this subset) and drops "and"/"&" list connectors rather than
 // letting them end the run the way an unrecognized token normally would.
-function extractSubsetTokens(clauseBody: string): string[] {
-    const stripped = clauseBody.replace(/[()]/g, " ");
+function extractSubsetTokens(clauseBody: string, labels: string[]): string[] {
+    const stripped = clauseBody.replace(/[()[\]]/g, " ");
     // Splitting on ":" too matters for a header with no space before it
     // ("for sizes 1, 3, 6, 7: work p2tog...") — otherwise "7:" fails the
     // label regex (which requires an exact match, no trailing punctuation)
@@ -351,9 +413,12 @@ function extractSubsetTokens(clauseBody: string): string[] {
             continue;
         }
         const isNumeric = /^\d+$/.test(token);
-        if (SIZE_LABEL_REGEX.test(token) && (runIsNumeric === null || runIsNumeric === isNumeric)) {
+        // A decimal size counts when the pattern's own list has it ("Sizes 31
+        // (36) [38.5] only").
+        const isDecimalLabel: boolean = /^\d+\.\d+$/.test(token) && labels.includes(token) && runIsNumeric !== false;
+        if (isDecimalLabel || (SIZE_LABEL_REGEX.test(token) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
             result.push(token);
-            runIsNumeric = isNumeric;
+            runIsNumeric = isDecimalLabel || isNumeric;
         } else {
             break;
         }
@@ -390,7 +455,7 @@ export function findSizeSubsetClauses(patternText: string, resolved: ResolvedSiz
     let exceptMatch: RegExpExecArray | null;
     EXCEPT_CLAUSE_REGEX.lastIndex = 0;
     while ((exceptMatch = EXCEPT_CLAUSE_REGEX.exec(patternText)) !== null) {
-        const excludedTokens = extractSubsetTokens(exceptMatch[1]!).filter(t => t !== "-");
+        const excludedTokens = extractSubsetTokens(exceptMatch[1]!, labels).filter(t => t !== "-");
         if (excludedTokens.length === 0) continue;
         const headerText = exceptMatch[0].trim();
         if (seenHeaders.has(headerText)) continue;
@@ -420,7 +485,7 @@ export function findSizeSubsetClauses(patternText: string, resolved: ResolvedSiz
 
         const windowStart = match.index + match[0].length;
         const window = patternText.slice(windowStart, windowStart + 150);
-        const tokens = extractSubsetTokens(window);
+        const tokens = extractSubsetTokens(window, labels);
         // A single-label clause ("Size 5 only") is only accepted when "only"
         // immediately follows that one label — without that check, a lone
         // stray label-shaped token near any unrelated "size" mention could
