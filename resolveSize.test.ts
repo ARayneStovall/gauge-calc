@@ -1,7 +1,7 @@
 // Finding the knitter's size in a pattern's own list. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveSizePosition, sizesToChooseFrom } from "./resolveSize.js";
+import { resolveSizePosition, sizesToChooseFrom, findSizeSubsetClauses } from "./resolveSize.js";
 
 const position = (text: string, size: string) => resolveSizePosition(text, size)?.position ?? null;
 const LETTERS = "Sizes: A (B, C, D) (E, F, G) Throughout the pattern, use the values in the position of the size you have decided to make.";
@@ -40,6 +40,9 @@ test("square brackets group sizes, and a note before the list is skipped", () =>
     const text = "Finished Sizes: (Intended to fit with some positive ease. Please also refer to schematic on the last page.) XS (S M L) [XL XXL XXXL] chest/bust (inches): 32 36 40";
     assert.deepEqual(resolveSizePosition(text, "XL")?.labels, ["XS", "S", "M", "L", "XL", "XXL", "XXXL"]);
     assert.equal(position(text, "XL"), 5);
+    // A clause for some of the sizes can use square brackets too.
+    const clause = text + " Sizes XL [XXL XXXL] only: work 2 more rows.";
+    assert.deepEqual(findSizeSubsetClauses(clause, resolveSizePosition(clause, "XXL")!).map(c => [c.isMember, c.localPosition, c.subsetSize]), [[true, 2, 3]]);
     // A bracket of sizes straight after the keyword is still the list.
     assert.deepEqual(resolveSizePosition("Sizes: (S, M, L) To fit", "M")?.labels, ["S", "M", "L"]);
 });
@@ -49,8 +52,12 @@ test("sizes named by a measurement can have decimals", () => {
     const text = "by: Tanis Lavallée Sizes 31 (33.25, 36, 38.5, 41.25, 45.25)  [48, 52, 56, 60, 64]\" circumfer- ence at bust. Sample shown is size 36\u201d worn";
     assert.deepEqual(resolveSizePosition(text, "36")?.labels, ["31", "33.25", "36", "38.5", "41.25", "45.25", "48", "52", "56", "60", "64"]);
     assert.equal(position(text, "38.5"), 4);
-    // A decimal doesn't start a list.
+    // A decimal doesn't start a list, follow a needle size, or carry numbered sizes into measurements.
     assert.equal(resolveSizePosition("needle size 4.5 (5) mm", "5")?.labels.length ?? 0, 0);
+    const oneSize = "One size. Needles: US size 7 (4.5 mm) circular. Knit 6 (15 cm). Work 10 (25 cm) more.";
+    assert.equal(resolveSizePosition(oneSize, "M"), null);
+    assert.equal(sizesToChooseFrom(oneSize, "M"), null);
+    assert.deepEqual(resolveSizePosition("Sizes 1 (2, 3, 4) 32.5 (36, 40, 44) in", "2")?.labels, ["1", "2", "3", "4"]);
 });
 
 test("sizes named in words count when the instructions use lists that long", () => {
@@ -60,6 +67,8 @@ test("sizes named in words count when the instructions use lists that long", () 
     assert.deepEqual(sizesToChooseFrom(intro + body, "Adult"), ["Baby", "Toddler", "Kid", "Adult Small/Medium", "Adult Large"]);
     assert.equal(position(intro + body, "Kid"), 3);
     assert.equal(position(intro + body, "adult large"), 5);
+    // A heading in capitals before the first size isn't part of it.
+    assert.deepEqual(sizesToChooseFrom(intro.replace("Size! Baby", "Size! SIZE GUIDE Baby") + body, "Adult"), ["Baby", "Toddler", "Kid", "Adult Small/Medium", "Adult Large"]);
     // Without lists of five sizes in the instructions, the words are just words.
     assert.equal(resolveSizePosition(intro, "Kid"), null);
 });
@@ -68,6 +77,11 @@ test("2L is a size", () => {
     // Drops 92994.
     const text = "SIZES XXS (XS, S, M, L, XL, 2L, 3XL, 4XL) POSITIVE EASE Approx";
     assert.deepEqual(resolveSizePosition(text, "2L")?.labels, ["XXS", "XS", "S", "M", "L", "XL", "2L", "3XL", "4XL"]);
+    // The usual names for it find it too.
+    assert.deepEqual(["2L", "2XL", "XXL"].map(size => position(text, size)), [7, 7, 7]);
+    assert.equal(resolveSizePosition("Sizes XS (S, M, L, XL, 2L)", "XXL")?.position, 6);
+    // Other numbers before an L aren't sizes.
+    assert.deepEqual(resolveSizePosition("Sizes S (M, 10L) To fit", "S")?.labels, ["S", "M"]);
 });
 
 test("the usual sizes still work, and 2XL is XXL", () => {

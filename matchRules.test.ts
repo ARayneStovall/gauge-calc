@@ -65,6 +65,10 @@ test("size lists: slashes inside brackets", () => {
     // Outside brackets a slash still doesn't join a list, and a fraction after one stays out.
     assert.deepEqual(slotsOf("k2 (3, 4) sts, then 1/2 inch"), ["2@1/3", "3@2/3", "4@3/3"]);
     assert.deepEqual(slotsOf("rounds 1 / 2 then 6 (7) sts"), ["6@1/2", "7@2/2"]);
+    // A fraction inside the brackets, or after a bracket that has closed, reads as it always did.
+    assert.deepEqual(slotsOf("measures 7 (7 1/2, 8, 8 1/2) inches"), ["7@1/3", "7@2/3", "1@3/3"]);
+    assert.deepEqual(slotsOf("(6) 1/2 inch"), ["6@1/2", "1@2/2"]);
+    assert.deepEqual(slotsOf("(6 / 7 / 8) sts, then 1/2 inch"), ["6@1/3", "7@2/3", "8@3/3"]);
 });
 
 test("size lists: numbers without brackets aren't lists", () => {
