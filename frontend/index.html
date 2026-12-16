@@ -4,6 +4,17 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6efe4" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1a1416" />
+    <!-- Light or dark as the knitter last chose with the switch, before the page
+         draws so it doesn't flash. With no choice saved, the device decides. -->
+    <script>
+      try {
+        var theme = localStorage.getItem('theme');
+        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    </script>
     <title>gaugeCalc: Knitting Pattern Gauge Calculator</title>
     <meta name="description" content="Recalculate a knitting pattern for your gauge. Upload the PDF, enter your stitches and rows, and download it with new counts stamped on the page." />
     <link rel="canonical" href="https://gaugecalculator.vercel.app/" />
@@ -43,19 +54,24 @@
     <div id="root"></div>
 
     <!-- Plain HTML rather than React, so it's readable before the app loads. -->
-    <section class="about">
+    <section class="about" id="how">
       <h2>How to adjust a knitting pattern for your gauge</h2>
-      <ol>
+      <ol class="how-steps">
         <li><strong>Upload your pattern.</strong> It needs to be a PDF with text you can select, not a scan, and no bigger than 20MB.</li>
         <li><strong>Enter your gauge.</strong> Knit a swatch and count your stitches and rows over 4 inches (10 cm). If the pattern comes in more than one size, pick the one you're making.</li>
         <li><strong>Download the new version.</strong> You get the same PDF back, with the new numbers in red over the old ones.</li>
       </ol>
 
-      <h2>What gets recalculated</h2>
-      <p>gaugeCalc updates stitch counts, row counts, and many regularly repeated increases and decreases. It rounds each new count to fit the stitch pattern, so ribbing and other repeats still work out.</p>
-
-      <h2>Check it before you cast on</h2>
-      <p>Google's Gemini reads the pattern, and ordinary code does the math. Gemini can miss or misread a number, so look over the new counts before you start knitting.</p>
+      <div class="about-more">
+        <div>
+          <h2>What gets recalculated</h2>
+          <p>gaugeCalc updates stitch counts, row counts, and many regularly repeated increases and decreases. It rounds each new count to fit the stitch pattern, so ribbing and other repeats still work out.</p>
+        </div>
+        <div>
+          <h2>Check it before you cast on</h2>
+          <p>Google's Gemini reads the pattern, and ordinary code does the math. Gemini can miss or misread a number, so look over the new counts before you start knitting.</p>
+        </div>
+      </div>
 
       <p class="made-by">Made by <a href="https://araynestovall.github.io/RaynesPortfolio/">Abby Rayne Stovall</a></p>
     </section>

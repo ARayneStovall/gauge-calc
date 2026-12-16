@@ -1,13 +1,98 @@
+/* The header on every screen: the name, where to go, and the light/dark switch. */
+.site-header {
+  width: 100%;
+  max-width: 1080px;
+  margin: 0 auto;
+  padding: 18px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 24px;
+  border-bottom: 1px solid var(--line);
+}
+
+/* On a phone the results' two links get their own row, under the name and
+   the switch. */
+@media (max-width: 600px) {
+  .site-header.wide .brand {
+    flex: 1;
+  }
+
+  .site-header.wide .site-nav {
+    order: 1;
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
+.site-header.wide {
+  max-width: 1160px;
+  padding-inline: clamp(16px, 4vw, 56px);
+}
+
+.brand {
+  font-family: var(--serif);
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.brand span {
+  color: var(--accent);
+}
+
+.site-nav {
+  margin-left: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 24px;
+  font-size: 0.95rem;
+}
+
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.theme-switch {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.theme-switch:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.theme-switch:focus-visible,
+.site-nav :is(a, button):focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
 /* The form page: an introduction beside the form, or above it on a phone. */
 .page {
-  min-height: calc(100svh - 120px);
+  width: 100%;
   max-width: 1080px;
   margin: 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 460px);
   align-items: center;
   gap: 32px clamp(32px, 6vw, 80px);
-  padding: 40px 24px;
+  padding: 48px 24px;
 }
 
 .page[hidden] {
@@ -15,42 +100,36 @@
 }
 
 .intro h1 {
-  margin: 0;
-  font-size: clamp(2.5rem, 6vw, 4rem);
-  font-weight: 700;
-  line-height: 1;
-  letter-spacing: -0.03em;
-  color: var(--c-coral);
-}
-
-.tagline {
-  margin: 14px 0 32px;
-  max-width: 30ch;
-  font-size: clamp(1.125rem, 2.2vw, 1.375rem);
-  line-height: 1.35;
-  color: var(--text-soft);
+  margin: 0 0 28px;
+  font-family: var(--serif);
+  font-size: clamp(2.5rem, 5vw, 3.375rem);
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: var(--text);
   text-wrap: balance;
 }
 
 .example {
   margin: 0;
-  max-width: 480px;
+  max-width: 460px;
 }
 
-/* A scrap of a printed pattern page, as the new PDF shows it. */
+/* A scrap of a printed pattern page, as the new PDF shows it: white paper and
+   the PDF's own red, in light mode or dark. */
 .example-page {
-  padding: 20px 24px;
-  border-radius: 14px;
-  background: #fffaf7;
-  color: #2a1a1f;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-  transform: rotate(-1deg);
+  padding: 18px 22px;
+  border: 1px solid #e3d6c3;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #2b1d22;
+  box-shadow: 0 12px 30px var(--shadow);
 }
 
 .example-line {
   margin: 0;
   font-family: Georgia, 'Times New Roman', serif;
-  font-size: clamp(1.375rem, 3vw, 1.75rem);
+  font-size: clamp(1.375rem, 3vw, 1.625rem);
   line-height: 1.2;
 }
 
@@ -60,14 +139,14 @@
 }
 
 .example-new {
-  color: #c8102e;
+  color: #e00000;
   font-weight: 700;
 }
 
 .example-gauge {
-  margin: 10px 0 0;
-  font-size: 0.875rem;
-  color: #6b5a60;
+  margin: 8px 0 0;
+  font-size: 0.8125rem;
+  color: #6e5c62;
 }
 
 .example-gauge span {
@@ -75,7 +154,7 @@
 }
 
 .example figcaption {
-  margin-top: 18px;
+  margin-top: 14px;
   max-width: 46ch;
   font-size: 0.95rem;
   color: var(--text-muted);
@@ -83,34 +162,34 @@
 
 .card {
   width: 100%;
-  background: var(--c-plum-dark);
-  border: 1px solid var(--c-wine);
-  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
   padding: 28px;
-  box-shadow: 0 20px 60px rgba(19, 2, 8, 0.6);
+  box-shadow: 0 12px 30px var(--shadow);
 }
 
 /* A phone, or a narrow window: the introduction goes above, shorter. */
 @media (max-width: 860px) {
+  .site-header {
+    max-width: 520px;
+    padding: 12px 16px;
+  }
+
   .page {
     grid-template-columns: minmax(0, 1fr);
     max-width: 520px;
-    padding: 28px 16px 24px;
+    padding: 24px 16px;
     align-items: start;
   }
 
   .intro h1 {
-    font-size: 2.25rem;
-  }
-
-  .tagline {
-    margin: 8px 0 18px;
-    font-size: 1.0625rem;
+    margin-bottom: 18px;
+    font-size: 2rem;
   }
 
   .example-page {
     padding: 14px 18px;
-    transform: none;
   }
 
   .example-line {
@@ -119,7 +198,6 @@
 
   .example-gauge {
     margin-top: 6px;
-    font-size: 0.8125rem;
   }
 
   .example figcaption {
@@ -131,6 +209,20 @@
 @media (max-width: 420px) {
   .card {
     padding: 22px 18px;
+  }
+
+  .site-header {
+    gap: 8px 12px;
+  }
+
+  .site-nav {
+    gap: 0 16px;
+  }
+}
+
+@media (max-width: 360px) {
+  .intro h1 {
+    font-size: 1.75rem;
   }
 }
 
@@ -146,28 +238,26 @@
   margin: 0 0 12px;
   font-size: 1rem;
   font-weight: 600;
-  color: var(--text-strong);
+  color: var(--text);
 }
 
 /* The size's label is the step's title, so it looks like the other two. */
 .step-title label {
   margin: 0;
   font: inherit;
-  text-transform: none;
-  letter-spacing: normal;
   color: inherit;
 }
 
 .step-number {
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 24px;
+  height: 24px;
   flex: none;
   border-radius: 50%;
-  background: var(--c-wine);
-  color: var(--text-strong);
-  font-size: 0.8125rem;
+  background: var(--chip);
+  color: var(--text);
+  font-size: 0.75rem;
   font-weight: 700;
 }
 
@@ -187,10 +277,7 @@
 label {
   display: block;
   margin-bottom: 6px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 0.875rem;
   color: var(--text-muted);
 }
 
@@ -212,43 +299,46 @@ label {
   align-items: center;
   gap: 14px;
   margin: 0;
-  padding: 20px;
-  border: 2px dashed var(--c-wine);
-  border-radius: 14px;
-  background: var(--c-black);
+  padding: 18px;
+  border: 2px dashed var(--line-strong);
+  border-radius: 12px;
+  background: var(--field);
   color: var(--text);
   font-size: 0.95rem;
-  font-weight: 400;
-  text-transform: none;
-  letter-spacing: normal;
   cursor: pointer;
   transition: border-color 0.15s, background 0.15s;
 }
 
 .dropzone:hover,
 .dropzone.dragging {
-  border-color: var(--c-coral);
-  background: rgba(255, 130, 116, 0.06);
+  border-color: var(--accent);
+}
+
+.dropzone.dragging {
+  background: var(--chip);
 }
 
 .dropzone.chosen {
   border-style: solid;
+  border-width: 1px;
+  /* Keeps the box the same size as the dashed one. */
+  padding: 19px;
 }
 
 .dropzone:focus-within {
-  border-color: var(--c-coral);
-  box-shadow: 0 0 0 3px rgba(255, 130, 116, 0.25);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
 }
 
 .dropzone.disabled {
   cursor: not-allowed;
-  border-color: var(--c-wine);
-  background: var(--c-black);
+  border-color: var(--line-strong);
+  background: var(--field);
 }
 
 .dropzone-icon {
   flex: none;
-  color: var(--c-coral);
+  color: var(--accent);
 }
 
 .dropzone-text {
@@ -260,7 +350,7 @@ label {
 
 .dropzone-text strong {
   font-weight: 600;
-  color: var(--text-strong);
+  color: var(--text);
 }
 
 .file-chosen {
@@ -268,12 +358,12 @@ label {
 }
 
 .dropzone-sub {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   color: var(--text-muted);
 }
 
 .dropzone-link {
-  color: var(--c-coral);
+  color: var(--accent);
   text-decoration: underline;
 }
 
@@ -282,8 +372,8 @@ input[type='text'],
 select {
   width: 100%;
   min-height: 46px;
-  background: var(--c-black);
-  border: 1px solid var(--c-wine);
+  background: var(--field);
+  border: 1px solid var(--line-strong);
   border-radius: 10px;
   padding: 10px 12px;
   color: var(--text);
@@ -292,11 +382,16 @@ select {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
+input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.8;
+}
+
 /* Our own arrow, since the browser's sits too close to the rounded edge. */
 select {
   appearance: none;
   padding-right: 38px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23ff8274' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 1.5l5 5 5-5'/%3E%3C/svg%3E");
+  background-image: var(--select-arrow);
   background-repeat: no-repeat;
   background-position: right 14px center;
 }
@@ -304,7 +399,7 @@ select {
 select:disabled,
 input:disabled {
   color: var(--text-muted);
-  /* Browsers fade these, which made the text too dark to read. */
+  /* Browsers fade these, which made the text too faint to read. */
   opacity: 1;
   cursor: not-allowed;
 }
@@ -313,7 +408,7 @@ input:disabled {
 .hint {
   margin: 6px 0 0;
   color: var(--text-muted);
-  font-size: 0.85rem;
+  font-size: 0.875rem;
 }
 
 .hint:empty {
@@ -323,12 +418,12 @@ input:disabled {
 input:focus,
 select:focus {
   outline: none;
-  border-color: var(--c-coral);
-  box-shadow: 0 0 0 3px rgba(255, 130, 116, 0.25);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
 }
 
 .unit {
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 400;
   color: var(--text-muted);
 }
@@ -341,13 +436,17 @@ select:focus {
 
 .gauge-help summary {
   width: fit-content;
-  color: var(--c-coral);
+  color: var(--accent);
   text-decoration: underline;
   cursor: pointer;
 }
 
+.gauge-help summary:hover {
+  color: var(--accent-hover);
+}
+
 .gauge-help summary:focus-visible {
-  outline: 3px solid var(--c-coral);
+  outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
 
@@ -355,7 +454,7 @@ select:focus {
   margin: 8px 0 0;
   padding: 12px 14px;
   border-radius: 10px;
-  background: var(--c-black);
+  background: var(--bg);
   color: var(--text-soft);
 }
 
@@ -365,44 +464,35 @@ select:focus {
   justify-content: center;
   gap: 10px;
   width: 100%;
-  min-height: 56px;
+  min-height: 54px;
   margin-top: 28px;
   padding: 14px 16px;
-  border: 2px solid transparent;
-  border-radius: 12px;
-  background: var(--c-coral);
-  color: var(--c-black);
-  font-size: 1.125rem;
-  font-weight: 700;
+  border: none;
+  border-radius: 10px;
+  background: var(--button);
+  color: var(--button-text);
+  font-size: 1.0625rem;
+  font-weight: 600;
   font-family: inherit;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(255, 130, 116, 0.3);
-  transition: transform 0.15s, box-shadow 0.15s, background 0.15s;
+  transition: background 0.15s;
 }
 
 .primary-button:hover:not(:disabled) {
-  transform: translateY(-1px);
-  background: #ff9a8e;
-  box-shadow: 0 10px 30px rgba(255, 130, 116, 0.45);
-}
-
-.primary-button:active:not(:disabled) {
-  transform: translateY(0);
+  background: var(--button-hover);
 }
 
 .primary-button:focus-visible {
-  outline: 3px solid var(--text-strong);
+  outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
 
-/* Still clearly a button while it waits: an outline and readable text, not
-   a fill the color of the card. The line under it says what's missing. */
+/* Still clearly a button while it waits, with readable text. The line under
+   it says what's missing. */
 .primary-button:disabled {
-  background: transparent;
-  border-color: var(--c-rose);
-  color: var(--text-soft);
+  background: var(--chip);
+  color: var(--text-muted);
   cursor: not-allowed;
-  box-shadow: none;
 }
 
 .spinner {
@@ -446,7 +536,7 @@ select:focus {
   height: 10px;
   flex: none;
   border-radius: 50%;
-  border: 2px solid var(--c-wine);
+  border: 2px solid var(--line-strong);
 }
 
 .stages .done {
@@ -454,22 +544,22 @@ select:focus {
 }
 
 .stages .done::before {
-  background: var(--c-coral);
-  border-color: var(--c-coral);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .stages .current {
-  color: var(--text-strong);
+  color: var(--text);
   font-weight: 600;
 }
 
 .stages .current::before {
-  border-color: var(--c-coral);
+  border-color: var(--accent);
   animation: pulse 1.2s ease-in-out infinite;
 }
 
 @keyframes pulse {
-  50% { background: rgba(255, 130, 116, 0.5); }
+  50% { background: var(--ring); }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -483,9 +573,9 @@ select:focus {
   margin-top: 16px;
   padding: 12px 14px;
   border-radius: 10px;
-  background: rgba(213, 60, 106, 0.12);
-  border: 1px solid var(--c-rose);
-  color: var(--c-coral);
+  background: var(--alert-bg);
+  border: 1px solid var(--alert);
+  color: var(--alert);
   font-size: 0.875rem;
   text-align: left;
 }
@@ -493,40 +583,22 @@ select:focus {
 
 /* The results screens, which take the form's place. */
 .results {
+  width: 100%;
   max-width: 1160px;
   margin: 0 auto;
-  padding: 24px clamp(16px, 4vw, 56px) 56px;
+  padding: 40px clamp(16px, 4vw, 56px) 56px;
   display: flex;
   flex-direction: column;
   gap: 32px;
-  color: var(--text-strong);
+  color: var(--text);
 }
 
-.results-header,
 .results-intro {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px 24px;
-}
-
-.results-header {
-  align-items: center;
-}
-
-.results-intro {
   align-items: flex-end;
-}
-
-.results-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 24px;
-}
-
-.brand {
-  font-size: 1.25rem;
-  color: var(--c-coral);
+  gap: 12px 24px;
 }
 
 .text-button {
@@ -534,14 +606,14 @@ select:focus {
   padding: 0;
   border: none;
   background: none;
-  color: var(--c-coral);
+  color: var(--accent);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
 }
 
 .text-button:hover {
-  color: #ffb0a6;
+  color: var(--accent-hover);
 }
 
 .results-title {
@@ -549,12 +621,14 @@ select:focus {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .results h1 {
   margin: 0;
-  font-size: clamp(2rem, 5vw, 2.625rem);
+  font-family: var(--serif);
+  font-size: clamp(2rem, 5vw, 2.875rem);
+  font-weight: 500;
   line-height: 1.1;
   letter-spacing: -0.02em;
   text-wrap: balance;
@@ -582,69 +656,76 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 52px;
+  min-height: 54px;
   padding: 12px 20px;
-  border: 1px solid var(--c-coral);
-  border-radius: 12px;
-  background: var(--c-coral);
-  color: var(--c-black);
+  border: 1px solid var(--button);
+  border-radius: 10px;
+  background: var(--button);
+  color: var(--button-text);
   font: inherit;
   font-size: 1.0625rem;
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
 
 .action-button:hover {
-  background: #ffb0a6;
+  background: var(--button-hover);
+  color: var(--button-text);
 }
 
 .action-button.secondary {
+  border-color: var(--line-strong);
   background: transparent;
-  color: var(--c-coral);
+  color: var(--text);
 }
 
 .action-button.secondary:hover {
-  background: rgba(255, 130, 116, 0.12);
+  border-color: var(--text);
+  background: transparent;
+  color: var(--text);
 }
 
 .results :is(button, a):focus-visible,
 .card .text-button:focus-visible {
-  outline: 3px solid var(--c-coral);
+  outline: 3px solid var(--accent);
   outline-offset: 3px;
 }
 
 .file-name {
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
+  text-align: center;
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
 
 .facts {
   margin: 0;
-  padding: 18px 0;
-  border-top: 1px solid var(--c-wine);
-  border-bottom: 1px solid var(--c-wine);
+  padding: 18px 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
   display: flex;
   flex-wrap: wrap;
-  gap: 16px 48px;
+  gap: 16px 56px;
 }
 
 .facts dt {
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   color: var(--text-muted);
 }
 
 .facts dd {
   margin: 0;
-  font-size: 1.0625rem;
   font-weight: 600;
 }
 
 .results h2 {
   margin: 0;
-  font-size: 1.5rem;
+  font-family: var(--serif);
+  font-size: 1.625rem;
+  font-weight: 500;
   line-height: 1.2;
 }
 
@@ -655,17 +736,20 @@ select:focus {
 }
 
 .panel {
-  background: var(--c-plum-dark);
-  border: 1px solid var(--c-wine);
-  border-radius: 20px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
   padding: 24px clamp(16px, 2.4vw, 28px);
   display: flex;
   flex-direction: column;
   gap: 12px;
+  box-shadow: 0 8px 24px var(--shadow);
 }
 
+/* Something the knitter has to do: a stronger edge. */
 .panel-alert {
-  border-color: var(--c-coral);
+  border-color: var(--accent);
+  border-left-width: 4px;
 }
 
 .part-list,
@@ -682,7 +766,7 @@ select:focus {
   justify-content: space-between;
   gap: 4px 16px;
   padding: 12px 0;
-  border-bottom: 1px solid var(--c-line);
+  border-bottom: 1px solid var(--line);
   font-weight: 600;
 }
 
@@ -707,7 +791,7 @@ select:focus {
 }
 
 .advice strong {
-  color: var(--text-strong);
+  color: var(--text);
 }
 
 .updated,
@@ -717,18 +801,18 @@ select:focus {
 }
 
 .updated {
-  gap: 24px;
+  gap: 20px;
 }
 
 .updated-intro {
-  gap: 6px;
+  gap: 4px;
 }
 
 .columns {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 32px 48px;
+  gap: 24px;
 }
 
 .column {
@@ -736,18 +820,35 @@ select:focus {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 28px;
+  gap: 24px;
 }
 
+/* Each part of the pattern on its own card. */
 .part {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  padding: 18px 20px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 8px 24px var(--shadow);
+}
+
+/* Inside a panel, the parts are already on a card. */
+.panel .part {
+  padding: 0;
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .part h3 {
   margin: 0;
-  font-size: 1.125rem;
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 500;
 }
 
 .part table {
@@ -760,9 +861,17 @@ select:focus {
 .part td {
   padding: 11px 10px;
   vertical-align: top;
-  border-bottom: 1px solid var(--c-line);
+  border-bottom: 1px solid var(--line);
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.part :is(th, td):first-child {
+  padding-left: 0;
+}
+
+.part :is(th, td):last-child {
+  padding-right: 0;
 }
 
 .part tbody tr:last-child > * {
@@ -770,7 +879,7 @@ select:focus {
 }
 
 .part thead th {
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--text-muted);
 }
@@ -787,20 +896,21 @@ select:focus {
   overflow-wrap: anywhere;
 }
 
+/* The number in the pattern's words. */
 .part mark {
-  padding: 0 2px;
+  padding: 0 3px;
   border-radius: 4px;
-  background: var(--c-plum);
-  color: var(--text-strong);
+  background: var(--chip);
+  color: var(--text);
   font-weight: 700;
 }
 
 .part .new {
-  color: var(--c-coral);
+  color: var(--new);
 }
 
 .part .about {
-  color: var(--text-strong);
+  color: var(--text);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -814,6 +924,10 @@ select:focus {
 @media (max-width: 500px) {
   .panel {
     padding: 20px 14px;
+  }
+
+  .part {
+    padding: 16px 14px 10px;
   }
 
   .part th,
