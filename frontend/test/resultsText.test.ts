@@ -86,6 +86,8 @@ test('nested brackets are checked again once an inner one goes', () => {
   assert.equal(before('Cast on (k2, p2 (see www.example.com)) 40'), 'Cast on (k2, p2)');
   assert.equal(before('Cast on (see (www.example.com) for 3 sts) 40'), 'Cast on (see for 3 sts)');
   assert.equal(before('Cast on (k2 (p2) k2) (see www.example.com) 40'), 'Cast on (k2 (p2) k2)');
+  assert.equal(before('Cast on (see (www.example.com)rows) 40'), 'Cast on (see rows)');
+  assert.equal(before('Cast on (k2 (see www.example.com)and p2) 40'), 'Cast on (k2 and p2)');
 });
 
 test('a dropped bracket leaves one space between words, none before punctuation', () => {
