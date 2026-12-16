@@ -1,0 +1,331 @@
+import type { MatchContext } from "./matchRules.js";
+import type { Gauge, PlacedCount } from "./placements.js";
+import { rescaleCount } from "./rescale.js";
+
+// After a step, many patterns say how a yoke's stitches are split between its
+// parts, and later steps use those parts again:
+//   "Fronts: 50 sts each, Back: 102 sts, Sleeves: 68 sts each, Raglan: 3 sts
+//   each, 12 total. Total: 350 sts" ... "knit the 72 held sleeve sts"
+//   "K15 sts (Back), PM, K10 sts (Sleeve), PM, K30 sts (Front), ..."
+//   "[101 sts: 16 sts for each front, 17 sts for each sleeve, and 35 sts for back]"
+// The parse only gives the total, so without this the parts stay as printed
+// and no longer add up to it. A list is only read when its parts add up to the
+// total exactly; the new total is split the same way, so they still do.
+
+interface Section {
+    name?: string;
+    stitch_count?: number;
+    new_stitch_count?: number;
+    repeat_multiple?: number;
+}
+
+type Range = { start: number; end: number };
+
+// One number in a list, and the parts it counts for.
+interface PartNumber {
+    offset: number;
+    value: number;
+    parts: string[];
+    // How many times it counts toward the total: "Fronts: 50 sts each" is two
+    // fronts, "98 sts each Back and Front" is one back and one front.
+    weight: number;
+    // Raglan lines and seam stitches belong to the stitch pattern, not the size.
+    fixed: boolean;
+    // Where its wording starts and ends.
+    from: number;
+    to: number;
+    // Every number of its size list, for nothing else to take.
+    listStart: number;
+    listEnd: number;
+}
+
+interface PartList {
+    numbers: PartNumber[];
+    total: number;
+    newTotal: number;
+    // The printed total, if the list has one.
+    totalAt: { offset: number; listStart: number; listEnd: number } | undefined;
+    start: number;
+    end: number;
+    // New value for each number, by offset.
+    newValues: Map<number, number>;
+    key: string;
+}
+
+const PART = String.raw`(front|back|sleeve|shoulder|raglan)s?(?![a-z])`;
+// "sts (each front)", "sts for each sleeve", "stitches per sleeve", "right
+// sleeve stitches", "sts (Back)", "sts each Back and Front", "sts (front/back)".
+const PART_AFTER = new RegExp(String.raw`^[)\]]?\s*(?:sts?\.?|stitches)?\s*\(?\s*(?:for\s+)?(?:(each|per)\s+)?(?:(?:right|left)\s+)?${PART}(?:\s*(?:and|&|\/)\s*${PART})?(\s+seam)?\)?`, "i");
+// "Fronts : 50 sts each", "Each shoulder: 14 sts", "Back: 60 sts".
+const PART_BEFORE = new RegExp(String.raw`(?:^|[^a-z])((?:each\s+)?(?:(?:right|left)\s+)?${PART}\s*:\s*)$`, "i");
+// "each" in lower case: a capital "Each" starts the next label ("Back: 60 sts
+// Each shoulder: 14 sts").
+const STS_AFTER = /^[)\]]?\s*(?:[Ss][Tt][Ss]?\.?|[Ss]titches|STITCHES)(\s+each\b)?/;
+// Separators between the numbers of one list.
+const BETWEEN = /^[\s,;:.()[\]+&]*(?:(?:and|pm|sm|k|p)\b[\s,;:.()[\]+&]*)*$/i;
+const NEAR = 40;
+// Wording that makes a number a total: "Total : 350", "a total of 128 sts,
+// divided as follows:", "106 stitches total", "320 sts;", "[101 sts:".
+const TOTAL_BEFORE = /(?:total(?:\s+of)?|=|\[)\s*:?\s*$/i;
+const TOTAL_AFTER = /^[)\]]?\s*(?:sts?\.?|stitches)?\s*(?:total\b|[;:\]]|,\s*divided\b)/i;
+// Furthest from the closest whole number each part may move to make the total.
+const MOST_OFF = 2;
+
+function partNumbers(context: MatchContext): Array<{ offset: number; value: number; listStart: number; listEnd: number }> {
+    const { patternText, slots, resolved } = context;
+    const found = [];
+    for (const m of patternText.matchAll(/(?<![\d.])\d+(?![\d.])/g)) {
+        if (context.taken?.has(m.index)) continue;
+        const slot = slots.get(m.index);
+        if (slot && !(resolved && slot.length === resolved.totalSizes && slot.slot === resolved.position)) continue;
+        found.push({ offset: m.index, value: Number(m[0]), listStart: slot?.listStart ?? m.index, listEnd: slot?.listEnd ?? m.index + m[0].length });
+    }
+    return found;
+}
+
+function readPart(text: string, n: { offset: number; value: number; listStart: number; listEnd: number }): PartNumber | null {
+    const make = (parts: string[], each: boolean, fixed: boolean, from: number, to: number): PartNumber => {
+        const one = parts.length === 1 ? (parts[0] === "raglan" ? 4 : 2) : 1;
+        return { ...n, parts, weight: (each ? one : 1) * parts.length, fixed: fixed || parts.includes("raglan"), from, to };
+    };
+    // A part named before the number goes first: in "Fronts : 50 sts each Back :
+    // 102 sts", the "Back" after the 50 is the next part's.
+    const before = PART_BEFORE.exec(text.slice(Math.max(0, n.listStart - 30), n.listStart));
+    if (before) {
+        // A lower-case "each" ends the number before: "Fronts : 50 sts each Back : 102".
+        const label = before[1]!.replace(/^each\s+/, "");
+        const sts = STS_AFTER.exec(text.slice(n.listEnd, n.listEnd + 20));
+        const each = /^Each\b/.test(label) || !!sts?.[1];
+        const seam = /^[)\]]?\s*(?:sts?\.?|stitches)?\s*\(?\s*seam/i.test(text.slice(n.listEnd, n.listEnd + 20));
+        return make([before[2]!.toLowerCase()], each, seam, n.listStart - label.length, n.listEnd + (sts?.[0].length ?? 0));
+    }
+    const after = PART_AFTER.exec(text.slice(n.listEnd, n.listEnd + 60));
+    if (!after) return null;
+    const parts = [after[2]!, after[3]].filter((p): p is string => !!p).map(p => p.toLowerCase());
+    // "58 sts for fronts" is each front.
+    const plural = parts.length === 1 && new RegExp(String.raw`\b${parts[0]}s\b`, "i").test(after[0]);
+    return make(parts, !!after[1] || plural, !!after[4], n.listStart, n.listEnd + after[0].length);
+}
+
+// The parts' new values, the closest to `ideal` that add up to `total`. Equal
+// parts stay equal: the two fronts, the halves of the back, and a front and a
+// back of the same size ("K20 (Back), K4 (Sleeve), K40 (Front), K4, K20").
+function split(numbers: PartNumber[], ideal: (n: PartNumber) => number, total: number): Map<number, number> | null {
+    const groups = new Map<string, { numbers: PartNumber[]; weight: number; ideal: number; old: number }>();
+    for (const n of numbers) {
+        const key = `${n.parts.join("+")}:${n.value}:${n.fixed}`;
+        const group = groups.get(key) ?? { numbers: [], weight: 0, ideal: n.fixed ? n.value : ideal(n), old: n.value };
+        group.numbers.push(n);
+        group.weight += n.weight;
+        groups.set(key, group);
+    }
+    const all = [...groups.values()];
+    const moving = all.filter(g => !g.numbers[0]!.fixed);
+    // Each part's stitches in all, from its numbers' values; a number for two
+    // parts ("98 sts each Back and Front") counts half to each.
+    const partTotals = (valueOf: (g: typeof all[number]) => number) => {
+        const totals = new Map<string, number>();
+        for (const g of all) {
+            for (const part of g.numbers[0]!.parts) totals.set(part, (totals.get(part) ?? 0) + valueOf(g) * g.weight / g.numbers[0]!.parts.length);
+        }
+        return totals;
+    };
+    const oldTotals = partTotals(g => g.old);
+    const equalParts = [...oldTotals].flatMap(([a, total], i, list) => list.slice(i + 1).filter(([, other]) => other === total).map(([b]) => [a, b] as const));
+    const left = total - all.filter(g => g.numbers[0]!.fixed).reduce((sum, g) => sum + g.weight * g.old, 0);
+    if (moving.length === 0 || moving.length > 8) return null;
+    let best: { values: number[]; cost: number } | null = null;
+    const values: number[] = [];
+    const search = (i: number, sum: number, cost: number) => {
+        if (best && cost >= best.cost) return;
+        if (i === moving.length) {
+            if (sum !== left) return;
+            const totals = partTotals(g => g.numbers[0]!.fixed ? g.old : values[moving.indexOf(g)]!);
+            if (equalParts.every(([a, b]) => totals.get(a) === totals.get(b))) best = { values: [...values], cost };
+            return;
+        }
+        const g = moving[i]!;
+        for (let d = -MOST_OFF; d <= MOST_OFF; d++) {
+            const value = Math.round(g.ideal) + d;
+            if (value < 1) continue;
+            values[i] = value;
+            search(i + 1, sum + g.weight * value, cost + g.weight * Math.abs(value - g.ideal));
+        }
+    };
+    search(0, 0, 0);
+    if (!best) return null;
+    const result = new Map<number, number>();
+    all.forEach(g => g.numbers.forEach(n => result.set(n.offset, n.fixed ? n.value : (best as { values: number[] }).values[moving.indexOf(g)]!)));
+    return result;
+}
+
+function sectionAt(ranges: Map<number, Range>, offset: number): number | undefined {
+    return [...ranges].find(([, r]) => r.start >= 0 && offset >= r.start && offset < r.end)?.[0];
+}
+
+function newCount(section: Section, count: number, pattern: Gauge, knitter: Gauge): number {
+    return section.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, count, Number(section.repeat_multiple ?? 1) || 1, section.name ?? "", "stitches");
+}
+
+interface Run {
+    numbers: PartNumber[];
+    sum: number;
+    start: number;
+    end: number;
+    total: { offset: number; listStart: number; listEnd: number } | undefined;
+    // The section whose count the parts add up to.
+    section: number | undefined;
+}
+
+function findRuns(context: MatchContext, sections: Section[], ranges: Map<number, Range>): Run[] {
+    const text = context.patternText;
+    const numbers = partNumbers(context);
+
+    // Part numbers with nothing but separators between them.
+    const groups: PartNumber[][] = [];
+    let group: PartNumber[] = [];
+    for (const part of numbers.map(n => readPart(text, n))) {
+        if (!part) continue;
+        const last = group[group.length - 1];
+        if (last && part.from >= last.to && part.from - last.to <= NEAR && BETWEEN.test(text.slice(last.to, part.from))) group.push(part);
+        else {
+            if (group.length >= 2) groups.push(group);
+            group = [part];
+        }
+    }
+    if (group.length >= 2) groups.push(group);
+
+    const runs: Run[] = [];
+    for (const run of groups) {
+        const sum = run.reduce((s, n) => s + n.weight * n.value, 0);
+        const start = run[0]!.from, end = run[run.length - 1]!.to;
+        const inRun = new Set(run.map(n => n.offset));
+        // A printed total just before or after, that the parts add up to.
+        const total = numbers.find(n => !inRun.has(n.offset) && n.value === sum && (
+            (n.listEnd <= start && start - n.listEnd <= NEAR && (TOTAL_BEFORE.test(text.slice(Math.max(0, n.listStart - 20), n.listStart)) || TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 30))))
+            || (n.listStart >= end && n.listStart - end <= NEAR && (TOTAL_BEFORE.test(text.slice(end, n.listStart)) || TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 30))))));
+        // Its own section's count, or with a printed total, any section's.
+        const own = sectionAt(ranges, start);
+        const section = [own, ...sections.keys()].find(i => i !== undefined && Number(sections[i]?.stitch_count) === sum);
+        if (!total && (section === undefined || section !== own)) continue;
+        runs.push({ numbers: run, sum, start, end, total: total && { offset: total.offset, listStart: total.listStart, listEnd: total.listEnd }, section });
+    }
+    return runs;
+}
+
+const fixedSum = (run: PartNumber[]) => run.filter(n => n.fixed).reduce((s, n) => s + n.weight * n.value, 0);
+const scaledTo = (run: PartNumber[], sum: number, total: number) => (n: PartNumber) => n.value * (total - fixedSum(run)) / (sum - fixedSum(run));
+
+// Parts that come in pairs can only add up to an even total, so the total
+// nearest the gauge's that they can make, keeping to the stitch pattern's
+// multiple.
+function nearestReachable(run: Run, target: number, multiple: number): number | null {
+    const leftover = run.sum % multiple;
+    for (let d = 0; d <= 2 * multiple + 2; d++) {
+        for (const total of d === 0 ? [target] : [target - d, target + d]) {
+            if (total > 0 && (total - leftover) % multiple === 0 && split(run.numbers, scaledTo(run.numbers, run.sum, total), total)) return total;
+        }
+    }
+    return null;
+}
+
+// Before the shaping is worked out: a section whose count is split into parts
+// starts from a count the parts can make, so the shaping after it adds up too.
+export function settlePartTotals(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge): void {
+    if (!(pattern.sts > 0 && knitter.sts > 0)) return;
+    for (const run of findRuns(context, sections, ranges)) {
+        const section = run.section === undefined ? undefined : sections[run.section];
+        if (!section || section.new_stitch_count !== undefined) continue;
+        const multiple = Number(section.repeat_multiple ?? 1) || 1;
+        const plain = newCount(section, run.sum, pattern, knitter);
+        const reachable = plain > 0 ? nearestReachable(run, plain, multiple) : null;
+        if (reachable !== null && reachable !== plain) section.new_stitch_count = reachable;
+    }
+}
+
+export function findPartLists(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge): PartList[] {
+    const lists: PartList[] = [];
+    for (const run of findRuns(context, sections, ranges)) {
+        const { numbers, sum, start, end, total } = run;
+        const newTotal = run.section !== undefined
+            ? newCount(sections[run.section]!, sum, pattern, knitter)
+            : nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches"), 1);
+        if (!newTotal || !(newTotal > 0)) continue;
+        const key = [...new Set(numbers.flatMap(n => n.parts))].sort().join("+");
+
+        // The same parts listed before: the parts grow from there by what the
+        // shaping adds, scaled the way the total's growth is.
+        const before = [...lists].reverse().find(l => l.key === key);
+        const earlier = (n: PartNumber) => before?.numbers.find(b => b.parts.join("+") === n.parts.join("+") && b.weight === n.weight);
+        const carried = before && before.total !== sum && numbers.every(n => earlier(n))
+            ? (n: PartNumber) => before.newValues.get(earlier(n)!.offset)! + (n.value - earlier(n)!.value) * (newTotal - before.newTotal) / (sum - before.total)
+            : undefined;
+        const scaled = scaledTo(numbers, sum, newTotal);
+        const newValues = split(numbers, carried ?? scaled, newTotal) ?? (carried ? split(numbers, scaled, newTotal) : null);
+        if (!newValues) continue;
+        lists.push({
+            numbers, total: sum, newTotal, start: total ? Math.min(start, total.listStart) : start, end: total ? Math.max(end, total.listEnd) : end,
+            totalAt: total, newValues, key,
+        });
+    }
+    return lists;
+}
+
+// Later steps that name one of a list's parts with its count: "Place 41 held
+// sleeve stitches", "Place 62 sts of one Sleeve", "knit 64 front stitches",
+// and for the sleeves, "place next 72 sts on hold".
+function findMentions(context: MatchContext, lists: PartList[], taken: Set<number>): PlacedCount[] {
+    const text = context.patternText;
+    const numbers = partNumbers(context);
+    const placed: PlacedCount[] = [];
+    lists.forEach((list, i) => {
+        const until = lists[i + 1]?.start ?? text.length;
+        const single = list.numbers.filter(n => !n.fixed && n.parts.length === 1);
+        for (const n of numbers) {
+            if (n.offset < list.end || n.offset >= until || taken.has(n.offset)) continue;
+            const same = single.filter(p => p.value === n.value);
+            const parts = new Set(same.map(p => p.parts[0]));
+            if (parts.size !== 1) continue;
+            const part = [...parts][0]!;
+            const after = text.slice(n.listEnd, n.listEnd + 50).replace(/^[)\]]/, "");
+            const named = new RegExp(String.raw`^\s*(?:held\s+)?(?:sts?\.?|stitches)?\s*(?:of\s+(?:one|each)\s+)?(?:held\s+|remaining\s+|right\s+|left\s+)?${part}s?\s+(?:sts?\b|stitches)|^\s*(?:sts?\.?|stitches)\s+(?:of\s+(?:one|each)\s+)?${part}`, "i").test(after);
+            const held = part === "sleeve" && /^\s*(?:sts?\.?|stitches)\s+(?:on|onto)\s+(?:hold|a?\s*(?:stitch\s+)?holder|waste)/i.test(after);
+            if (!named && !held) continue;
+            const to = list.newValues.get(same[0]!.offset)!;
+            if (to !== n.value) placed.push({ offset: n.offset, from: n.value, to });
+        }
+    });
+    return placed;
+}
+
+export interface PartCounts {
+    placed: PlacedCount[];
+    // Size lists dealt with, for nothing else to match a number in them.
+    taken: Range[];
+}
+
+export function rescalePartCounts(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge): PartCounts {
+    if (!(pattern.sts > 0 && knitter.sts > 0)) return { placed: [], taken: [] };
+    const lists = findPartLists(context, sections, ranges, pattern, knitter);
+    const placed: PlacedCount[] = [];
+    const taken: Range[] = [];
+    for (const list of lists) {
+        for (const n of list.numbers) {
+            const to = list.newValues.get(n.offset)!;
+            if (to !== n.value) placed.push({ offset: n.offset, from: n.value, to });
+            taken.push({ start: n.listStart, end: n.listEnd });
+        }
+        if (list.totalAt) {
+            if (list.newTotal !== list.total) placed.push({ offset: list.totalAt.offset, from: list.total, to: list.newTotal });
+            taken.push({ start: list.totalAt.listStart, end: list.totalAt.listEnd });
+        }
+    }
+    const takenOffsets = new Set(placed.map(p => p.offset));
+    const mentions = findMentions(context, lists, takenOffsets);
+    placed.push(...mentions);
+    for (const m of mentions) {
+        const slot = context.slots.get(m.offset);
+        taken.push(slot ? { start: slot.listStart, end: slot.listEnd } : { start: m.offset, end: m.offset + String(m.from).length });
+    }
+    return { placed, taken };
+}
