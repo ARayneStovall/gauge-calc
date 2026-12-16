@@ -202,14 +202,23 @@ function App() {
       clearTimeout(timer);
     }
     // Another pattern has been chosen since.
-    if (sizesRequest.current !== request) return;
+    if (sizesRequest.current !== request) return false;
     setSizes(found);
-    // A size typed while the list couldn't be read stays only if it's listed.
+    // A size typed while the list couldn't be read stays only if it's listed,
+    // in the list's spelling: "m" or " M" becomes "M".
     if (found.status === 'listed') {
       const names = found.names;
-      setPreferredSize(typed => (names.includes(typed) ? typed : ''));
+      const plain = (size: string) => size.toLowerCase().replace(/\s+/g, '');
+      setPreferredSize(typed => names.find(name => plain(name) === plain(typed)) ?? '');
     }
     setError(problem);
+    return true;
+  }
+
+  // The button goes while the sizes are read, so the size box takes the
+  // focus once they're in, unless another pattern has been chosen meanwhile.
+  async function readSizesAgain(file: File) {
+    if (await readSizes(file)) setTimeout(() => sizeInput.current?.focus());
   }
 
   function handleStsChange(event: React.ChangeEvent<HTMLInputElement>) {
@@ -390,7 +399,7 @@ function App() {
           )}
           <p id="size-hint" className="hint" role="status">{sizeHint}</p>
           {sizes.status === 'unknown' && sizes.unreached && pdfFile && (
-            <button type="button" className="text-button" disabled={loading} onClick={() => readSizes(pdfFile)}>
+            <button type="button" className="text-button" disabled={loading} onClick={() => readSizesAgain(pdfFile)}>
               Try again
             </button>
           )}
