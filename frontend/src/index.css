@@ -48,6 +48,11 @@ body {
   }
 }
 
+/* Only the form needs the room: a short results screen has none of it. */
+#root:has(.results) {
+  min-height: 0;
+}
+
 body {
   margin: 0;
   background: radial-gradient(circle at 50% -10%, var(--c-near-black), var(--c-black) 60%);

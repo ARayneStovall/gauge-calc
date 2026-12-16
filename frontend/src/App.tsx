@@ -162,6 +162,22 @@ function App() {
     return () => window.removeEventListener('popstate', onHistory);
   }, []);
 
+  // A file let go outside the drop area would otherwise be opened by the
+  // browser in this tab, losing the form. Those drops are ignored.
+  useEffect(() => {
+    const ignoreDrop = (event: DragEvent) => {
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+    };
+    window.addEventListener('dragover', ignoreDrop);
+    window.addEventListener('drop', ignoreDrop);
+    return () => {
+      window.removeEventListener('dragover', ignoreDrop);
+      window.removeEventListener('drop', ignoreDrop);
+    };
+  }, []);
+
   // Starts waking the server while the knitter finds their pattern.
   useEffect(() => {
     fetch(API_URL).catch(() => {});
@@ -177,15 +193,28 @@ function App() {
     event.preventDefault();
     setIsDraggingOver(false);
     if (loading) return;
-    const file = event.dataTransfer.files[0];
-    if (!file) return;
-    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) {
-      setError(`"${file.name}" isn't a PDF. Choose your pattern's PDF.`);
+    const dropped = [...event.dataTransfer.files];
+    if (dropped.length === 0) return;
+    // Of several files, the first PDF.
+    const file = dropped.find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+    if (!file) {
+      const name = dropped.length === 1 ? `"${dropped[0].name}" isn't a PDF` : "None of those files is a PDF";
+      setError(`${name}. Choose your pattern's PDF.`);
       return;
     }
-    // Put in the input too, so it holds the same file as a chosen one would.
-    if (fileInput.current) fileInput.current.files = event.dataTransfer.files;
+    // Put in the input too, so it holds the same one file a chosen one would.
+    if (fileInput.current) {
+      const one = new DataTransfer();
+      one.items.add(file);
+      fileInput.current.files = one.files;
+    }
     choosePattern(file);
+  }
+
+  // Moving over the icon or text inside the drop area isn't leaving it.
+  function handleDragLeave(event: React.DragEvent<HTMLLabelElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setIsDraggingOver(false);
   }
 
   function handleDragOver(event: React.DragEvent<HTMLLabelElement>) {
@@ -444,7 +473,7 @@ function App() {
             htmlFor="pdf-input"
             className={`dropzone${isDraggingOver ? ' dragging' : ''}${pdfFile ? ' chosen' : ''}${loading ? ' disabled' : ''}`}
             onDragOver={handleDragOver}
-            onDragLeave={() => setIsDraggingOver(false)}
+            onDragLeave={handleDragLeave}
             onDrop={handleDrop}
           >
             <input id="pdf-input" className="visually-hidden" ref={fileInput} type="file" accept="application/pdf" disabled={loading} onChange={handleFileChange} />
@@ -472,11 +501,11 @@ function App() {
           <div className="field-row">
             <div className="field">
               <label htmlFor="sts-input">Stitches</label>
-              <input id="sts-input" type="number" inputMode="decimal" min="0" placeholder="e.g. 22" value={knitterGaugeSts} disabled={loading} onChange={handleStsChange} />
+              <input id="sts-input" type="number" min="0" placeholder="e.g. 22" value={knitterGaugeSts} disabled={loading} onChange={handleStsChange} />
             </div>
             <div className="field">
               <label htmlFor="row-input">Rows</label>
-              <input id="row-input" type="number" inputMode="decimal" min="0" placeholder="e.g. 30" value={knitterGaugeRow} disabled={loading} onChange={handleRowChange} />
+              <input id="row-input" type="number" min="0" placeholder="e.g. 30" value={knitterGaugeRow} disabled={loading} onChange={handleRowChange} />
             </div>
           </div>
           <details className="gauge-help">
@@ -508,9 +537,11 @@ function App() {
         <button className="primary-button" onClick={handleSubmit} disabled={loading || missing !== ''} aria-describedby="submit-status">
           {loading ? <><span className="spinner" aria-hidden="true" />Recalculating…</> : 'Recalculate'}
         </button>
-        <div id="submit-status" role="status">
+        {/* Not a live region: the knitter hears what's missing with the
+            button, and only the current stage below, not the whole list. */}
+        <div id="submit-status">
           {loading ? (
-            <ol className="stages">
+            <ol className="stages" aria-hidden="true">
               {STAGES.map((name, i) => (
                 <li key={name} className={i < stage ? 'done' : i === stage ? 'current' : ''} aria-current={i === stage ? 'step' : undefined}>
                   {name}
@@ -520,8 +551,9 @@ function App() {
           ) : (
             <p className="hint submit-hint">{missing}</p>
           )}
-          <p className="hint">{slowNote}</p>
         </div>
+        <p className="visually-hidden" role="status">{loading ? `${STAGES[stage]}…` : ''}</p>
+        <p className="hint" role="status">{slowNote}</p>
 
         {error && <div className="error-banner">{error}</div>}
       </div>
