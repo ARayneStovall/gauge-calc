@@ -126,9 +126,11 @@ const POINTER_WORDS = new Set([
 ]);
 const PAGE_CLUTTER = /\s*\b(?:https?:\/\/|www\.)[^\s()]*[^\s().,;:!?]/gi;
 // Words left hanging when a kept bracket's last words were its address:
-// "(k2, p2, see www.example.com)" reads "(k2, p2)". The first word of the
-// bracket always stays.
-const DANGLING = /(?:[\s,;:]+(?:see|visit|at|on|to|here|then|and|also|please)\b)+[\s,;:]*$/i;
+// "(k2, p2, see www.example.com)" reads "(k2, p2)". "then", "and", "also" and
+// "please" go only just before one of the pointing words, since on their own
+// they can end a real instruction: "(knit to end, then www.example.com)"
+// keeps "then". The first word of the bracket always stays.
+const DANGLING = /(?:[\s,;:]+(?:(?:then|and|also|please)[\s,;:]+)*(?:see|visit|at|here)\b)+[\s,;:]*$/i;
 
 // A kept bracket that ends in an address loses the address and the words
 // hanging before it. An address elsewhere in it is left to PAGE_CLUTTER.
