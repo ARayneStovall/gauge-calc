@@ -202,7 +202,7 @@ function App() {
       clearTimeout(timer);
     }
     // Another pattern has been chosen since.
-    if (sizesRequest.current !== request) return false;
+    if (sizesRequest.current !== request) return null;
     setSizes(found);
     // A size typed while the list couldn't be read stays only if it's listed,
     // in the list's spelling: "m" or " M" becomes "M".
@@ -212,13 +212,18 @@ function App() {
       setPreferredSize(typed => names.find(name => plain(name) === plain(typed)) ?? '');
     }
     setError(problem);
-    return true;
+    return found;
   }
 
   // The button goes while the sizes are read, so the size box takes the
   // focus once they're in, unless another pattern has been chosen meanwhile.
+  // An unreadable PDF leaves the size box disabled, and choosing another
+  // pattern is what's next.
   async function readSizesAgain(file: File) {
-    if (await readSizes(file)) setTimeout(() => sizeInput.current?.focus());
+    const found = await readSizes(file);
+    if (!found) return;
+    const next = found.status === 'unreadable' ? fileInput : sizeInput;
+    setTimeout(() => next.current?.focus());
   }
 
   function handleStsChange(event: React.ChangeEvent<HTMLInputElement>) {
