@@ -156,7 +156,11 @@ function dropAddressBrackets(text: string) {
       return `${bracket.slice(0, bracket.indexOf('('))}(${trimAddressEnd(inside)})`;
     });
   } while (text !== before);
-  return text.replaceAll(` ${DROPPED}`, '');
+  // A dropped bracket takes the space before it, so a space goes back between
+  // the words on either side: "40 sts(see www.example.com)and join" reads
+  // "40 sts and join". None goes before punctuation or at either end.
+  return text.split(` ${DROPPED}`).reduce((joined, next) =>
+    joined + (/^$|^[\s.,;:!?)\]]/.test(next) || /(?:^|\s)$/.test(joined) ? '' : ' ') + next);
 }
 
 // Stands in for the changed number while the words around it are tidied, so
