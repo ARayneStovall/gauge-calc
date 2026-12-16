@@ -35,6 +35,41 @@ test("letters that aren't a list of sizes are ignored", () => {
     assert.equal(position("Sizes: 140 cm x 24 cm sample", "1"), null);
 });
 
+test("square brackets group sizes, and a note before the list is skipped", () => {
+    // Simple Summer Tweed.
+    const text = "Finished Sizes: (Intended to fit with some positive ease. Please also refer to schematic on the last page.) XS (S M L) [XL XXL XXXL] chest/bust (inches): 32 36 40";
+    assert.deepEqual(resolveSizePosition(text, "XL")?.labels, ["XS", "S", "M", "L", "XL", "XXL", "XXXL"]);
+    assert.equal(position(text, "XL"), 5);
+    // A bracket of sizes straight after the keyword is still the list.
+    assert.deepEqual(resolveSizePosition("Sizes: (S, M, L) To fit", "M")?.labels, ["S", "M", "L"]);
+});
+
+test("sizes named by a measurement can have decimals", () => {
+    // Metropolis.
+    const text = "by: Tanis Lavallée Sizes 31 (33.25, 36, 38.5, 41.25, 45.25)  [48, 52, 56, 60, 64]\" circumfer- ence at bust. Sample shown is size 36\u201d worn";
+    assert.deepEqual(resolveSizePosition(text, "36")?.labels, ["31", "33.25", "36", "38.5", "41.25", "45.25", "48", "52", "56", "60", "64"]);
+    assert.equal(position(text, "38.5"), 4);
+    // A decimal doesn't start a list.
+    assert.equal(resolveSizePosition("needle size 4.5 (5) mm", "5")?.labels.length ?? 0, 0);
+});
+
+test("sizes named in words count when the instructions use lists that long", () => {
+    // Winter Light Hat.
+    const intro = "SIZES For help choosing a hat size, check out our guide on How to Knit the Right Hat Size! Baby (Toddler, Kid, Adult Small/Medium, Adult Large) To fit actual head circumference of 14\u201316 (16\u201318, 18\u201320, 20\u201322, 22\u201324) inches.";
+    const body = " Cast on 72 (80, 88, 96, 104) stitches. Work 6 (6, 8, 8, 10) rounds.";
+    assert.deepEqual(sizesToChooseFrom(intro + body, "Adult"), ["Baby", "Toddler", "Kid", "Adult Small/Medium", "Adult Large"]);
+    assert.equal(position(intro + body, "Kid"), 3);
+    assert.equal(position(intro + body, "adult large"), 5);
+    // Without lists of five sizes in the instructions, the words are just words.
+    assert.equal(resolveSizePosition(intro, "Kid"), null);
+});
+
+test("2L is a size", () => {
+    // Drops 92994.
+    const text = "SIZES XXS (XS, S, M, L, XL, 2L, 3XL, 4XL) POSITIVE EASE Approx";
+    assert.deepEqual(resolveSizePosition(text, "2L")?.labels, ["XXS", "XS", "S", "M", "L", "XL", "2L", "3XL", "4XL"]);
+});
+
 test("the usual sizes still work, and 2XL is XXL", () => {
     const text = "Sizes: XS (S, M, L, XL, XXL) To fit";
     assert.deepEqual(["XS", "M", "XXL", "2XL"].map(size => position(text, size)), [1, 3, 6, 6]);

@@ -41,7 +41,8 @@ export interface SubsetClause {
 // real list) and fell back to a longer but wrong run elsewhere in the text
 // (the "To Fit Bust" measurement numbers) — SM/ML were previously only
 // recognized by the separate prose-list strategy below, not this one.
-const SIZE_LABEL_REGEX = /^(?:\d{1,2}|X{0,3}S|M|X{0,3}L|\d{1,2}X{1,2}L|SM|ML)$/i;
+// Some patterns shorten 2XL to 2L ("XXS (XS, S, M, L, XL, 2L, 3XL, 4XL)").
+const SIZE_LABEL_REGEX = /^(?:\d{1,2}|X{0,3}S|M|X{0,3}L|\d{1,2}X{0,2}L|SM|ML)$/i;
 
 // pdfjs occasionally splits one word across two text items with a stray space
 // in between (the same font-kerning artifact documented in extractStampText.ts),
@@ -50,7 +51,12 @@ const SIZE_LABEL_REGEX = /^(?:\d{1,2}|X{0,3}S|M|X{0,3}L|\d{1,2}X{1,2}L|SM|ML)$/i
 const SIZE_KEYWORD_REGEX = /\bs\s*i\s*z\s*e\s*s?\b/gi;
 
 function extractLabelRun(windowText: string): string[] {
-    const stripped = windowText.replace(/[()]/g, " ");
+    // Square brackets group sizes the same way round ones do ("XS (S M L) [XL
+    // XXL XXXL]"). A note in brackets right after the keyword is prose, not
+    // sizes: "Sizes: (Intended to fit with some positive ease.) XS (S M L)".
+    const stripped = windowText
+        .replace(/^\s*:?\s*\((?=[^()]*[a-z]{3})[^()]{0,250}\)/, " ")
+        .replace(/[()[\]]/g, " ");
     const tokens = stripped.split(/[,\s/]+/).filter(Boolean);
     const labels: string[] = [];
     let skipped = 0;
@@ -59,11 +65,18 @@ function extractLabelRun(windowText: string): string[] {
     // that slipped past extractPatternText, or vice versa) shouldn't be
     // able to extend or contaminate a list of the other kind.
     let runIsNumeric: boolean | null = null;
-    for (const token of tokens) {
+    for (const rawToken of tokens) {
+        // Sizes named by a measurement can end in an inch mark, which ends the
+        // list ("31 (33.25, 36) [48, 52]\" at bust").
+        const token = rawToken.replace(/["”″]$/, "");
         const isNumeric = /^\d+$/.test(token);
-        if (SIZE_LABEL_REGEX.test(token) && (runIsNumeric === null || runIsNumeric === isNumeric)) {
+        // Once a list of numbers has started, it can go on in decimals
+        // ("31 (33.25, 36, 38.5)"). A decimal can't start one: "4.5 mm".
+        const isMeasurement: boolean = runIsNumeric === true && /^\d{1,2}\.\d{1,2}$/.test(token);
+        if (isMeasurement || (SIZE_LABEL_REGEX.test(token) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
             labels.push(token);
-            runIsNumeric = isNumeric;
+            runIsNumeric = isMeasurement || isNumeric;
+            if (token !== rawToken) break;
         } else if (labels.length === 0 && skipped < 6) {
             // Tolerate a few leading non-label tokens (e.g. "&", "FINISHED",
             // "MEASUREMENTS", or a stray "Si"/"ze" fragment from a second,
@@ -213,6 +226,27 @@ function findNamedSizeLabelList(patternText: string): string[] | null {
     return best.length >= 2 ? best : null;
 }
 
+// Sizes named in words, close after "size": "SIZES ... Baby (Toddler, Kid,
+// Adult Small/Medium, Adult Large) To fit". Words like these could be any
+// prose, so a list only counts when the instructions print size lists of the
+// same length (see isUsedInPattern). Tried after every other strategy.
+const WORD_SIZE_REGEX = /([A-Z][A-Za-z/-]*(?: [A-Z][A-Za-z/-]*){0,2}) ?\(([^()]{3,160})\)/g;
+const WORD_SIZE_LABEL = /^[A-Z][A-Za-z/-]*(?: [A-Za-z/-]+){0,2}$/;
+
+function findWordSizeLabelList(patternText: string): string[] | null {
+    SIZE_KEYWORD_REGEX.lastIndex = 0;
+    for (const keyword of patternText.matchAll(SIZE_KEYWORD_REGEX)) {
+        const start = keyword.index + keyword[0].length;
+        const window = patternText.slice(start, start + 300);
+        for (const match of window.matchAll(WORD_SIZE_REGEX)) {
+            const labels = [match[1]!, ...match[2]!.split(",").map(label => label.trim())];
+            if (labels.length < 3 || !labels.every(label => WORD_SIZE_LABEL.test(label))) continue;
+            if (isUsedInPattern(patternText, labels.length)) return labels;
+        }
+    }
+    return null;
+}
+
 // One spelling for the same size: "6 months" and "6 Month", "newborn" and "NB",
 // "2XL" and "XXL", "size E" and "E".
 function normalizeLabel(label: string): string {
@@ -244,7 +278,7 @@ function findSizeList(patternText: string): SizeList | null {
     const proseResult = findProseSizeLabelList(patternText);
     const known = proseResult?.labels ?? findSizeLabelList(patternText) ?? findMeasurementTableLabelList(patternText);
     if (known) return { labels: known, categoryMarkers: proseResult?.categoryMarkers, named: false };
-    const named = findNamedSizeLabelList(patternText);
+    const named = findNamedSizeLabelList(patternText) ?? findWordSizeLabelList(patternText);
     return named && { labels: named, named: true };
 }
 

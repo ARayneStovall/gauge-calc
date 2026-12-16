@@ -40,6 +40,21 @@ const NUMBER_TOKEN = /\d+(?:\.\d+)?(?:st|nd|rd|th)?/y;
 // they count toward the list's length and alignment.
 const PLACEHOLDER_TOKEN = /(?:-|–|X)(?![\w-])/y;
 const SEPARATOR = /[\s,()[\]]*/y;
+// Inside brackets, some patterns separate sizes with slashes instead of commas:
+// "CO 202 (242 / 242 / 282 / 282), 322 (362 / 402 / 402 / 442) sts".
+const SLASH_SEPARATOR = /\s*\/\s*/y;
+
+// How many brackets are still open after these separators.
+function openBrackets(separators: string[]): number {
+    let depth = 0;
+    for (const separator of separators) {
+        for (const char of separator) {
+            if (char === "(" || char === "[") depth++;
+            else if ((char === ")" || char === "]") && depth > 0) depth--;
+        }
+    }
+    return depth;
+}
 
 function readToken(text: string, at: number): { text: string; isNumber: boolean } | null {
     NUMBER_TOKEN.lastIndex = at;
@@ -73,8 +88,10 @@ export function findSizeListSlots(text: string): Map<number, SizeListSlot> {
             if (!token) break;
             tokens.push({ start: at, ...token });
             at += token.text.length;
+            SLASH_SEPARATOR.lastIndex = at;
+            const slash = openBrackets(separators) + (precededByOpenBracket(text, start.index) ? 1 : 0) > 0 ? SLASH_SEPARATOR.exec(text) : null;
             SEPARATOR.lastIndex = at;
-            const separator = SEPARATOR.exec(text)![0];
+            const separator = slash ? slash[0] : SEPARATOR.exec(text)![0];
             const next = separator ? readToken(text, at + separator.length) : null;
             if (!next) break;
             separators.push(separator);
@@ -118,12 +135,14 @@ export function findSizeListSlots(text: string): Map<number, SizeListSlot> {
 
     // Some patterns separate sizes with slashes instead ("cast on
     // 120/130/140/150/160 sts"). Three or more numbers are required, since
-    // two is usually a fraction ("1/2 inch").
+    // two is usually a fraction ("1/2 inch"). Slashes inside a bracketed list
+    // were read with it above.
     const slashListRegex = /(?<![\d./])\d+(?:\.\d+)?(?:\s*\/\s*\d+(?:\.\d+)?){2,}(?![\d/])/g;
     let slashList: RegExpExecArray | null;
     while ((slashList = slashListRegex.exec(text)) !== null) {
         const numbers = [...slashList[0].matchAll(/\d+(?:\.\d+)?/g)];
         const listStart = slashList.index;
+        if (numbers.some(number => (slots.get(listStart + number.index!)?.length ?? 0) > numbers.length)) continue;
         const listEnd = slashList.index + slashList[0].length;
         numbers.forEach((number, i) => {
             slots.set(listStart + number.index!, { slot: i + 1, length: numbers.length, listStart, listEnd });
