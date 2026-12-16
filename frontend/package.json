@@ -10,7 +10,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node --test test/*.test.ts",
+    "test": "tsc -p tsconfig.test.json && node --test test/*.test.ts",
     "preview": "vite preview"
   },
   "dependencies": {
