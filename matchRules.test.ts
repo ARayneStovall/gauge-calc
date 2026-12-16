@@ -56,6 +56,27 @@ test("size lists: slash-separated", () => {
     assert.deepEqual(accepted("pick up 94/98/104/108/112 sts", "104", "stitches", sizes(2, 5)), []);
 });
 
+test("size lists: slashes inside brackets", () => {
+    // Ananke and Pleione: two groups of sizes, slashes between the bracketed ones.
+    assert.deepEqual(slotsOf("Hem CO 202 (242 / 242 / 282 / 282), 322 (362 / 402 / 402 / 442) sts"),
+        ["202@1/10", "242@2/10", "242@3/10", "282@4/10", "282@5/10", "322@6/10", "362@7/10", "402@8/10", "402@9/10", "442@10/10"]);
+    assert.deepEqual(slotsOf("CO 8 (6 / 7 / 9 / 12 / 11), 13 (15 / 15 / 17 / 17 / 21) sts, rm, k3").length, 12);
+    assert.deepEqual(slotsOf("(120/130/140) sts"), ["120@1/3", "130@2/3", "140@3/3"]);
+    // Outside brackets a slash still doesn't join a list, and a fraction after one stays out.
+    assert.deepEqual(slotsOf("k2 (3, 4) sts, then 1/2 inch"), ["2@1/3", "3@2/3", "4@3/3"]);
+    assert.deepEqual(slotsOf("rounds 1 / 2 then 6 (7) sts"), ["6@1/2", "7@2/2"]);
+    // A fraction inside the brackets, or after a bracket that has closed, reads as it always did.
+    assert.deepEqual(slotsOf("measures 7 (7 1/2, 8, 8 1/2) inches"), ["7@1/3", "7@2/3", "1@3/3"]);
+    assert.deepEqual(slotsOf("(6) 1/2 inch"), ["6@1/2", "1@2/2"]);
+    assert.deepEqual(slotsOf("(6 / 7 / 8) sts, then 1/2 inch"), ["6@1/3", "7@2/3", "8@3/3"]);
+    // Dashes for sizes a line skips count toward the run (Ananke, Pleione).
+    assert.deepEqual(slotsOf("*k25 (- / 30 / - / 14), 40 (- / - / 67 / -), m1L*"), ["25@1/10", "30@3/10", "14@5/10", "40@6/10", "67@9/10"]);
+    assert.equal(slotsOf("a total of 7 (5 / 5 / 5 / 3 / 2), 2 (2 / - / - / - / -) times").length, 8);
+    // Two numbers with a spaced slash are prose or a fraction, not sizes.
+    assert.deepEqual(slotsOf("Knit a cropped (3 / 4 length) sleeve."), []);
+    assert.deepEqual(slotsOf("measures 7 (7 1 / 2, 8) inches"), ["7@1/3", "7@2/3", "1@3/3"]);
+});
+
 test("size lists: numbers without brackets aren't lists", () => {
     assert.deepEqual(slotsOf("Repeat rounds 1 & 2 until 12 sts remain. 22 sts x 31 rows = 10 cm"), []);
 });
