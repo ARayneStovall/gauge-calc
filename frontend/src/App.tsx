@@ -163,10 +163,11 @@ function App() {
   }, []);
 
   // A file let go outside the drop area would otherwise be opened by the
-  // browser in this tab, losing the form. Those drops are ignored.
+  // browser in this tab, losing the form. Those drops are ignored. Dragged
+  // text isn't a file, so it can still go into a box.
   useEffect(() => {
     const ignoreDrop = (event: DragEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || !event.dataTransfer?.types.includes('Files')) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
     };
@@ -501,11 +502,11 @@ function App() {
           <div className="field-row">
             <div className="field">
               <label htmlFor="sts-input">Stitches</label>
-              <input id="sts-input" type="number" min="0" placeholder="e.g. 22" value={knitterGaugeSts} disabled={loading} onChange={handleStsChange} />
+              <input id="sts-input" type="number" min="0" step="any" placeholder="e.g. 22" value={knitterGaugeSts} disabled={loading} onChange={handleStsChange} />
             </div>
             <div className="field">
               <label htmlFor="row-input">Rows</label>
-              <input id="row-input" type="number" min="0" placeholder="e.g. 30" value={knitterGaugeRow} disabled={loading} onChange={handleRowChange} />
+              <input id="row-input" type="number" min="0" step="any" placeholder="e.g. 30" value={knitterGaugeRow} disabled={loading} onChange={handleRowChange} />
             </div>
           </div>
           <details className="gauge-help">
