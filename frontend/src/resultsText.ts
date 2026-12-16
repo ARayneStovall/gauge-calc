@@ -114,6 +114,10 @@ const BRACKETED = /\s*\(([^()]*)\)/g;
 const DROPPED = '\u0000';
 const ADDRESS = /(?:https?:\/\/|www\.)/i;
 const isAddress = (text: string) => ADDRESS.test(text) || text.includes(DROPPED);
+// One word is an address only if it is one, or is a dropped bracket's mark on
+// its own: in "(see (www.example.com)rows)" the mark sticks to "rows", which
+// is a pattern word.
+const isAddressWord = (word: string) => ADDRESS.test(word) || word === DROPPED;
 // A bracket goes whole only if it starts with one of these and its other
 // words are all POINTER_WORDS. "(or more, see www.example.com)" starts with a
 // pattern word, so it stays.
@@ -136,8 +140,8 @@ const DANGLING = /(?:[\s,;:]+(?:(?:then|and|also|please)[\s,;:]+)*(?:see|visit|a
 // hanging before it. An address elsewhere in it is left to PAGE_CLUTTER.
 function trimAddressEnd(inside: string) {
   const words = inside.trim().split(/\s+/);
-  if (!isAddress(words[words.length - 1])) return inside;
-  while (words.length > 0 && isAddress(words[words.length - 1])) words.pop();
+  if (!isAddressWord(words[words.length - 1])) return inside;
+  while (words.length > 0 && isAddressWord(words[words.length - 1])) words.pop();
   return words.join(' ').replace(DANGLING, '').replace(/[\s,;:]+$/, '');
 }
 
@@ -149,7 +153,7 @@ function dropAddressBrackets(text: string) {
     text = text.replace(BRACKETED, (bracket, inside: string) => {
       if (!isAddress(inside)) return bracket;
       const words = inside.split(/\s+/)
-        .filter(word => !isAddress(word))
+        .filter(word => !isAddressWord(word))
         .map(word => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''))
         .filter(word => word);
       const onlyPoints = words.length === 0
