@@ -14,6 +14,11 @@ const SIZES_TIMEOUT_MS = 90000;
 const STILL_WORKING_AFTER_MS = 25000;
 const RETRY_AFTER_MS = 2000;
 
+// The steps shown while recalculating. The server doesn't report its progress,
+// so each step starts at about the time it usually does (a 20-second run).
+const STAGES = ['Reading your pattern', 'Working out the new numbers', 'Putting them on your PDF'];
+const STAGE_TIMES_MS = [7000, 16000];
+
 // What's known about the chosen pattern's sizes. "unknown" is a pattern with no
 // size list that can be read, or (`unreached`) a server that couldn't be asked:
 // either way the knitter can type a size instead.
@@ -136,9 +141,13 @@ function App() {
 
   const [sizes, setSizes] = useState<Sizes>({ status: 'none' });
   const sizesRequest = useRef<AbortController | null>(null);
+  const [isDraggingOver, setIsDraggingOver] = useState(false);
 
   const isStillReading = useLongerThan(sizes.status === 'reading', STILL_READING_AFTER_MS);
   const isSlow = useLongerThan(loading, STILL_WORKING_AFTER_MS);
+  const isPastFirstStage = useLongerThan(loading, STAGE_TIMES_MS[0]);
+  const isPastSecondStage = useLongerThan(loading, STAGE_TIMES_MS[1]);
+  const stage = isPastSecondStage ? 2 : isPastFirstStage ? 1 : 0;
 
   // Back from a results screen shows the form as the knitter left it, and
   // Forward shows the results again.
@@ -153,13 +162,68 @@ function App() {
     return () => window.removeEventListener('popstate', onHistory);
   }, []);
 
+  // A file let go outside the drop area would otherwise be opened by the
+  // browser in this tab, losing the form. Those drops are ignored. Dragged
+  // text isn't a file, so it can still go into a box.
+  useEffect(() => {
+    const ignoreDrop = (event: DragEvent) => {
+      if (event.defaultPrevented || !event.dataTransfer?.types.includes('Files')) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+    };
+    window.addEventListener('dragover', ignoreDrop);
+    window.addEventListener('drop', ignoreDrop);
+    return () => {
+      window.removeEventListener('dragover', ignoreDrop);
+      window.removeEventListener('drop', ignoreDrop);
+    };
+  }, []);
+
   // Starts waking the server while the knitter finds their pattern.
   useEffect(() => {
     fetch(API_URL).catch(() => {});
   }, []);
 
   function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0] ?? null;
+    choosePattern(event.target.files?.[0] ?? null);
+  }
+
+  // A file dropped on the drop area. The input's `accept` doesn't apply to a
+  // drop, so anything that isn't a PDF is turned away here.
+  function handleDrop(event: React.DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setIsDraggingOver(false);
+    if (loading) return;
+    const dropped = [...event.dataTransfer.files];
+    if (dropped.length === 0) return;
+    // Of several files, the first PDF.
+    const file = dropped.find(f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name));
+    if (!file) {
+      const name = dropped.length === 1 ? `"${dropped[0].name}" isn't a PDF` : "None of those files is a PDF";
+      setError(`${name}. Choose your pattern's PDF.`);
+      return;
+    }
+    // Put in the input too, so it holds the same one file a chosen one would.
+    if (fileInput.current) {
+      const one = new DataTransfer();
+      one.items.add(file);
+      fileInput.current.files = one.files;
+    }
+    choosePattern(file);
+  }
+
+  // Moving over the icon or text inside the drop area isn't leaving it.
+  function handleDragLeave(event: React.DragEvent<HTMLLabelElement>) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+    setIsDraggingOver(false);
+  }
+
+  function handleDragOver(event: React.DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    if (!loading) setIsDraggingOver(true);
+  }
+
+  function choosePattern(file: File | null) {
     setPdfFile(file);
     setPreferredSize('');
     setError(null);
@@ -347,7 +411,6 @@ function App() {
   // Any size can be tried when the knitter types it; a list needs a second size.
   const canChangeSize = sizes.status === 'unknown' || (sizes.status === 'listed' && sizes.names.length > 1);
 
-  const hasGauge = Number(knitterGaugeSts) > 0 && Number(knitterGaugeRow) > 0;
   const isSizeReady = sizes.status === 'unknown' || (sizes.status === 'listed' && preferredSize !== '');
 
   let sizeHint = '';
@@ -356,9 +419,28 @@ function App() {
     ? "We couldn't get your pattern's sizes just now. Try again, or type your size. If your pattern has only one, leave this blank."
     : "We couldn't find a list of sizes. If your pattern has more than one, type yours. If not, leave this blank.";
 
-  let progress = '';
-  if (loading) progress = isSlow ? 'Still working. Long patterns take a little longer.' : 'Reading your pattern and working out the new numbers.';
-  if (isRetrying) progress = 'We lost the connection, so we\'re trying again. This can take another minute.';
+  const hasSts = Number(knitterGaugeSts) > 0;
+  const hasRows = Number(knitterGaugeRow) > 0;
+
+  // Why the button can't be pressed yet, in the form's order.
+  let missing = '';
+  if (pdfFile === null) missing = 'Choose your pattern to continue.';
+  else if (sizes.status === 'unreadable') missing = 'Choose another pattern to continue.';
+  else if (!hasSts && !hasRows) missing = 'Add your gauge to continue.';
+  else if (!hasSts) missing = 'Add your stitches to continue.';
+  else if (!hasRows) missing = 'Add your rows to continue.';
+  else if (sizes.status === 'reading') missing = 'Finding your pattern’s sizes…';
+  else if (!isSizeReady) missing = 'Choose your size to continue.';
+
+  let slowNote = '';
+  if (loading && isSlow) slowNote = 'Still working. Long patterns take a little longer.';
+  if (isRetrying) slowNote = 'We lost the connection, so we\'re trying again. This can take another minute.';
+
+  let fileStatus = 'PDF with text you can select, up to 20MB';
+  if (sizes.status === 'reading') fileStatus = 'Finding the sizes…';
+  if (sizes.status === 'listed') fileStatus = sizes.names.length === 1 ? '1 size found' : `${sizes.names.length} sizes found`;
+  if (sizes.status === 'unknown') fileStatus = 'Ready';
+  if (sizes.status === 'unreadable') fileStatus = 'We can’t read this one';
 
   return (
     <>
@@ -370,28 +452,71 @@ function App() {
     )}
     {/* Hidden rather than removed, so the chosen PDF stays chosen. */}
     <div className="page" hidden={view.kind !== 'form'}>
-      <div className="card">
+      <div className="intro">
         <h1>gaugeCalc</h1>
-        <p className="subtitle">Upload a pattern PDF and your gauge to get the stitch and row counts recalculated for you.</p>
+        <p className="tagline">Your knitting pattern, recalculated for your gauge.</p>
+        {/* What comes back, before anything is uploaded. */}
+        <figure className="example">
+          <div className="example-page" aria-hidden="true">
+            <p className="example-line">Cast on <s>88</s> <span className="example-new">80</span> stitches.</p>
+            <p className="example-gauge">Gauge 22 sts <span>→</span> 20 sts per 4 in</p>
+          </div>
+          <figcaption>
+            You get the same PDF back, with the new numbers in red over the old ones: here, 88 stitches become 80 at a looser gauge.
+          </figcaption>
+        </figure>
+      </div>
 
-        <div className="field">
-          <label htmlFor="pdf-input">Pattern PDF</label>
-          <input id="pdf-input" ref={fileInput} type="file" accept="application/pdf" disabled={loading} onChange={handleFileChange} />
+      <div className="card">
+        <div className="step">
+          <h2 className="step-title"><span className="step-number" aria-hidden="true">1</span>Your pattern</h2>
+          <label
+            htmlFor="pdf-input"
+            className={`dropzone${isDraggingOver ? ' dragging' : ''}${pdfFile ? ' chosen' : ''}${loading ? ' disabled' : ''}`}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+          >
+            <input id="pdf-input" className="visually-hidden" ref={fileInput} type="file" accept="application/pdf" disabled={loading} onChange={handleFileChange} />
+            <svg className="dropzone-icon" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {pdfFile
+                ? <><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="M9 14l2 2 4-4" /></>
+                : <><path d="M12 16V4" /><path d="M7 9l5-5 5 5" /><path d="M5 20h14" /></>}
+            </svg>
+            {pdfFile ? (
+              <span className="dropzone-text">
+                <strong className="file-chosen">{pdfFile.name}</strong>
+                <span className="dropzone-sub">{fileStatus} · <span className="dropzone-link">Choose another</span></span>
+              </span>
+            ) : (
+              <span className="dropzone-text">
+                <strong><span className="dropzone-link">Choose a PDF</span> or drop it here</strong>
+                <span className="dropzone-sub">{fileStatus}</span>
+              </span>
+            )}
+          </label>
         </div>
 
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor="sts-input">Stitches <span className="unit">per 4 in / 10 cm</span></label>
-            <input id="sts-input" type="number" placeholder="e.g. 22" value={knitterGaugeSts} disabled={loading} onChange={handleStsChange} />
+        <div className="step">
+          <h2 className="step-title"><span className="step-number" aria-hidden="true">2</span>Your gauge <span className="unit">over 4 in / 10 cm</span></h2>
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="sts-input">Stitches</label>
+              <input id="sts-input" type="number" min="0" step="any" placeholder="e.g. 22" value={knitterGaugeSts} disabled={loading} onChange={handleStsChange} />
+            </div>
+            <div className="field">
+              <label htmlFor="row-input">Rows</label>
+              <input id="row-input" type="number" min="0" step="any" placeholder="e.g. 30" value={knitterGaugeRow} disabled={loading} onChange={handleRowChange} />
+            </div>
           </div>
-          <div className="field">
-            <label htmlFor="row-input">Rows <span className="unit">per 4 in / 10 cm</span></label>
-            <input id="row-input" type="number" placeholder="e.g. 30" value={knitterGaugeRow} disabled={loading} onChange={handleRowChange} />
-          </div>
+          <details className="gauge-help">
+            <summary>How do I measure my gauge?</summary>
+            <p>Knit a swatch at least 6 in (15 cm) square in the yarn and needles you’ll use, then wash and dry it the way you will the finished piece. Lay it flat and count the stitches across 4 in (10 cm), then the rows up 4 in. Count half stitches too: 21.5 is fine.</p>
+          </details>
         </div>
 
-        <div className="field">
-          <label htmlFor="size-input">Size you're making</label>
+        <div className="step">
+          <h2 className="step-title"><span className="step-number" aria-hidden="true">3</span><label htmlFor="size-input">Size you’re making</label></h2>
           {sizes.status === 'unknown' ? (
             <input id="size-input" ref={sizeInput} type="text" placeholder="e.g. M, 3 or 6-12 mo" value={preferredSize} disabled={loading} aria-describedby="size-hint" onChange={handlePreferredSizeChange} />
           ) : (
@@ -410,10 +535,26 @@ function App() {
           )}
         </div>
 
-        <button className="primary-button" onClick={handleSubmit} disabled={loading || pdfFile === null || !hasGauge || !isSizeReady}>
-          {loading ? 'Recalculating…' : 'Recalculate'}
+        <button className="primary-button" onClick={handleSubmit} disabled={loading || missing !== ''} aria-describedby="submit-status">
+          {loading ? <><span className="spinner" aria-hidden="true" />Recalculating…</> : 'Recalculate'}
         </button>
-        <p className="hint" role="status">{progress}</p>
+        {/* Not a live region: the knitter hears what's missing with the
+            button, and only the current stage below, not the whole list. */}
+        <div id="submit-status">
+          {loading ? (
+            <ol className="stages" aria-hidden="true">
+              {STAGES.map((name, i) => (
+                <li key={name} className={i < stage ? 'done' : i === stage ? 'current' : ''} aria-current={i === stage ? 'step' : undefined}>
+                  {name}
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="hint submit-hint">{missing}</p>
+          )}
+        </div>
+        <p className="visually-hidden" role="status">{loading ? `${STAGES[stage]}…` : ''}</p>
+        <p className="hint" role="status">{slowNote}</p>
 
         {error && <div className="error-banner">{error}</div>}
       </div>

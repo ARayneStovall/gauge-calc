@@ -36,9 +36,21 @@ body {
 
 /* Holds the form's space so the text below it doesn't jump when React loads.
    Just short of the full screen, so the first heading below shows, but never
-   less than the form needs on a phone (about 575px). */
+   less than the page needs: about 780px beside the introduction, 920px under
+   it on a phone or a tablet held upright. */
 #root {
-  min-height: max(576px, calc(100svh - 120px));
+  min-height: max(780px, calc(100svh - 120px));
+}
+
+@media (max-width: 860px) {
+  #root {
+    min-height: max(920px, calc(100svh - 120px));
+  }
+}
+
+/* Only the form needs the room: a short results screen has none of it. */
+#root:has(.results) {
+  min-height: 0;
 }
 
 body {
