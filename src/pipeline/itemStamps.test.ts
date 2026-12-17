@@ -2,8 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildShapingTargets } from "./shaping.js";
-import { buildToeTargets, findItemStamps } from "./extractStampText.js";
+import { buildToeTargets } from "./sockTargets.js";
 import { computeSectionRanges } from "./sectionRanges.js";
+import { findItemStamps } from "./extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 
 const contextFor = (patternText: string, position: number, totalSizes: number): MatchContext =>

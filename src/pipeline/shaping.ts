@@ -3,8 +3,8 @@ import type { SectionRanges, ShapingOffsets, Target, WorkingSection, WorkingShap
 import { LONGEST_KEPT_INTERVAL, type ShapingPhaseOut, fitShaping, ordinal, rescaleCount } from "../rules/rescale.js";
 import type { Gauge } from "../patterns/heelTurn.js";
 import type { MatchContext } from "../rules/matchRules.js";
-import { toeEnds } from "./extractStampText.js";
 import { REPEAT_REACH, findPrintedOffset, findPrintedOffsets, isPrintedInRange } from "./printedNumbers.js";
+import { toeEnds } from "./sockTargets.js";
 
 // Ties a section's shaping to the section before it when the pattern writes out
 // the first round and counts it in the total: cast on 48, "you should now have
