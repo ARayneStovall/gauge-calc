@@ -59,11 +59,15 @@ export function fallbackWidth(measure: (text: string) => number): (char: string)
     return char => {
         try {
             return measure(char === "\uFFFD" ? " " : char);
-        } catch {
+        } catch (error) {
+            // Anything else is a real failure, not a symbol it can't draw.
+            if (!(error instanceof Error && /cannot encode/i.test(error.message))) throw error;
             return measure("M");
         }
     };
 }
+
+const SYMBOLS = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 // The x offset of every character boundary in a text run, from 0 to the run's
 // true width. Whatever the glyph widths leave over is spread across the
@@ -72,14 +76,19 @@ export function fallbackWidth(measure: (text: string) => number): (char: string)
 // page's own font has no width for. `repeats` is how many spaces were drawn
 // for each one (see spacesDrawn).
 export function characterEdges(str: string, runWidth: number, fontSize: number, glyphs: Map<string, number> | undefined, fallback: (char: string) => number, repeats: number[] = []): number[] {
-    // An emoji is two characters in the text, so it gets two edges: the first
-    // takes its whole width and the second none.
-    const chars = [...str].flatMap(char => char.length === 1 ? [char] : char.split(""));
-    const widths = [...str].flatMap(char => {
+    // Some symbols are several characters in the text: an emoji's two halves,
+    // a heart with its emoji style mark, emoji joined into one, a letter and a
+    // separate accent. The first character takes the width of the symbol's
+    // first part (and its share of any letter spacing), the rest none.
+    const chars = str.split("");
+    const widths = Array<number>(chars.length).fill(0);
+    const firsts = new Set<number>();
+    for (const { segment, index } of SYMBOLS.segment(str)) {
+        const char = String.fromCodePoint(segment.codePointAt(0)!);
         const width = glyphs?.get(char) ?? (char === " " ? glyphs?.get(" ") : undefined);
-        const measured = width !== undefined ? width * fontSize / 1000 : fallback(char);
-        return [measured, ...Array<number>(char.length - 1).fill(0)];
-    });
+        widths[index] = width !== undefined ? width * fontSize / 1000 : fallback(char);
+        firsts.add(index);
+    }
     const total = widths.reduce((sum, w) => sum + w, 0);
     const spaces = chars.filter(char => char === " ").length;
     let leftover = runWidth - total;
@@ -95,7 +104,7 @@ export function characterEdges(str: string, runWidth: number, fontSize: number, 
 
     const edges = [0];
     chars.forEach((char, i) => {
-        const share = intoSpaces ? (char === " " ? leftover / spaces : 0) : leftover / chars.length;
+        const share = intoSpaces ? (char === " " ? leftover / spaces : 0) : firsts.has(i) ? leftover / firsts.size : 0;
         edges.push(edges[i]! + widths[i]! + share);
     });
     return edges;
