@@ -49,6 +49,9 @@ export async function prompting(context: string, preferredSizeLabel: string = "3
         },
     }));
     const parsed = GaugeSchema.parse(JSON.parse(response.text ?? ""));
-    console.log(JSON.stringify(parsed, null, 2));
+    // Off on the live server, so what Gemini read from a knitter's pattern
+    // doesn't end up in the hosting logs (the site's privacy note says
+    // nothing is kept).
+    if (process.env.DEBUG === "1") console.log(JSON.stringify(parsed, null, 2));
     return parsed;
 }
