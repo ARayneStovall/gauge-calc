@@ -407,6 +407,21 @@ function App() {
     setTimeout(() => fileInput.current?.focus());
   }
 
+  // Scrolls to the steps under the form without changing the address. A
+  // followed #how would add a history entry, and its popstate would show
+  // the form from the top; Safari may run that after scrolling, undoing it.
+  function showHowItWorks(event: React.MouseEvent<HTMLAnchorElement>) {
+    // Cmd-, Ctrl- or Shift-click still opens it in a new tab or window.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    const how = document.getElementById('how');
+    if (!how) return;
+    event.preventDefault();
+    how.scrollIntoView();
+    // The heading, so a screen reader names where it went and the keyboard
+    // carries on from there, as following the link would.
+    document.getElementById('how-heading')?.focus({ preventScroll: true });
+  }
+
   const leaving: Leaving = { onChange: changeSizeOrGauge, onStartAgain: chooseAnotherPattern };
 
   // Any size can be tried when the knitter types it; a list needs a second size.
@@ -449,7 +464,7 @@ function App() {
       <span className="brand">gauge<span>Calc</span></span>
       <nav className="site-nav" aria-label="gaugeCalc">
         {view.kind === 'form' ? (
-          <a href="#how">How it works</a>
+          <a href="#how" onClick={showHowItWorks}>How it works</a>
         ) : (
           <>
             <button type="button" className="text-button" onClick={leaving.onChange}>Change size or gauge</button>
