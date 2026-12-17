@@ -1,7 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
-import { keepOnlyPrintedRowCounts } from "../extractStampText.js";
+import { keepOnlyPrintedRowCounts } from "../dist/pipeline/extractStampText.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
