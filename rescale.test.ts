@@ -2,7 +2,7 @@
 // `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rescaleCount, roundToValidCount } from "./rescale.js";
+import { ordinal, rescaleCount, roundToValidCount } from "./rescale.js";
 
 test("rounds to the nearest count, not always up", () => {
     assert.equal(roundToValidCount(87.4, 1, 0, "", "stitches"), 87);
@@ -49,4 +49,14 @@ test("a gauge that's missing gives 0, not Infinity", () => {
     assert.equal(rescaleCount(0, 28, 24, 1, "", "rows"), 0);
     assert.equal(rescaleCount(20, 0, 24, 1, "", "rows"), 0);
     assert.equal(rescaleCount(NaN, 28, 24, 1, "", "rows"), 0);
+});
+
+test("ordinal endings match the copies yoke.ts and ribRaglan.ts used to keep", () => {
+    const yokeCopy = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+    const ribCopy = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+    for (let n = 0; n <= 1000; n++) {
+        assert.equal(ordinal(n), yokeCopy(n));
+        assert.equal(ordinal(n), ribCopy(n));
+    }
+    assert.deepEqual([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 111, 112].map(ordinal), ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "111th", "112th"]);
 });

@@ -1,7 +1,8 @@
 // Placing a new number over an old one. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { characterEdges, layoutStamp, placeInMargin, placeNote, spacesDrawn } from "./stampLayout.js";
+import { PDFDocument, StandardFonts } from "pdf-lib";
+import { characterEdges, fallbackWidth, layoutStamp, placeInMargin, placeNote, spacesDrawn } from "./stampLayout.js";
 
 // A font whose digits are 600 wide, with narrow punctuation.
 const FONT = new Map<string, number>([..."0123456789"].map(d => [d, 600] as [string, number]));
@@ -47,6 +48,77 @@ test("text that's on the page twice gets the spaces of its own line", () => {
 
 test("a character the font has no width for uses the fallback", () => {
     assert.deepEqual(characterEdges("1x", 10, 10, FONT, () => 4), [0, 6, 10]);
+});
+
+test("an emoji is measured once, and its second half takes no width or spacing", () => {
+    const asked: string[] = [];
+    // "🧶" is two characters in the text, so there are 5 edges for 4.
+    assert.deepEqual(characterEdges("1🧶1", 20, 10, FONT, char => { asked.push(char); return 8; }), [0, 6, 14, 14, 20]);
+    assert.deepEqual(asked, ["🧶"]);
+    // 3 extra spread over the 3 symbols, none to the emoji's second half.
+    assert.deepEqual(characterEdges("1🧶1", 23, 10, FONT, () => 8), [0, 7, 16, 16, 23]);
+});
+
+test("a symbol made of several characters takes the width of its first part", () => {
+    const asked: string[] = [];
+    const fallback = (char: string) => { asked.push(char); return char === "e" ? 5 : 8; };
+    // A heart with its emoji style mark, two emoji joined into one, and an e
+    // with a separate accent: each is one symbol after the "1".
+    for (const symbol of ["\u2665\uFE0F", "👩\u200D👧", "e\u0301"]) {
+        const width = 6 + (symbol.startsWith("e") ? 5 : 8);
+        const edges = characterEdges(`1${symbol}`, width, 10, FONT, fallback);
+        assert.equal(edges.length, 2 + symbol.length);
+        assert.equal(edges[1], 6, `the 1 keeps its width beside ${JSON.stringify(symbol)}`);
+        assert.ok(edges.slice(2).every(edge => edge === width));
+    }
+    assert.deepEqual(asked, ["\u2665", "👩", "e"]);
+});
+
+test("a symbol the page's font draws in parts takes all their widths", () => {
+    const font = new Map([...FONT, ["👩", 1000], ["👧", 1000], ["\u200D", 0]]);
+    const fallback = () => { throw new Error("every part has a width"); };
+    // A joined emoji drawn as two glyphs, then "40": the 4 starts after both.
+    const edges = characterEdges("👩\u200D👧40", 32, 10, font, fallback);
+    assert.equal(edges[5], 20);
+    assert.equal(edges[6], 26);
+});
+
+test("a mark split off from its symbol takes no width", () => {
+    // pdfjs can start a text item with the heart's style mark.
+    const fallback = () => 8;
+    for (const mark of ["\uFE0F", "\u200D", "\u0301"]) {
+        const edges = characterEdges(`${mark} 40`, 14.5, 10, FONT, fallback);
+        assert.deepEqual(edges, [0, 0, 2.5, 8.5, 14.5], `${JSON.stringify(mark)} has no width`);
+    }
+});
+
+test("a symbol the drawing font can't measure counts as wide as an M", () => {
+    const measure = (text: string) => {
+        if (/[^\x20-\x7E]/.test(text)) throw new Error(`WinAnsi cannot encode "${text}"`);
+        return text === "M" ? 8 : 5;
+    };
+    assert.equal(fallbackWidth(measure)("♥"), 8);
+    assert.equal(fallbackWidth(measure)("🧶"), 8);
+    assert.equal(fallbackWidth(measure)("x"), 5);
+    // A glyph the PDF couldn't decode is measured as a space.
+    assert.equal(fallbackWidth(text => text === " " ? 3 : 5)("\uFFFD"), 3);
+    // A run with a heart in it now gets its edges.
+    assert.equal(characterEdges("40 sts ♥", 30, 10, FONT, fallbackWidth(measure)).length, 9);
+});
+
+test("pdf-lib's Helvetica still says it can't encode a heart, so it's measured as an M", async () => {
+    // fallbackWidth tells these apart by pdf-lib's wording, so this checks the
+    // real font in case an update changes it.
+    const font = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
+    const measure = fallbackWidth(text => font.widthOfTextAtSize(text, 10));
+    assert.equal(measure("♥"), font.widthOfTextAtSize("M", 10));
+    assert.equal(measure("🧶"), font.widthOfTextAtSize("M", 10));
+    assert.equal(measure("4"), font.widthOfTextAtSize("4", 10));
+});
+
+test("any other measuring error is passed on, not counted as an M", () => {
+    const broken = () => { throw new Error("font size is NaN"); };
+    assert.throws(() => fallbackWidth(broken)("x"), /font size is NaN/);
 });
 
 test("the box covers the old number and nothing beside it", () => {

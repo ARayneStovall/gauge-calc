@@ -50,6 +50,28 @@ export function spacesDrawn(runs: string[], drawn: string): number[][] {
     });
 }
 
+// Measures a character the page's own font has no width for, with the font
+// the new numbers are drawn in. That font can't measure symbols like ♥ or
+// emoji and throws, so they count as wide as an "M" (characterEdges spreads
+// any difference over the run). U+FFFD, a glyph the PDF couldn't decode,
+// counts as a space.
+export function fallbackWidth(measure: (text: string) => number): (char: string) => number {
+    return char => {
+        try {
+            return measure(char === "\uFFFD" ? " " : char);
+        } catch (error) {
+            // Anything else is a real failure, not a symbol it can't draw.
+            if (!(error instanceof Error && /cannot encode/i.test(error.message))) throw error;
+            return measure("M");
+        }
+    };
+}
+
+const SYMBOLS = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// Marks that take no room of their own: accents, emoji style marks, joiners
+// and zero-width spaces. A PDF can split one off from the symbol it belongs to.
+const INVISIBLE = /^[\p{M}\u200B-\u200D\u2060\uFE00-\uFE0F]$/u;
+
 // The x offset of every character boundary in a text run, from 0 to the run's
 // true width. Whatever the glyph widths leave over is spread across the
 // spaces when the run was stretched (justified text), and otherwise evenly
@@ -57,11 +79,23 @@ export function spacesDrawn(runs: string[], drawn: string): number[][] {
 // page's own font has no width for. `repeats` is how many spaces were drawn
 // for each one (see spacesDrawn).
 export function characterEdges(str: string, runWidth: number, fontSize: number, glyphs: Map<string, number> | undefined, fallback: (char: string) => number, repeats: number[] = []): number[] {
-    const chars = [...str].flatMap(char => char.length === 1 ? [char] : char.split(""));
-    const widths = chars.map(char => {
-        const width = glyphs?.get(char) ?? (char === " " ? glyphs?.get(" ") : undefined);
-        return width !== undefined ? width * fontSize / 1000 : fallback(char);
-    });
+    // Some symbols are several characters in the text: an emoji's two halves,
+    // a heart with its emoji style mark, emoji joined into one, a letter and a
+    // separate accent. The first character takes the whole symbol's width (and
+    // its share of any letter spacing), the rest none. The width adds up what
+    // the page's font gives for each part; the fallback only stands in for the
+    // first, as the parts it can't measure are mostly marks with no width.
+    const chars = str.split("");
+    const widths = Array<number>(chars.length).fill(0);
+    const firsts = new Set<number>();
+    for (const { segment, index } of SYMBOLS.segment(str)) {
+        widths[index] = [...segment].reduce((sum, char, part) => {
+            const own = glyphs?.get(char) ?? (char === " " ? glyphs?.get(" ") : undefined);
+            if (own !== undefined) return sum + own * fontSize / 1000;
+            return part === 0 && !INVISIBLE.test(char) ? sum + fallback(char) : sum;
+        }, 0);
+        firsts.add(index);
+    }
     const total = widths.reduce((sum, w) => sum + w, 0);
     const spaces = chars.filter(char => char === " ").length;
     let leftover = runWidth - total;
@@ -77,7 +111,7 @@ export function characterEdges(str: string, runWidth: number, fontSize: number, 
 
     const edges = [0];
     chars.forEach((char, i) => {
-        const share = intoSpaces ? (char === " " ? leftover / spaces : 0) : leftover / chars.length;
+        const share = intoSpaces ? (char === " " ? leftover / spaces : 0) : firsts.has(i) ? leftover / firsts.size : 0;
         edges.push(edges[i]! + widths[i]! + share);
     });
     return edges;
