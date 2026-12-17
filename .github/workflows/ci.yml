@@ -24,9 +24,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+      # The same Node version Render runs: both read .node-version.
       - uses: actions/setup-node@v5
         with:
-          node-version: 26
+          node-version-file: .node-version
           cache: npm
       - run: npm ci
       # Builds src/ into dist/, then runs every test.
