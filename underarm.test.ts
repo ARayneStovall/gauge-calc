@@ -170,14 +170,69 @@ test("a neckband on the body's count isn't the body", () => {
 
 test("a sleeve's start already set is kept, even if its shaping wasn't fitted", () => {
     const sections = lauraSections();
-    (sections[2] as any).new_start_count = 85;
+    // 84 is nearest; 86 can be reached too.
+    (sections[2] as any).new_start_count = 86;
     const { to } = stamp(laura, sections, lauraHeadings, { sts: 18, rows: 23 }, { sts: 20, rows: 25 });
-    assert.equal((sections[2] as any).new_start_count, 85);
-    assert.ok(to("in underarm—") === 85 || to("in underarm—") === 76);
+    assert.equal((sections[2] as any).new_start_count, 86);
+    assert.equal(to("in underarm—"), 86);
 });
 
 test("pick-ups past the end of the sleeve section aren't the sleeve's", () => {
     const text = laura.replace(/SLEEVES Place.*$/, "SLEEVES Work as for body. THUMB Pick up and knit 14 sts.");
     const { to } = stamp(text, lauraSections(), [...lauraHeadings.slice(0, 2), "SLEEVES Work", "THUMB"], { sts: 18, rows: 23 }, { sts: 20, rows: 25 });
     assert.equal(to("THUMB Pick up and knit "), 14);
+});
+
+test("a sleeve with no shaping keeps the count its decreases were fitted from", () => {
+    const text = laura.replace("—76 sts. Decrease.", "—76 sts. SLEEVE DECREASES Decrease.");
+    const sections: any[] = [...lauraSections().slice(0, 2), { name: "SLEEVES", stitch_count: 76 }, { name: "SLEEVE DECREASES", stitch_count: 48, shaping_phases: [{ start_stitch_count: 76 }] }];
+    const { to } = stamp(text, sections, [...lauraHeadings, "SLEEVE DECREASES"], { sts: 18, rows: 23 }, { sts: 20, rows: 25 }, i => i === 3 ? 86 : undefined);
+    assert.equal(to("in underarm—"), 86);
+    assert.equal(sections[2].new_stitch_count, 86);
+});
+
+test("two split rounds don't both stamp the same sleeve", () => {
+    const text = laura.replace("BODY Work even.", "BODY Work even." + " Work even.".repeat(50) + " Then place 62 sts on holder, CO 14 sts.");
+    const { placed } = stamp(text, lauraSections(), lauraHeadings, { sts: 18, rows: 23 }, { sts: 20, rows: 25 }, i => i === 2 ? 84 : undefined);
+    const offsets = placed.map(p => p.offset);
+    assert.equal(new Set(offsets).size, offsets.length);
+});
+
+test("a cast-on in the next section isn't part of the round", () => {
+    const text = laura.replace("BODY Work even.", "BODY Work even. HEM CO 2 sts for vent.");
+    const sections: any[] = [...lauraSections().slice(0, 2), { name: "HEM", stitch_count: 226 }, lauraSections()[2]];
+    const { to } = stamp(text, sections, [...lauraHeadings.slice(0, 2), "HEM", "SLEEVES Place"], { sts: 18, rows: 23 }, { sts: 20, rows: 25 }, i => i === 3 ? 84 : undefined);
+    assert.equal(to("HEM CO "), 2);
+    assert.equal(to("Back sts —"), to("Back: ") + to("Front: ") + 2 * to("holder, CO "));
+});
+
+test("a yoke and the section it's divided in move together", () => {
+    const sections: any[] = [
+        { name: "Yoke", stitch_count: 336 },
+        { name: "Separate", stitch_count: 336 },
+        { name: "Body", stitch_count: 256, repeat_multiple: 2 },
+        { name: "Sleeves", stitch_count: 40 },
+    ];
+    const { to } = stamp(rentree, sections, ["YOKE", "Separate", "BODY Knit", "SLEEVES"], { sts: 19, rows: 25 }, { sts: 21, rows: 28 });
+    assert.notEqual(sections[1].new_stitch_count, undefined);
+    assert.equal(sections[0].new_stitch_count, sections[1].new_stitch_count);
+    assert.equal(to("knit to end – "), sections[1].new_stitch_count - 2 * to("Place ") + 2 * to("place next 60 sleeve sts onto stitch holder, CO "));
+});
+
+test("a hold that doesn't say how many still holds a sleeve", () => {
+    const text = laura.replace("place Sleeve sts on holder", "place 62 Sleeve sts on holder");
+    const { to } = stamp(text, lauraSections(), lauraHeadings, { sts: 18, rows: 23 }, { sts: 20, rows: 25 }, i => i === 2 ? 84 : undefined);
+    assert.notEqual(to("Back sts —"), 224);
+    assert.equal(to("Back sts —"), to("Back: ") + to("Front: ") + 2 * to("holder, CO "));
+});
+
+test("a neck cast on in pieces too few to go round is rescaled piece by piece", () => {
+    // 320 - 124 + 28 + 2 is 226; at half the stitches the neck's 2 is 1.
+    const text = laura.replace("knit across Front sts, place next", "knit across Front sts, CO 1 st, pm, CO 1 st for neck, place next").replace("—224", "—226");
+    const sections = lauraSections();
+    sections[1]!.stitch_count = 226;
+    sections[1]!.repeat_multiple = 1;
+    const { to } = stamp(text, sections, lauraHeadings, { sts: 18, rows: 23 }, { sts: 9, rows: 12 });
+    assert.notEqual(to("Back sts —"), 226);
+    assert.equal(to("st, pm, CO "), 1);
 });
