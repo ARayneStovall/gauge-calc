@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { rescalePartCounts, settlePartTotals } from "./partCounts.js";
 import { alignUnderarms, shareLike, underarmEndMultiples } from "./underarm.js";
 import { alignShapingEnds } from "../pipeline/shaping.js";
-import { findSizeListSlots, type MatchContext } from "./matchRules.js";
+import { claimRanges, findSizeListSlots, type MatchContext } from "./matchRules.js";
 import type { Gauge } from "../patterns/placements.js";
 
 type Range = { start: number; end: number };
@@ -17,9 +17,7 @@ function stamp(text: string, sections: any[], headings: string[], pattern: Gauge
     const ranges = new Map<number, Range>(starts.map((start, i) => [i, { start, end: starts[i + 1] ?? text.length }]));
     const runs = settlePartTotals(context, sections, ranges, pattern, knitter);
     const underarms = alignUnderarms(context, sections, ranges, pattern, knitter, runs, sleeveStart);
-    for (const { start, end } of underarms.taken) {
-        for (const m of text.slice(start, end).matchAll(/\d+/g)) context.taken!.add(start + m.index);
-    }
+    claimRanges(context, underarms.taken);
     const parts = rescalePartCounts(context, sections, ranges, pattern, knitter, runs);
     const placed = [...parts.placed, ...underarms.placed.filter(u => !parts.placed.some(p => p.offset === u.offset))];
     const to = (words: string) => {
