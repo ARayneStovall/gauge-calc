@@ -2,9 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { allNumbers, readNumber } from '../dist/rules/numberWords.js';
+import { sampleDir } from "./sampleDir.mjs";
 
 const outputDir = path.join(process.cwd(), 'output');
-const sampleDir = path.join(process.cwd(), 'samplePatterns');
 const diagnosticsDir = path.join(process.cwd(), 'diagnostics');
 const files = fs.readdirSync(outputDir)
   .filter(f => f.toLowerCase().endsWith('-stamped.pdf'));
@@ -31,7 +31,7 @@ async function extractText(filePath) {
 
     console.log('===', file);
     if (!fs.existsSync(originalPath)) {
-      console.log('  no matching original in samplePatterns, skipping');
+      console.log(`  no matching original in ${sampleDir}, skipping`);
       console.log('---');
       continue;
     }

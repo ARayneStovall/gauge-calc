@@ -3,6 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { runsAtSize, savedSizes } from "../dist/scoring/savedParses.js";
 import { differencesFrom, draftStampKey, followMovedEntries, parseStampKey, shortError } from "../dist/scoring/stampScore.js";
+import { sampleDir } from "./sampleDir.mjs";
 
 // Drafts a stamp key: every number that gets changed on one pattern's PDF, for
 // one size and gauge, for you to check. npm run score compares stamps with it.
@@ -18,7 +19,6 @@ import { differencesFrom, draftStampKey, followMovedEntries, parseStampKey, shor
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
-const sampleDir = path.join(repoRoot, "samplePatterns");
 const keyDir = path.join(repoRoot, "finetuneData", "stamps");
 
 function parseArgs() {
@@ -47,7 +47,7 @@ async function main() {
   const exact = pdfs.filter(n => [n, n.replace(/\.pdf$/, "")].some(name => name.toLowerCase() === wanted));
   const matches = exact.length ? exact : pdfs.filter(n => n.toLowerCase().includes(wanted));
   if (matches.length !== 1) {
-    console.error(matches.length ? `--file matches more than one pattern: ${matches.join(", ")}` : `No pattern in samplePatterns/ matches "${opts.file}".`);
+    console.error(matches.length ? `--file matches more than one pattern: ${matches.join(", ")}` : `No pattern in ${sampleDir} matches "${opts.file}".`);
     process.exit(1);
   }
   const [file] = matches;

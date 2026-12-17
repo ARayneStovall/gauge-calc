@@ -20,7 +20,7 @@ The code's comments, the tests, the pull request and the approved stamp key may 
 
 ## Where things are
 
-- `samplePatterns/`: the pattern PDFs. Names may have stray spaces, so quote them.
+- `../gaugeCalcPatterns/` (beside the project): the pattern PDFs. They aren't in the repo. Names may have stray spaces, so quote them.
 - `finetuneData/stamps/<pattern>--<size>--<sts>x<rows>.json`: the approved numbers for one size and gauge. `from` is printed, `to` is stamped.
 - `src/patterns/yoke.ts`: `findYoke` tries each whole-garment module. The modules are files in `src/patterns/` such as `ribRaglan.ts`, `measuredRaglan.ts` and `hatCrown.ts`, each with a `.test.ts`.
 - `src/rules/rescale.ts`, `src/rules/matchRules.ts`, `src/rules/rowRepeats.ts`: the general rules, used when no module takes the pattern.

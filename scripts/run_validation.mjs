@@ -2,9 +2,9 @@ import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { extractStampDiagnostics } from '../dist/pipeline/extractStampText.js';
+import { sampleDir } from "./sampleDir.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const sampleDir = path.join(__dirname, '..', 'samplePatterns');
 const outDir = path.join(__dirname, '..', 'output');
 const diagnosticsDir = path.join(__dirname, '..', 'diagnostics');
 
