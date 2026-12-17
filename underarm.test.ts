@@ -16,6 +16,9 @@ function stamp(text: string, sections: any[], headings: string[], pattern: Gauge
     const ranges = new Map<number, Range>(starts.map((start, i) => [i, { start, end: starts[i + 1] ?? text.length }]));
     const runs = settlePartTotals(context, sections, ranges, pattern, knitter);
     const underarms = alignUnderarms(context, sections, ranges, pattern, knitter, runs, sleeveStart);
+    for (const { start, end } of underarms.taken) {
+        for (const m of text.slice(start, end).matchAll(/\d+/g)) context.taken!.add(start + m.index);
+    }
     const parts = rescalePartCounts(context, sections, ranges, pattern, knitter, runs);
     const placed = [...parts.placed, ...underarms.placed.filter(u => !parts.placed.some(p => p.offset === u.offset))];
     const to = (words: string) => {
@@ -149,4 +152,32 @@ test("a count is shared out the way it was printed", () => {
     assert.deepEqual(shareLike([3, 2], 6), [4, 2]);
     assert.deepEqual(shareLike([10], 11), [11]);
     assert.equal(shareLike([1, 1], 1), null);
+});
+
+test("held stitches tied to the list are stamped with it, however they're worded", () => {
+    const text = laura.replace("Place 62 sts of one Sleeve on needle", "Slip 62 sts from holder to needle");
+    const { to } = stamp(text, lauraSections(), lauraHeadings.map(h => h === "SLEEVES Place" ? "SLEEVES Slip" : h), { sts: 18, rows: 23 }, { sts: 20, rows: 25 }, i => i === 2 ? 84 : undefined);
+    assert.equal(to("Slip "), to("Sleeves: "));
+});
+
+test("a neckband on the body's count isn't the body", () => {
+    const text = laura + " NECKBAND Pick up 224 sts around neck.";
+    const sections: any[] = [...lauraSections(), { name: "NECKBAND", stitch_count: 224 }];
+    stamp(text, sections, [...lauraHeadings, "NECKBAND"], { sts: 18, rows: 23 }, { sts: 20, rows: 25 }, i => i === 2 ? 84 : undefined);
+    assert.notEqual(sections[1]!.new_stitch_count, undefined);
+    assert.equal(sections[3]!.new_stitch_count, undefined);
+});
+
+test("a sleeve's start already set is kept, even if its shaping wasn't fitted", () => {
+    const sections = lauraSections();
+    (sections[2] as any).new_start_count = 85;
+    const { to } = stamp(laura, sections, lauraHeadings, { sts: 18, rows: 23 }, { sts: 20, rows: 25 });
+    assert.equal((sections[2] as any).new_start_count, 85);
+    assert.ok(to("in underarm—") === 85 || to("in underarm—") === 76);
+});
+
+test("pick-ups past the end of the sleeve section aren't the sleeve's", () => {
+    const text = laura.replace(/SLEEVES Place.*$/, "SLEEVES Work as for body. THUMB Pick up and knit 14 sts.");
+    const { to } = stamp(text, lauraSections(), [...lauraHeadings.slice(0, 2), "SLEEVES Work", "THUMB"], { sts: 18, rows: 23 }, { sts: 20, rows: 25 });
+    assert.equal(to("THUMB Pick up and knit "), 14);
 });
