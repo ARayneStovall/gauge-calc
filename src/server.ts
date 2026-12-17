@@ -1,6 +1,7 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { checkPreferredSize, describeResults, InsufficientPatternTextError, stampPattern, readPatternSizes, UnknownSizeError } from "./pipeline/extractStampText.js";
+import { CrochetPatternError } from "./pipeline/patternCheck.js";
 import cors from "cors";
 import multer from "multer";
 // Uploaded files are buffered fully into memory (see extractAndStamp), so an
@@ -58,7 +59,7 @@ app.post("/api/sizes", upload.single("pdf"), async function (req, res) {
     try {
         res.json({ sizes: await readPatternSizes(req.file.buffer) });
     } catch (error) {
-        const message = error instanceof InsufficientPatternTextError ? error.message : UNREADABLE_PDF[(error as Error)?.name];
+        const message = isRefusal(error) ? error.message : UNREADABLE_PDF[(error as Error)?.name];
         if (message) {
             res.status(422).send(message);
             return;
@@ -88,6 +89,12 @@ function sendWithResults(res: express.Response, pdfBytes: Uint8Array, results: u
         Buffer.from(pdfBytes),
         Buffer.from(`\r\n--${boundary}--\r\n`)
     ]));
+}
+
+// A pattern the site won't recalculate (no text to read, or crochet), with a
+// message saying why.
+function isRefusal(error: unknown): error is Error {
+    return error instanceof InsufficientPatternTextError || error instanceof CrochetPatternError;
 }
 
 // A message for the knitter: plain text, or JSON for a page that asks for results.
@@ -120,15 +127,12 @@ app.post("/api/rescale", upload.single("pdf"), async function (req, res) {
         res.set("Content-Type", "application/pdf");
         res.send(stamped.pdfBytes);
     } catch (error) {
-        if (error instanceof UnknownSizeError) {
+        // Expected answers, not failures, so they aren't logged as errors.
+        if (error instanceof UnknownSizeError || isRefusal(error)) {
             sendProblem(req, res, 422, error);
             return;
         }
         console.error("Error processing pattern:", error);
-        if (error instanceof InsufficientPatternTextError) {
-            sendProblem(req, res, 422, error);
-            return;
-        }
         // The LLM provider being overloaded (503) or rate-limited (429) is
         // temporary and not the user's fault, but it used to surface as the
         // same generic 500 as a real bug. These have already been retried
