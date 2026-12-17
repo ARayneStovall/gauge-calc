@@ -49,8 +49,19 @@ const SIZE_LABEL_REGEX = /^(?:\d{1,2}|X{0,3}S|M|X{0,3}L|\d{1,2}X{1,2}L|[2-6]L|SM
 // e.g. "Size" extracted as "Si ze". Tolerating optional internal whitespace
 // in the keyword itself catches that without needing a second pass.
 const SIZE_KEYWORD_REGEX = /\bs\s*i\s*z\s*e\s*s?\b/gi;
+// The main list can also follow a "Sizing" heading ("Sizing (XS) S (M) L (XL)
+// To fit..."); clauses for some of the sizes never do, so findSizeSubsetClauses
+// keeps to SIZE_KEYWORD_REGEX.
+const SIZE_LIST_KEYWORD_REGEX = /\bs\s*i\s*z\s*(?:e\s*s?|ing)\b/gi;
 
-function extractLabelRun(windowText: string): string[] {
+// Two letter sizes joined by a slash, read as one combined size: "(XXS/XS) S
+// (M/L) XL/2XL" is four sizes when the pattern's lists have four numbers.
+function isCombinedSize(token: string): boolean {
+    const parts = token.split("/");
+    return parts.length === 2 && parts.every(part => SIZE_LABEL_REGEX.test(part) && !/^\d+$/.test(part));
+}
+
+function extractLabelRun(windowText: string, joinCombinedSizes = false): string[] {
     // Square brackets group sizes the same way round ones do ("XS (S M L) [XL
     // XXL XXXL]"). A note in brackets right after the keyword is prose, not
     // sizes: "Sizes: (Intended to fit with some positive ease.) XS (S M L)".
@@ -58,7 +69,9 @@ function extractLabelRun(windowText: string): string[] {
         .replace(/^\s*:?\s*\((?=[^()]*[a-z]{3})[^()]{0,250}\)/, " ")
         .replace(/[([]/g, " ( ")
         .replace(/[)\]]/g, " ) ");
-    const tokens = stripped.split(/[,\s/]+/).filter(Boolean);
+    const tokens = stripped.split(/[,\s]+/)
+        .flatMap(token => joinCombinedSizes && isCombinedSize(token.replace(/["”″]$/, "")) ? [token] : token.split("/"))
+        .filter(Boolean);
     const labels: string[] = [];
     let skipped = 0;
     let openBrackets = 0;
@@ -85,7 +98,7 @@ function extractLabelRun(windowText: string): string[] {
             && labels.every(label => Number(label) >= 20) && Number(token) > Number(labels[labels.length - 1]);
         if (endsList && labels.length === 0 && skipped < 6) {
             skipped++;
-        } else if (isMeasurement || (SIZE_LABEL_REGEX.test(token) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
+        } else if (isMeasurement || ((SIZE_LABEL_REGEX.test(token) || isCombinedSize(token)) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
             labels.push(token);
             runIsNumeric = isMeasurement || isNumeric;
             if (endsList) break;
@@ -105,15 +118,30 @@ function extractLabelRun(windowText: string): string[] {
 // the first hit is frequently unrelated body prose, e.g. "this pattern comes
 // in multiple sizes...") and keeps whichever occurrence's following text
 // parses into the longest run of size-label-shaped tokens.
-function findSizeLabelList(patternText: string): string[] | null {
+function longestLabelRun(patternText: string, joinCombinedSizes: boolean): string[] {
     let best: string[] = [];
     let match: RegExpExecArray | null;
-    SIZE_KEYWORD_REGEX.lastIndex = 0;
-    while ((match = SIZE_KEYWORD_REGEX.exec(patternText)) !== null) {
+    SIZE_LIST_KEYWORD_REGEX.lastIndex = 0;
+    while ((match = SIZE_LIST_KEYWORD_REGEX.exec(patternText)) !== null) {
         const windowStart = match.index + match[0].length;
         const window = patternText.slice(windowStart, windowStart + 300);
-        const labels = extractLabelRun(window);
+        const labels = extractLabelRun(window, joinCombinedSizes);
         if (labels.length > best.length) best = labels;
+    }
+    return best;
+}
+
+// Sizes joined by a slash ("XXS/XS") are read as one size only when the
+// pattern's own lists have that many numbers and not as many as the sizes
+// read apart; otherwise a slash separates sizes, as it always did.
+function findSizeLabelList(patternText: string): string[] | null {
+    const apart = longestLabelRun(patternText, false);
+    const joined = longestLabelRun(patternText, true);
+    let best = apart;
+    if (joined.length >= 2 && joined.length !== apart.length) {
+        const listCounts = countListsByLength(patternText);
+        const isUsed = (length: number) => (listCounts.get(length) ?? 0) >= FEWEST_MATCHING_LISTS;
+        if (isUsed(joined.length) && !isUsed(apart.length)) best = joined;
     }
     return best.length >= 2 ? best : null;
 }

@@ -101,6 +101,29 @@ test("the usual sizes still work, and 2XL is XXL", () => {
     assert.deepEqual(["XS", "M", "XXL", "2XL"].map(size => position(text, size)), [1, 3, 6, 6]);
 });
 
+test("a Sizing heading starts the list, even when the first size is in brackets", () => {
+    const text = "Sizing (XS) S (M) L (XL) To fit body measurements. Cast on (132) 144 (156) 180 (204) sts. Work (60) 60 (65) 65 (70) rows.";
+    assert.deepEqual(sizesToChooseFrom(text, ""), ["XS", "S", "M", "L", "XL"]);
+    assert.equal(sizesToChooseFrom(text, "M"), null);
+    assert.equal(position(text, "M"), 3);
+});
+
+test("two sizes joined by a slash are one size when the pattern's lists are that long", () => {
+    const text = "Sizes (XXS/XS) S (M/L) XL/2XL (3XL/4XL) 5XL Note - 4 of the 6 sizes are combined. Cast on (83) 91 (103) 111 (113) 121 sts. Work (54) 55 (56) 57 (58) 59 rows.";
+    assert.deepEqual(sizesToChooseFrom(text, ""), ["XXS/XS", "S", "M/L", "XL/2XL", "3XL/4XL", "5XL"]);
+    assert.equal(position(text, "M/L"), 3);
+    assert.equal(position(text, "xl/2xl"), 4);
+    // Half of a combined size isn't guessed: the knitter picks from the list.
+    assert.deepEqual(sizesToChooseFrom(text, "M"), ["XXS/XS", "S", "M/L", "XL/2XL", "3XL/4XL", "5XL"]);
+    // When the lists have a number for each size read apart, a slash still separates them.
+    const apart = "Sizes: S/M (L/XL) To fit. Cast on 80 (84, 88, 92) sts. Work 10 (12, 14, 16) rows.";
+    assert.deepEqual(resolveSizePosition(apart, "L")?.labels, ["S", "M", "L", "XL"]);
+    const joined = "Sizes: S/M (L/XL) To fit. Cast on 80 (92) sts. Work 10 (16) rows.";
+    assert.deepEqual(resolveSizePosition(joined, "L/XL")?.labels, ["S/M", "L/XL"]);
+    // Numbers joined by a slash stay apart.
+    assert.deepEqual(resolveSizePosition("Sizes: 2/4 (6/8) To fit. Cast on 80 (92) sts. Work 10 (16) rows.", "6")?.labels, ["2", "4", "6", "8"]);
+});
+
 test("a size the pattern doesn't have gets the list to choose from", () => {
     const sock = "Sizes: S (M, L) To fit. Cast on 56 (64, 72) sts. Work 28 (32, 36) sts.";
     assert.equal(sizesToChooseFrom(sock, "m"), null);
