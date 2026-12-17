@@ -382,6 +382,14 @@ select {
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 
+/* No fade on the size box. In Chrome on a Mac, after a size was picked from
+   its menu, the box's ring and the Recalculate button stayed undrawn until
+   the mouse passed over them; fades running as the menu closed are the
+   likely cause. */
+select {
+  transition: none;
+}
+
 input::placeholder {
   color: var(--text-muted);
   opacity: 0.8;
@@ -467,7 +475,8 @@ select:focus {
   min-height: 54px;
   margin-top: 28px;
   padding: 14px 16px;
-  border: none;
+  /* Transparent, so the dashed border when disabled doesn't move anything. */
+  border: 1px solid transparent;
   border-radius: 10px;
   background: var(--button);
   color: var(--button-text);
@@ -475,7 +484,7 @@ select:focus {
   font-weight: 600;
   font-family: inherit;
   cursor: pointer;
-  transition: background 0.15s;
+  /* No fade: it switches to enabled in the same frame as the size pick. */
 }
 
 .primary-button:hover:not(:disabled) {
@@ -487,11 +496,12 @@ select:focus {
   outline-offset: 3px;
 }
 
-/* Still clearly a button while it waits, with readable text. The line under
-   it says what's missing. */
+/* Still clearly a button while it waits, with readable text and a dashed
+   edge that stands out from the card. The line under it says what's missing. */
 .primary-button:disabled {
+  border: 1px dashed var(--text-muted);
   background: var(--chip);
-  color: var(--text-muted);
+  color: var(--text-soft);
   cursor: not-allowed;
 }
 
