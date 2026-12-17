@@ -103,6 +103,8 @@ function groupByValues(lists: SizeList[]): SizeList[][] {
 
 // The multipliers that make total - start - b * repeats - b2 * extra the same
 // in every size that has all four, or null. At least FEWEST_SIZES sizes.
+// Repeats that are the same in every size fit with any multiplier, so they
+// aren't repeats here (the start-only relation covers them).
 function fit(total: SizeList, start: SizeList | null, repeats: SizeList | null, extra: SizeList | null): { perRepeat: number; perExtra: number } | null {
     const sizes = total.values.flatMap((t, i) => {
         const s = start ? start.values[i] : 0;
@@ -111,6 +113,8 @@ function fit(total: SizeList, start: SizeList | null, repeats: SizeList | null, 
         return t === null || s === null || s === undefined || r === null || r === undefined || e === null || e === undefined ? [] : [{ t, s, r, e }];
     });
     if (sizes.length < FEWEST_SIZES) return null;
+    if (repeats && new Set(sizes.map(({ r }) => r)).size === 1) return null;
+    if (extra && new Set(sizes.map(({ e }) => e)).size === 1) return null;
     const multipliers = (list: SizeList | null) => list ? [...Array(2 * MOST_PER_REPEAT + 1).keys()].map(i => i - MOST_PER_REPEAT).filter(b => b !== 0) : [0];
     for (const perRepeat of multipliers(repeats)) {
         for (const perExtra of multipliers(extra)) {
@@ -169,7 +173,7 @@ export function alignLoneTotals(context: MatchContext, sections: WorkingSection[
     const result: LoneTotals = { placed: [], leftAsPrinted: [] };
     if (!(pattern.sts > 0 && knitter.sts > 0) || !context.resolved) return result;
     const text = context.patternText;
-    const lists = fullSizeLists(context).filter(list => !isClaimed(context, list.own) && !exclude.has(list.own));
+    const all = fullSizeLists(context);
     const sectionAt = (offset: number) => [...ranges].find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
     const newCount = (section: WorkingSection) => section.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, Number(section.stitch_count), multipleOf(section), section.name ?? "", "stitches");
     const own = (list: SizeList) => list.values[context.resolved!.position - 1]!;
@@ -181,6 +185,8 @@ export function alignLoneTotals(context: MatchContext, sections: WorkingSection[
         if (section.heel_turns?.length || /\b(?:heel|toe|gusset)\b/i.test(section.name ?? "")) return;
         // Shaping that can be worked out is fitted as it is.
         if (fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows).some(phase => phase)) return;
+        // Not lists an earlier section placed or left as printed.
+        const lists = all.filter(list => !isClaimed(context, list.own) && !exclude.has(list.own));
         const totalList = lists.find(list => list.start >= range.start && list.end <= range.end && own(list) === total && new Set(list.values).size > 1);
         if (!totalList || !isBuilt(text, range.start, totalList.start)) return;
 
@@ -232,8 +238,8 @@ interface Rescaled {
     startPlaced: boolean;
 }
 
-// The new start, repeats and total. Null where the repeats would have to go
-// below what the pattern ever has.
+// The new start, repeats and total. Null where no count of repeats gives a
+// total above nothing: at least one repeat, or none where a size has none.
 function rescaleRelation(relation: Relation, totalList: SizeList, section: WorkingSection, sections: WorkingSection[], sectionAt: (offset: number) => number | undefined, pattern: Gauge, knitter: Gauge, own: (list: SizeList) => number, newCount: (section: WorkingSection) => number): Rescaled | null {
     const total = own(totalList);
     const startList = relation.start?.[0];
@@ -256,7 +262,7 @@ function rescaleRelation(relation: Relation, totalList: SizeList, section: Worki
         return newTotal > 0 ? { total: newTotal, start: newStart, repeats: 0, startSection, startPlaced: !startSection } : null;
     }
     // The repeats take the total as near the gauge's as they can, keeping to
-    // its stitch pattern's repeat where they can reach one that does.
+    // its stitch pattern's repeat where one that does is within a repeat of it.
     const ideal = total * knitter.sts / pattern.sts;
     const multiple = multipleOf(section);
     const fewest = Math.min(1, ...relation.repeats[0]!.values.filter((v): v is number => v !== null));
@@ -266,7 +272,7 @@ function rescaleRelation(relation: Relation, totalList: SizeList, section: Worki
     for (let r = nearest - multiple - 2; r <= nearest + multiple + 2; r++) {
         const newTotal = newStart + k + b * r;
         if (r < fewest || newTotal <= 0) continue;
-        const candidate = { repeats: r, total: newTotal, fits: (newTotal - total) % multiple === 0, off: Math.abs(newTotal - ideal) };
+        const candidate = { repeats: r, total: newTotal, fits: (newTotal - total) % multiple === 0 && Math.abs(newTotal - ideal) <= multiple, off: Math.abs(newTotal - ideal) };
         if (!best || (candidate.fits && !best.fits) || (candidate.fits === best.fits && candidate.off < best.off)) best = candidate;
     }
     if (!best) return null;
