@@ -11,7 +11,13 @@ const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 export const sampleDir = path.resolve(repoRoot, process.env.SAMPLE_PATTERNS_DIR || path.join("..", "gaugeCalcPatterns"));
 
-if (!fs.existsSync(sampleDir)) {
-  console.error(`No sample pattern folder at ${sampleDir}. Put the pattern PDFs there, or set SAMPLE_PATTERNS_DIR to their folder.`);
-  process.exit(1);
+// For scripts that list the folder and can't do anything without it. Scripts
+// that only read a PDF here and there (score, inspect_output) skip the ones
+// they can't find instead.
+export function requireSampleDir() {
+  if (!fs.statSync(sampleDir, { throwIfNoEntry: false })?.isDirectory()) {
+    console.error(`No sample pattern folder at ${sampleDir}. Put the pattern PDFs there, or set SAMPLE_PATTERNS_DIR to their folder.`);
+    process.exit(1);
+  }
+  return sampleDir;
 }
