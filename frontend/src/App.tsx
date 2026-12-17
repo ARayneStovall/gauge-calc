@@ -407,20 +407,23 @@ function App() {
     setTimeout(() => fileInput.current?.focus());
   }
 
-  // Scrolls to the steps under the form without changing the address. A
-  // followed #how would add a history entry, and its popstate would show
-  // the form from the top; Safari may run that after scrolling, undoing it.
-  function showHowItWorks(event: React.MouseEvent<HTMLAnchorElement>) {
+  // Scrolls to a part of the How it works section below the form (#how or
+  // #privacy) without changing the address. A followed link would add a
+  // history entry, and its popstate would show the form from the top; Safari
+  // may run that after scrolling, undoing it. Focus moves to the part's
+  // heading, so a screen reader names where it went and the keyboard carries
+  // on from there, as following the link would.
+  function jumpTo(event: React.MouseEvent<HTMLAnchorElement>, targetId: string, headingId: string) {
     // Cmd-, Ctrl- or Shift-click still opens it in a new tab or window.
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
-    const how = document.getElementById('how');
-    if (!how) return;
+    const target = document.getElementById(targetId);
+    if (!target) return;
     event.preventDefault();
-    how.scrollIntoView();
-    // The heading, so a screen reader names where it went and the keyboard
-    // carries on from there, as following the link would.
-    document.getElementById('how-heading')?.focus({ preventScroll: true });
+    target.scrollIntoView();
+    document.getElementById(headingId)?.focus({ preventScroll: true });
   }
+  const showHowItWorks = (event: React.MouseEvent<HTMLAnchorElement>) => jumpTo(event, 'how', 'how-heading');
+  const showPrivacy = (event: React.MouseEvent<HTMLAnchorElement>) => jumpTo(event, 'privacy', 'privacy');
 
   const leaving: Leaving = { onChange: changeSizeOrGauge, onStartAgain: chooseAnotherPattern };
 
@@ -526,6 +529,9 @@ function App() {
               </span>
             )}
           </label>
+          <p className="hint">
+            Your PDF isn’t saved. Its text is sent to Google’s Gemini to read. <a href="#privacy" onClick={showPrivacy}>More about privacy</a>
+          </p>
         </div>
 
         <div className="step">

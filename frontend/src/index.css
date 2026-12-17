@@ -144,13 +144,15 @@ section.about {
   color: var(--text-muted);
 }
 
-/* Focused by the header's How it works link: a ring for the keyboard, none
-   after a mouse click. */
-#how-heading:focus {
+/* Focused by the header's How it works link and the More about privacy link
+   under the upload box: a ring for the keyboard, none after a mouse click. */
+#how-heading:focus,
+#privacy:focus {
   outline: none;
 }
 
-#how-heading:focus-visible {
+#how-heading:focus-visible,
+#privacy:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 4px;
   border-radius: 2px;
@@ -201,7 +203,7 @@ section.about p {
 .about-more {
   margin-top: 44px;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 32px;
 }
 
