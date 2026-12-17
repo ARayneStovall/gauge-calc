@@ -170,10 +170,18 @@ test("a row of measurements after Sizing doesn't beat the list after Sizes", () 
     }
 });
 
-test("after a Sizing heading in words, the first clause for some of the sizes counts", () => {
-    const text = "Sizing: 0-6 mo (6-12 mo, 1-2 yrs, XS, S, M) To fit. Cast on 80 (84, 88, 92, 96, 100) sts. Work 10 (12, 14, 16, 18, 20) rows. Sizes XS, S only: knit 4 (5) rows.";
-    const clauses = findSizeSubsetClauses(text, resolveSizePosition(text, "S")!).map(c => [c.headerText, c.isMember, c.localPosition]);
-    assert.deepEqual(clauses, [["Sizes XS, S only", true, 2]]);
+test("a Sizing heading in words still skips the first mention of sizes", () => {
+    const text = "Sizing: 0-6 mo (6-12 mo, 1-2 yrs, XS, S, M) To fit. Cast on 80 (84, 88, 92, 96, 100) sts. Work 10 (12, 14, 16, 18, 20) rows. Finished sizes XS (S, M) shown in adult.";
+    assert.deepEqual(findSizeSubsetClauses(text, resolveSizePosition(text, "S")!), []);
+});
+
+test("combined sizes after Sizing beat a clause's sizes read apart", () => {
+    const text = "Sizing (XXS/XS) S (M/L) XL/2XL (3XL/4XL) 5XL To fit. Cast on (83) 91 (103) 111 (113) 121 sts. Work (54) 55 (56) 57 (58) 59 rows. Sizes M/L and XL/2XL only: knit 2 rows. XL/2XL (3XL/4XL) cuff: knit 40 (44) sts. Then 46 (48) sts.";
+    const resolved = resolveSizePosition(text, "M/L")!;
+    assert.deepEqual(resolved.labels, ["XXS/XS", "S", "M/L", "XL/2XL", "3XL/4XL", "5XL"]);
+    assert.equal(resolved.position, 3);
+    assert.equal(sizesToChooseFrom(text, "M/L"), null);
+    assert.deepEqual(findSizeSubsetClauses(text, resolved).map(c => [c.headerText, c.isMember, c.localPosition]), [["Sizes M/L and XL/2XL only", true, 1]]);
 });
 
 test("a size mentioned before a Sizing heading isn't a clause", () => {

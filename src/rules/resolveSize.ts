@@ -20,9 +20,10 @@ export interface ResolvedSize {
     // Adult XS, S, SM, ..."). Lets findSizeSubsetClauses resolve a later
     // "Adult sizes:" clause against the same split point.
     categoryMarkers?: Record<string, number> | undefined;
-    // Where the "Sizing" heading the list followed ends, if it followed one.
-    // Then no "size" before it is the list or a clause, and the first one
-    // after it can be a clause (see findSizeSubsetClauses).
+    // Where the "Sizing" heading ends, if the list is a run of sizes straight
+    // after one. Then no "size" before it is the list or a clause, and the
+    // first one after it can be a clause (see findSizeSubsetClauses). A
+    // "Sizing:" list in words leaves this out and is treated as before.
     sizingHeadingEnd?: number;
 }
 
@@ -154,7 +155,9 @@ function longestLabelRun(patternText: string, joinCombinedSizes: boolean): Label
 
 // Sizes joined by a slash ("XXS/XS") are read as one size only when the
 // pattern's own lists have that many numbers and not as many as the sizes
-// read apart; otherwise a slash separates sizes, as it always did.
+// read apart; otherwise a slash separates sizes, as it always did. A longer
+// joined run after "Sizing" wins outright: longestLabelRun has already checked
+// it against the pattern's lists, and the run read apart failed that check.
 function findSizeLabelList(patternText: string): LabelRun | null {
     const apart = longestLabelRun(patternText, false);
     const joined = longestLabelRun(patternText, true);
@@ -162,7 +165,8 @@ function findSizeLabelList(patternText: string): LabelRun | null {
     if (joined.labels.length >= 2 && joined.labels.length !== apart.labels.length) {
         const listCounts = countListsByLength(patternText);
         const isUsed = (length: number) => (listCounts.get(length) ?? 0) >= FEWEST_MATCHING_LISTS;
-        if (isUsed(joined.labels.length) && !isUsed(apart.labels.length)) best = joined;
+        const isCheckedSizing = joined.sizingHeadingEnd !== null && joined.labels.length > apart.labels.length;
+        if (isCheckedSizing || (isUsed(joined.labels.length) && !isUsed(apart.labels.length))) best = joined;
     }
     return best.labels.length >= 2 ? best : null;
 }
@@ -243,15 +247,15 @@ function extractProseLabelRun(windowText: string): { labels: string[]; categoryM
     return { labels, categoryMarkers };
 }
 
-function findProseSizeLabelList(patternText: string): { labels: string[]; categoryMarkers: Record<string, number>; headingEnd: number } | null {
-    let best: { labels: string[]; categoryMarkers: Record<string, number>; headingEnd: number } = { labels: [], categoryMarkers: {}, headingEnd: 0 };
+function findProseSizeLabelList(patternText: string): { labels: string[]; categoryMarkers: Record<string, number> } | null {
+    let best: { labels: string[]; categoryMarkers: Record<string, number> } = { labels: [], categoryMarkers: {} };
     let match: RegExpExecArray | null;
     SIZING_HEADING_REGEX.lastIndex = 0;
     while ((match = SIZING_HEADING_REGEX.exec(patternText)) !== null) {
         const windowStart = match.index + match[0].length;
         const window = patternText.slice(windowStart, windowStart + 400);
         const result = extractProseLabelRun(window);
-        if (result.labels.length > best.labels.length) best = { ...result, headingEnd: windowStart };
+        if (result.labels.length > best.labels.length) best = result;
     }
     return best.labels.length >= 2 ? best : null;
 }
@@ -348,7 +352,7 @@ function findSizeList(patternText: string): SizeList | null {
     // a longer label run than whatever a looser "size" match happens to find,
     // even though it only covers a subset of the pattern's sizes.
     const proseResult = findProseSizeLabelList(patternText);
-    if (proseResult) return { labels: proseResult.labels, categoryMarkers: proseResult.categoryMarkers, named: false, sizingHeadingEnd: proseResult.headingEnd };
+    if (proseResult) return { labels: proseResult.labels, categoryMarkers: proseResult.categoryMarkers, named: false };
     const labelList = findSizeLabelList(patternText);
     if (labelList) return { labels: labelList.labels, named: false, sizingHeadingEnd: labelList.sizingHeadingEnd ?? undefined };
     const table = findMeasurementTableLabelList(patternText);
@@ -541,7 +545,8 @@ export function findSizeSubsetClauses(patternText: string, resolved: ResolvedSiz
 
     // Comma-enumerated or dash-placeholder "Sizes ... only"/"for sizes ...:"
     // clauses. The pattern's own main size declaration also matches this
-    // keyword, so the first occurrence is skipped. After a "Sizing" heading,
+    // keyword, so the first occurrence is skipped. After a "Sizing" heading
+    // followed straight away by a run of sizes,
     // every occurrence before the heading is skipped instead ("Finished size
     // 30 (34, 38) in chest. Sizing: ..."), and the first one after it counts.
     // A dash-aligned clause is expected to have
