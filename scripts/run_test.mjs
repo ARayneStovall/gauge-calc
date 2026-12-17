@@ -2,10 +2,10 @@ import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
 import { extractStampDiagnostics, extractAndStamp, parsePattern } from "../dist/pipeline/extractStampText.js";
+import { sampleDir } from "./sampleDir.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
-const sampleDir = path.join(repoRoot, "samplePatterns");
 const testRunsDir = path.join(repoRoot, "testRuns");
 const defaultConfigPath = path.join(repoRoot, "test.config.json");
 

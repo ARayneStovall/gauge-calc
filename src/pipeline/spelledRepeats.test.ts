@@ -64,7 +64,7 @@ test("the output inspector finds a number stamped as a word", async () => {
         fs.mkdirSync(path.join(dir, "diagnostics"));
         const inspect = (rescaledNumber: number) => {
             fs.writeFileSync(path.join(dir, "diagnostics", "a-diagnostics.json"), JSON.stringify({ diagnostics: [{ page: 1, rescaledNumber }] }));
-            return execFileSync(process.execPath, [path.resolve("scripts/inspect_output.mjs")], { cwd: dir, encoding: "utf8" });
+            return execFileSync(process.execPath, [path.resolve("scripts/inspect_output.mjs")], { cwd: dir, encoding: "utf8", env: { ...process.env, SAMPLE_PATTERNS_DIR: path.join(dir, "samplePatterns") } });
         };
         assert.match(inspect(11), /expected rescaled values: 11/);
         assert.doesNotMatch(inspect(11), /MISSING/);
