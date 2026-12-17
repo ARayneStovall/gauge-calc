@@ -159,6 +159,32 @@ test("after a Sizing heading, the first clause for some of the sizes counts", ()
     assert.deepEqual(clauses, [["Sizes XL only", false, null], ["Sizes S, M only", true, 2]]);
 });
 
+test("a row of measurements after Sizing doesn't beat the list after Sizes", () => {
+    const sizes = "Sizes: XS (S, M, L, XL) To fit. Cast on 80 (84, 88, 92, 96) sts. Work 10 (12, 14, 16, 18) rows.";
+    const sizing = "Sizing 30 32 34 36 38 40 42 44 in bust.";
+    for (const text of [`${sizes} ${sizing}`, `${sizing} ${sizes}`]) {
+        const resolved = resolveSizePosition(text, "M")!;
+        assert.deepEqual(resolved.labels, ["XS", "S", "M", "L", "XL"]);
+        assert.equal(resolved.position, 3);
+        assert.deepEqual(findSizeSubsetClauses(text, resolved), []);
+    }
+});
+
+test("after a Sizing heading in words, the first clause for some of the sizes counts", () => {
+    const text = "Sizing: 0-6 mo (6-12 mo, 1-2 yrs, XS, S, M) To fit. Cast on 80 (84, 88, 92, 96, 100) sts. Work 10 (12, 14, 16, 18, 20) rows. Sizes XS, S only: knit 4 (5) rows.";
+    const clauses = findSizeSubsetClauses(text, resolveSizePosition(text, "S")!).map(c => [c.headerText, c.isMember, c.localPosition]);
+    assert.deepEqual(clauses, [["Sizes XS, S only", true, 2]]);
+});
+
+test("a combined size matches however its halves are spelled", () => {
+    const text = "Sizes (XXS/XS) S (M/L) XL/XXL (3XL/4XL) 5XL To fit. Cast on 80 (84, 88, 92, 96, 100) sts. Work 10 (12, 14, 16, 18, 20) rows.";
+    for (const size of ["XL/XXL", "xl/2xl", "XL / 2XL"]) {
+        const resolved = resolveSizePosition(text, size);
+        assert.equal(resolved?.position, 4, size);
+        assert.equal(sizesToChooseFrom(text, size), null, size);
+    }
+});
+
 test("a size the pattern doesn't have gets the list to choose from", () => {
     const sock = "Sizes: S (M, L) To fit. Cast on 56 (64, 72) sts. Work 28 (32, 36) sts.";
     assert.equal(sizesToChooseFrom(sock, "m"), null);

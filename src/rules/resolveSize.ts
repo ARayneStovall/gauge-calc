@@ -124,15 +124,17 @@ function extractLabelRun(windowText: string, joinCombinedSizes = false, startAtO
     return labels;
 }
 
-// Scans every occurrence of "size"/"sizes" in the text (not just the first —
-// the first hit is frequently unrelated body prose, e.g. "this pattern comes
-// in multiple sizes...") and keeps whichever occurrence's following text
-// parses into the longest run of size-label-shaped tokens.
 interface LabelRun {
     labels: string[];
     afterSizingHeading: boolean;
 }
 
+// Scans every occurrence of "size"/"sizes"/"sizing" in the text (not just the
+// first — the first hit is frequently unrelated body prose, e.g. "this pattern
+// comes in multiple sizes...") and keeps whichever occurrence's following text
+// parses into the longest run of size-label-shaped tokens. After "Sizing" the
+// sizes have to start at once, and the run only counts if the pattern prints
+// lists that long: "Sizing 30 32 34 ... in bust" is a row of measurements.
 function longestLabelRun(patternText: string, joinCombinedSizes: boolean): LabelRun {
     let best: LabelRun = { labels: [], afterSizingHeading: false };
     let match: RegExpExecArray | null;
@@ -142,7 +144,9 @@ function longestLabelRun(patternText: string, joinCombinedSizes: boolean): Label
         const isSizing = /g$/i.test(match[0]);
         const window = patternText.slice(windowStart, windowStart + 300);
         const labels = isSizing ? extractLabelRun(window.replace(/^\s*:/, ""), joinCombinedSizes, true) : extractLabelRun(window, joinCombinedSizes);
-        if (labels.length > best.labels.length) best = { labels, afterSizingHeading: isSizing };
+        if (labels.length <= best.labels.length) continue;
+        if (isSizing && !isUsedInPattern(patternText, labels.length)) continue;
+        best = { labels, afterSizingHeading: isSizing };
     }
     return best;
 }
@@ -295,7 +299,7 @@ const WORD_SIZE_LABEL = /^[A-Z][A-Za-z/-]*(?: [A-Za-z/-]+){0,2}$/;
 const WORD_SIZE_HEADING = /\bSIZES?\b|\b[Ss]izes?\s*:/g;
 
 function findWordSizeLabelList(patternText: string): string[] | null {
-    let listCounts: Map<number, number> | undefined;
+    let listCounts: ReadonlyMap<number, number> | undefined;
     for (const keyword of patternText.matchAll(WORD_SIZE_HEADING)) {
         if (/\b(?:needle|hook)\s*$/i.test(patternText.slice(Math.max(0, keyword.index - 12), keyword.index))) continue;
         const start = keyword.index + keyword[0].length;
@@ -311,8 +315,10 @@ function findWordSizeLabelList(patternText: string): string[] | null {
 }
 
 // One spelling for the same size: "6 months" and "6 Month", "newborn" and "NB",
-// "2XL", "XXL" and "2L", "size E" and "E".
+// "2XL", "XXL" and "2L", "size E" and "E". Each half of a combined size
+// ("XL/2XL") is spelled the same way.
 function normalizeLabel(label: string): string {
+    if (label.includes("/")) return label.split("/").map(normalizeLabel).join("/");
     return label.toLowerCase().trim()
         .replace(/^size\s+/, "")
         .replace(/\s+/g, "")
@@ -341,7 +347,7 @@ function findSizeList(patternText: string): SizeList | null {
     // a longer label run than whatever a looser "size" match happens to find,
     // even though it only covers a subset of the pattern's sizes.
     const proseResult = findProseSizeLabelList(patternText);
-    if (proseResult) return { labels: proseResult.labels, categoryMarkers: proseResult.categoryMarkers, named: false };
+    if (proseResult) return { labels: proseResult.labels, categoryMarkers: proseResult.categoryMarkers, named: false, afterSizingHeading: true };
     const labelList = findSizeLabelList(patternText);
     if (labelList) return { labels: labelList.labels, named: false, afterSizingHeading: labelList.afterSizingHeading };
     const table = findMeasurementTableLabelList(patternText);
@@ -378,8 +384,18 @@ function findLabelIndexes(list: SizeList, size: string): number[] {
 // like two sizes, but then nothing else in the pattern comes in twos.
 const FEWEST_MATCHING_LISTS = 2;
 
-// How many size lists of each length the pattern prints.
-function countListsByLength(patternText: string): Map<number, number> {
+// How many size lists of each length the pattern prints. Kept for the last
+// text asked about, since one request asks several times about the same one.
+let lastListCounts: { patternText: string; counts: ReadonlyMap<number, number> } | null = null;
+
+function countListsByLength(patternText: string): ReadonlyMap<number, number> {
+    if (lastListCounts?.patternText === patternText) return lastListCounts.counts;
+    const counts = countListsByLengthUncached(patternText);
+    lastListCounts = { patternText, counts };
+    return counts;
+}
+
+function countListsByLengthUncached(patternText: string): Map<number, number> {
     const starts = new Map<number, Set<number>>();
     for (const slot of findSizeListSlots(patternText).values()) {
         if (!starts.has(slot.length)) starts.set(slot.length, new Set());
