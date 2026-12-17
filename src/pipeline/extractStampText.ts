@@ -35,17 +35,20 @@ const DEBUG = process.env.DEBUG === "1";
 // Numbers a stage settles are claimed (claim() in matchRules.ts), so later
 // stages and the general rules leave them alone. Claims start empty, and are
 // made in this order:
-// 1. The yoke or toe-up sock: the whole size list of each number it places,
-//    and every number in what it settles.
+// 1. The yoke or toe-up sock: the whole size list of each number it places
+//    from a size list, and every number in what it settles. A number it
+//    places outside a size list isn't claimed: its new value wins when
+//    stamping anyway.
 // 2. Spelled-out repeats that can't be changed: the total and its later
 //    mentions.
 // 3. The cuff panel's numbers.
 // 4. The underarms: what only they settle.
 // 5. The part lists: their lists and mentions, and the held sleeve counts they
 //    share with the underarms.
-// A claim only holds back what runs after it: part totals, sock, shaping and
-// ribbed edges run between 2 and 3, so only 1 and 2 hold them back. Stamping
-// comes last, and every claim holds it back. notParts is separate: it keeps
+// A claim only holds back what runs after it: the row-repeat check, part
+// totals, sock, shaping (with underarmEndMultiples) and ribbed edges run
+// between 2 and 3, so only 1 and 2 hold them back. Stamping comes last, and
+// every claim holds it back. notParts is separate: it keeps
 // numbers out of the part lists that are placed but not claimed, like a
 // spelled repeat that can change.
 function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knitterGaugeRow: number, ranges: SectionRanges, context: MatchContext, textItems: TextItemInfo[][]): { sectionList: WorkingSection[]; placedTargets: PlacedTarget[]; extraLetters: number[]; notes: YokeNote[]; settled: Range[]; leftAsPrinted: number[] } {
