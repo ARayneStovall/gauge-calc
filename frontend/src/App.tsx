@@ -468,7 +468,9 @@ function App() {
     {/* Hidden rather than removed, so the chosen PDF stays chosen. */}
     <div className="page" hidden={view.kind !== 'form'}>
       <div className="intro">
-        <h1>Your knitting pattern, recalculated for your gauge.</h1>
+        {/* The name is in the heading for screen readers and search engines;
+            the header shows it on screen. */}
+        <h1><span className="visually-hidden">gaugeCalc: </span>Your knitting pattern, recalculated for your gauge.</h1>
         {/* What comes back, before anything is uploaded. */}
         <figure className="example">
           <div className="example-page" aria-hidden="true">
