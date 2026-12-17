@@ -102,7 +102,7 @@ function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knit
         ...spelled.flatMap(({ word, total, mentions }) => [word.offset, total.offset, ...mentions]),
     ]);
     const lone = alignLoneTotals(context, sections, ranges, pattern, knitter, notParts);
-    const partRuns = settlePartTotals(context, sections, ranges, pattern, knitter, notParts);
+    const partRuns = settlePartTotals(context, sections, ranges, pattern, knitter, notParts, new Set(lone.leftAsPrinted));
     const sock = keepPanelRoundsEven(alignSock(sections, ranges, context), context);
     // A yoke the underarms split in equal parts ends on a count that splits so.
     const shaped = alignShapingEnds(alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context), pattern, knitter, ranges, context, underarmEndMultiples(context, sock, ranges, notParts));

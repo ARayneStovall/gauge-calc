@@ -333,7 +333,7 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
         // The sections around the split on that count move together, and
         // only if none has its count already and no part list adds up to it.
         const alongside = body?.before.index === undefined ? [] : [at!, at! - 1].map(i => sections[i]).filter((s): s is Section => !!s && Number(s.stitch_count) === body!.before.T);
-        const moving = alongside.every(s => !shaped(s) && s.new_stitch_count === undefined) && !lists.some(l => l.total === body!.before.T) ? alongside : [];
+        const moving = alongside.every(s => !shaped(s) && s.new_stitch_count === undefined) && !lists.some(l => l.total === body?.before.T) ? alongside : [];
         const moveBy = moving.map(multipleOf).reduce(lcm, 1);
         const newTs = !body ? [0] : !moving.length ? [body.before.newT]
             : Array.from({ length: 2 * MOST_OFF * moveBy + 1 }, (_, k) => body.before.newT - MOST_OFF * moveBy + k).filter(t => (t - body.before.T) % moveBy === 0);

@@ -262,3 +262,40 @@ test("mentions leave out the numbers something else takes, and unchanged list nu
     assert.ok(!counts.placed.some(p => p.offset === raglan));
     assert.ok(counts.taken.some(r => raglan >= r.start && raglan < r.end));
 });
+
+test("a total a sentence or two before its list counts when it's worded as one", () => {
+    const list = "Distribution of stitches: 30 sts (left front), 1 raglan st, 40 sts (left sleeve), 1 raglan st, 60 sts (back), 1 raglan st, 40 sts (right sleeve), 1 raglan st, 30 sts (right front). Next row:";
+    const text = `Work 20 rows with raglan increases. There are now 204 sts on the needle. The next row is a RS row. ${list}`;
+    assert.deepEqual(changes(text), ["30>33", "40>44", "60>66", "40>44", "30>33", "204>224"]);
+    // Not a count that isn't worded as a total, nor one further back.
+    assert.deepEqual(changes(`Cast on 204 sts. The next row is a RS row. ${list}`), []);
+    assert.deepEqual(changes(`There are now 204 sts on the needle. ${"Knit 1 row. ".repeat(30)}${list}`), []);
+});
+
+test("parts can be for the back, and one raglan stitch between all parts", () => {
+    const each = "Work rounds 1-2 a total of 6 times = 208 sts. The stitch distribution is now: 60 sts for the back/front, 42 sts for each sleeve and 1 raglan-st between all parts. Round 1:";
+    assert.deepEqual(changes(each), ["60>66", "42>46", "208>228"]);
+    const named = "Knit to the end. A total of 160 sts. From here on this is the beginning of the round. The stitch distribution is now 50 sts for the back, 30 sts for the right sleeve, 50 sts for the front and 30 sts for the left sleeve. Knit 1 round.";
+    assert.deepEqual(changes(named), ["50>55", "30>33", "50>55", "30>33", "160>176"]);
+});
+
+test("parts can add up to the count their section's shaping starts from", () => {
+    const text = "The stitch distribution is now 50 sts for the back, 30 sts for the right sleeve, 50 sts for the front and 30 sts for the left sleeve. Knit 1 round.";
+    const sections = [{ name: "Yoke", stitch_count: 304, repeat_multiple: 1, shaping_phases: [{ start_stitch_count: 160, stitches_per_event: 8, event_count: 18, interval_rows: 2 }] }];
+    const ranges = new Map([[0, { start: 0, end: text.length }]]);
+    const context = contextFor(text);
+    const runs = settlePartTotals(context, sections, ranges, pattern, knitter);
+    // The section's own count isn't set from it: its shaping decides that.
+    assert.equal((sections[0] as any).new_stitch_count, undefined);
+    assert.deepEqual(rescalePartCounts(context, sections, ranges, pattern, knitter, runs).placed.map(p => `${p.from}>${p.to}`), ["50>55", "30>33", "50>55", "30>33"]);
+});
+
+test("a list whose total is kept as printed is kept too", () => {
+    const text = "Knit to the end. A total of 160 sts. The stitch distribution is now 50 sts for the back, 30 sts for the right sleeve, 50 sts for the front and 30 sts for the left sleeve.";
+    const context = contextFor(text);
+    const kept = new Set([text.indexOf("160")]);
+    const runs = settlePartTotals(context, [], new Map(), pattern, knitter, undefined, kept);
+    assert.deepEqual(rescalePartCounts(context, [], new Map(), pattern, knitter, runs).placed, []);
+    // Without it, the list changes.
+    assert.equal(rescalePartCounts(context, [], new Map(), pattern, knitter, settlePartTotals(contextFor(text), [], new Map(), pattern, knitter)).placed.length, 5);
+});

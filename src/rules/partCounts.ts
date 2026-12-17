@@ -9,6 +9,10 @@ import { rescaleCount } from "./rescale.js";
 //   each, 12 total. Total: 350 sts" ... "knit the 72 held sleeve sts"
 //   "K15 sts (Back), PM, K10 sts (Sleeve), PM, K30 sts (Front), ..."
 //   "[101 sts: 16 sts for each front, 17 sts for each sleeve, and 35 sts for back]"
+//   "There are now 396 sts on the needle. ... Distribution of stitches: 55 sts
+//   (left front), 1 raglan st, 84 sts (left sleeve), 1 raglan st, ..."
+//   "= 352 sts. The stitch distribution is now: 113 sts for the back/front, 61
+//   sts for each sleeve and 1 raglan-st between all parts."
 // The parse only gives the total, so without this the parts stay as printed
 // and no longer add up to it. A list is only read when its parts add up to the
 // total exactly; the new total is split the same way, so they still do.
@@ -23,6 +27,8 @@ interface PartNumber {
     weight: number;
     // Raglan lines and seam stitches belong to the stitch pattern, not the size.
     fixed: boolean;
+    // "1 raglan-st between all parts": one for each part of its list.
+    betweenParts: boolean;
     // Where its wording starts and ends.
     from: number;
     to: number;
@@ -47,8 +53,9 @@ interface PartList {
 
 const PART = String.raw`(front|back|sleeve|shoulder|raglan)s?(?![a-z])`;
 // "sts (each front)", "sts for each sleeve", "stitches per sleeve", "right
-// sleeve stitches", "sts (Back)", "sts each Back and Front", "sts (front/back)".
-const PART_AFTER = new RegExp(String.raw`^[)\]]?\s*(?:sts?\.?|stitches)?\s*\(?\s*(?:for\s+)?(?:(each|per)\s+)?(?:(?:right|left)\s+)?${PART}(?:\s*(?:and|&|\/)\s*${PART})?(\s+seam)?\)?`, "i");
+// sleeve stitches", "sts (Back)", "sts each Back and Front", "sts (front/back)",
+// "sts for the right sleeve", "raglan st", "raglan-st between all parts".
+const PART_AFTER = new RegExp(String.raw`^[)\]]?\s*(?:sts?\.?|stitches)?\s*\(?\s*(?:(?:for|of)\s+(?:the\s+)?)?(?:(each|per)\s+)?(?:(?:right|left)\s+)?${PART}(?:\s*(?:and|&|\/)\s*${PART})?(?:[\s-]*(?:sts?|stitches)\b)?(\s+seam)?(\s+between\s+(?:all\s+|the\s+|each\s+)?(?:parts|pieces|sections))?\)?`, "i");
 // "Fronts : 50 sts each", "Each shoulder: 14 sts", "Back: 60 sts".
 const PART_BEFORE = new RegExp(String.raw`(?:^|[^a-z])((?:each\s+)?(?:(?:right|left)\s+)?${PART}\s*:\s*)$`, "i");
 // "each" in lower case: a capital "Each" starts the next label ("Back: 60 sts
@@ -62,6 +69,13 @@ const NEAR = 40;
 // alone doesn't: "Row 62:" is a row.
 const TOTAL_BEFORE = /(?:total(?:\s+of)?|=|\[)\s*:?\s*$/i;
 const TOTAL_AFTER = /^[)\]]?\s*(?:(?:sts?\.?|stitches)\s*[;:\]]|(?:sts?\.?|stitches)?\s*(?:total\b|,\s*divided\b))/i;
+// A total a sentence or two before its list, worded as one: "There are now
+// (a total of) 396 sts", "A total of 296 sts", "= 352 sts". Further than NEAR,
+// so the wording has to say so on both sides.
+const FAR = 300;
+// A size list can open with a bracket: "A total of (256) 272 (296) sts".
+const FAR_TOTAL_BEFORE = /(?:\bnow\s+(?:a\s+total\s+of\s+)?|\btotal\s+of\s+|=\s*)[([]?$/i;
+const FAR_TOTAL_AFTER = /^[)\]]?\s*(?:sts?\b|stitches\b)/i;
 // Numbers that name a row, round or size, never a count.
 const NOT_A_COUNT = /\b(?:rows?|rnds?|rounds?|sizes?)\s*$/i;
 // Furthest from the closest whole number each part may move to make the total.
@@ -81,9 +95,9 @@ function partNumbers(context: MatchContext, exclude?: Set<number>): Array<{ offs
 }
 
 function readPart(text: string, n: { offset: number; value: number; listStart: number; listEnd: number }): PartNumber | null {
-    const make = (parts: string[], each: boolean, fixed: boolean, from: number, to: number): PartNumber => {
+    const make = (parts: string[], each: boolean, fixed: boolean, from: number, to: number, betweenParts = false): PartNumber => {
         const one = parts.length === 1 ? (parts[0] === "raglan" ? 4 : 2) : 1;
-        return { ...n, parts, weight: (each ? one : 1) * parts.length, fixed: fixed || parts.includes("raglan"), from, to };
+        return { ...n, parts, weight: (each ? one : 1) * parts.length, fixed: fixed || parts.includes("raglan"), betweenParts, from, to };
     };
     // A part named before the number goes first: in "Fronts : 50 sts each Back :
     // 102 sts", the "Back" after the 50 is the next part's.
@@ -101,7 +115,7 @@ function readPart(text: string, n: { offset: number; value: number; listStart: n
     const parts = [after[2]!, after[3]].filter((p): p is string => !!p).map(p => p.toLowerCase());
     // "58 sts for fronts" is each front.
     const plural = parts.length === 1 && new RegExp(String.raw`\b${parts[0]}s\b`, "i").test(after[0]);
-    return make(parts, !!after[1] || plural, !!after[4], n.listStart, n.listEnd + after[0].length);
+    return make(parts, !!after[1] || plural, !!after[4], n.listStart, n.listEnd + after[0].length, !!after[5] && parts[0] === "raglan");
 }
 
 // The parts' new values, the closest to `ideal` that add up to `total`. Equal
@@ -182,6 +196,11 @@ function newCount(section: Section, count: number, pattern: Gauge, knitter: Gaug
     return section.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, count, Number(section.repeat_multiple ?? 1) || 1, section.name ?? "", "stitches");
 }
 
+// The count its shaping starts from, as the shaping is worked out.
+function newStart(section: Section, count: number, pattern: Gauge, knitter: Gauge): number {
+    return section.new_start_count ?? rescaleCount(pattern.sts, knitter.sts, count, Number(section.repeat_multiple ?? 1) || 1, section.name ?? "", "shaping-start");
+}
+
 export interface Run {
     numbers: PartNumber[];
     sum: number;
@@ -190,12 +209,17 @@ export interface Run {
     total: { offset: number; listStart: number; listEnd: number } | undefined;
     // The section whose count the parts add up to.
     section: number | undefined;
+    // The parts add up to the count the section's shaping starts from.
+    atShapingStart: boolean;
     // Counts given to later sections from one part's new value ("Sleeves" on
     // the sleeves' held stitches), by part: its mentions have to agree.
     given: Map<string, number>;
 }
 
-function findRuns(context: MatchContext, sections: Section[], ranges: Map<number, Range>, exclude?: Set<number>): Run[] {
+// `kept`: totals left as printed on purpose (see loneTotals.ts). A list that
+// adds up to one nearby is left as printed too, or its parts would no longer
+// add up to it.
+function findRuns(context: MatchContext, sections: Section[], ranges: Map<number, Range>, exclude?: Set<number>, kept?: Set<number>): Run[] {
     const text = context.patternText;
     const numbers = partNumbers(context, exclude);
 
@@ -214,23 +238,34 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
     if (group.length >= 2) groups.push(group);
 
     const runs: Run[] = [];
-    for (const run of groups) {
+    for (const group of groups) {
+        // A stitch between every two parts, round the yoke: as many as the parts.
+        const partsAround = group.filter(n => !n.fixed).reduce((s, n) => s + n.weight, 0);
+        const run = group.map(n => n.betweenParts ? { ...n, weight: partsAround } : n);
         const sum = run.reduce((s, n) => s + n.weight * n.value, 0);
         const start = run[0]!.from, end = run[run.length - 1]!.to;
         const inRun = new Set(run.map(n => n.offset));
-        // A printed total just before or after, that the parts add up to.
-        const total = numbers.find(n => !inRun.has(n.offset) && n.value === sum && !NOT_A_COUNT.test(text.slice(Math.max(0, n.listStart - 10), n.listStart)) && (
+        const isKeptNearby = [...kept ?? []].some(at => at >= start - FAR && at < end + FAR && Number(/^\d+/.exec(text.slice(at))?.[0]) === sum);
+        if (isKeptNearby) continue;
+        // A printed total just before or after, that the parts add up to, or
+        // one worded as a total a sentence or two before (the closest).
+        const isCount = (n: typeof numbers[number]) => !inRun.has(n.offset) && n.value === sum && !NOT_A_COUNT.test(text.slice(Math.max(0, n.listStart - 10), n.listStart));
+        const total = numbers.find(n => isCount(n) && (
             (n.listEnd <= start && start - n.listEnd <= NEAR && (TOTAL_BEFORE.test(text.slice(Math.max(0, n.listStart - 20), n.listStart)) || TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 30))))
-            || (n.listStart >= end && n.listStart - end <= NEAR && (TOTAL_BEFORE.test(text.slice(end, n.listStart)) || TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 30))))));
+            || (n.listStart >= end && n.listStart - end <= NEAR && (TOTAL_BEFORE.test(text.slice(end, n.listStart)) || TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 30))))))
+            ?? numbers.filter(n => isCount(n) && n.listEnd <= start && start - n.listEnd <= FAR
+                && FAR_TOTAL_BEFORE.test(text.slice(Math.max(0, n.listStart - 25), n.listStart)) && FAR_TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 15))).at(-1);
         // Its own section's count, or with a printed total, the next section's
         // (a list at the end of one step, for the step after). Not any other's:
         // a sleeve of the same count has nothing to do with it.
         const own = sectionAt(ranges, start);
         const next = [...ranges].filter(([, r]) => r.start >= start).sort(([, a], [, b]) => a.start - b.start)[0]?.[0];
         const counts = (i: number | undefined) => i !== undefined && Number(sections[i]?.stitch_count) === sum;
-        const section = counts(own) ? own : total && counts(next) ? next : undefined;
+        // Or the count its own section's shaping starts from.
+        const startsShaping = own !== undefined && Number(sections[own]?.shaping_phases?.[0]?.start_stitch_count) === sum;
+        const section = counts(own) || startsShaping ? own : total && counts(next) ? next : undefined;
         if (!total && section === undefined) continue;
-        runs.push({ numbers: run, sum, start, end, total: total && { offset: total.offset, listStart: total.listStart, listEnd: total.listEnd }, section, given: new Map() });
+        runs.push({ numbers: run, sum, start, end, total: total && { offset: total.offset, listStart: total.listStart, listEnd: total.listEnd }, section, atShapingStart: !counts(own) && startsShaping, given: new Map() });
     }
     return runs;
 }
@@ -258,14 +293,15 @@ function nearestReachable(run: Run, target: number, multiple: number): number | 
 // A later section worked on one part's stitches ("knit the 72 held sleeve
 // sts") starts from that part's new count, not one rounded on its own. The
 // lists found are the ones rescalePartCounts() then stamps.
-// `exclude`: numbers something else will take (a sock's cuff panel).
-export function settlePartTotals(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, exclude?: Set<number>): Run[] {
+// `exclude`: numbers something else will take (a sock's cuff panel). `kept`:
+// totals left as printed (see findRuns).
+export function settlePartTotals(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, exclude?: Set<number>, kept?: Set<number>): Run[] {
     if (!(pattern.sts > 0 && knitter.sts > 0)) return [];
-    const runs = findRuns(context, sections, ranges, exclude);
+    const runs = findRuns(context, sections, ranges, exclude, kept);
     const shaped = (section: Section) => !!section.shaping_phases?.length;
     for (const run of runs) {
         const section = run.section === undefined ? undefined : sections[run.section];
-        if (!section || shaped(section) || section.new_stitch_count !== undefined) continue;
+        if (!section || run.atShapingStart || shaped(section) || section.new_stitch_count !== undefined) continue;
         const multiple = Number(section.repeat_multiple ?? 1) || 1;
         const plain = newCount(section, run.sum, pattern, knitter);
         const reachable = plain > 0 ? nearestReachable(run, plain, multiple) : null;
@@ -309,7 +345,9 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
     const lists: PartList[] = [];
     for (const run of runs ?? findRuns(context, sections, ranges)) {
         const { numbers, sum, start, end, total } = run;
-        const newTotal = run.section !== undefined
+        const newTotal = run.atShapingStart
+            ? newStart(sections[run.section!]!, sum, pattern, knitter)
+            : run.section !== undefined
             ? newCount(sections[run.section]!, sum, pattern, knitter)
             : nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches") + shiftAt(context, start), 1);
         if (!newTotal || !(newTotal > 0)) continue;
