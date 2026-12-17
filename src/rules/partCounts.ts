@@ -238,27 +238,32 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
     if (group.length >= 2) groups.push(group);
 
     const runs: Run[] = [];
-    for (const group of groups) {
+    for (const [g, group] of groups.entries()) {
         // A stitch between every two parts, round the yoke: as many as the parts.
         const partsAround = group.filter(n => !n.fixed).reduce((s, n) => s + n.weight, 0);
         const run = group.map(n => n.betweenParts ? { ...n, weight: partsAround } : n);
         const sum = run.reduce((s, n) => s + n.weight * n.value, 0);
         const start = run[0]!.from, end = run[run.length - 1]!.to;
         const inRun = new Set(run.map(n => n.offset));
-        const isKeptNearby = [...kept ?? []].some(at => at >= start - FAR && at < end + FAR && Number(/^\d+/.exec(text.slice(at))?.[0]) === sum);
+        const own = sectionAt(ranges, start);
+        // Only a total kept in the list's own section: another section's
+        // count of the same size has nothing to do with it.
+        const isKeptNearby = [...kept ?? []].some(at => at >= start - FAR && at < end + FAR && sectionAt(ranges, at) === own && Number(/^\d+/.exec(text.slice(at))?.[0]) === sum);
         if (isKeptNearby) continue;
+        // A far total is in the list's own section, and after the list before
+        // it, which would otherwise take the same total.
+        const after = groups[g - 1]?.at(-1)?.to ?? 0;
         // A printed total just before or after, that the parts add up to, or
         // one worded as a total a sentence or two before (the closest).
         const isCount = (n: typeof numbers[number]) => !inRun.has(n.offset) && n.value === sum && !NOT_A_COUNT.test(text.slice(Math.max(0, n.listStart - 10), n.listStart));
         const total = numbers.find(n => isCount(n) && (
             (n.listEnd <= start && start - n.listEnd <= NEAR && (TOTAL_BEFORE.test(text.slice(Math.max(0, n.listStart - 20), n.listStart)) || TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 30))))
             || (n.listStart >= end && n.listStart - end <= NEAR && (TOTAL_BEFORE.test(text.slice(end, n.listStart)) || TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 30))))))
-            ?? numbers.filter(n => isCount(n) && n.listEnd <= start && start - n.listEnd <= FAR
+            ?? numbers.filter(n => isCount(n) && n.listEnd <= start && start - n.listEnd <= FAR && n.listStart >= after && sectionAt(ranges, n.offset) === own
                 && FAR_TOTAL_BEFORE.test(text.slice(Math.max(0, n.listStart - 25), n.listStart)) && FAR_TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 15))).at(-1);
         // Its own section's count, or with a printed total, the next section's
         // (a list at the end of one step, for the step after). Not any other's:
         // a sleeve of the same count has nothing to do with it.
-        const own = sectionAt(ranges, start);
         const next = [...ranges].filter(([, r]) => r.start >= start).sort(([, a], [, b]) => a.start - b.start)[0]?.[0];
         const counts = (i: number | undefined) => i !== undefined && Number(sections[i]?.stitch_count) === sum;
         // Or the count its own section's shaping starts from.

@@ -299,3 +299,40 @@ test("a list whose total is kept as printed is kept too", () => {
     // Without it, the list changes.
     assert.equal(rescalePartCounts(context, [], new Map(), pattern, knitter, settlePartTotals(contextFor(text), [], new Map(), pattern, knitter)).placed.length, 5);
 });
+
+// Each change, as "offset:printed>new", from the lists settlePartTotals() finds.
+function placedWith(text: string, sections: any[] = [], ranges = new Map<number, { start: number; end: number }>(), kept?: Set<number>) {
+    const context = contextFor(text);
+    const runs = settlePartTotals(context, sections, ranges, pattern, knitter, undefined, kept);
+    return rescalePartCounts(context, sections, ranges, pattern, knitter, runs).placed.map(p => `${p.offset}:${p.from}>${p.to}`);
+}
+
+const RAGLAN_LIST = "Distribution of stitches: 30 sts (left front), 1 raglan st, 40 sts (left sleeve), 1 raglan st, 60 sts (back), 1 raglan st, 40 sts (right sleeve), 1 raglan st, 30 sts (right front).";
+
+test("a far total belongs to the first list after it, not the next one too", () => {
+    const text = `There are now 204 sts on the needle. ${RAGLAN_LIST} Slip 40 sleeve sts to holder. Then: ${RAGLAN_LIST}`;
+    const placed = placedWith(text);
+    assert.equal(placed.filter(p => p.endsWith(":204>224")).length, 1);
+    // The mention between the lists follows the first list's sleeve.
+    assert.ok(placed.includes(`${text.indexOf("40 sleeve")}:40>44`));
+});
+
+test("a far total has to be in the list's own section", () => {
+    const list = RAGLAN_LIST.replace("Distribution of stitches:", "Parts:").replace("60 sts (back)", "46 sts (back)");
+    // Further back than a total right before its list, which can be the step before's.
+    const text = `Knit to end. = 190 sts. BACK Cast on with the long-tail method and knit 2 rows. ${list}`;
+    const ranges = new Map([[0, { start: 0, end: text.indexOf("BACK") }], [1, { start: text.indexOf("BACK"), end: text.length }]]);
+    assert.deepEqual(placedWith(text, [{ name: "A", stitch_count: 190, repeat_multiple: 4 }, { name: "BACK", stitch_count: 150 }], ranges), []);
+    // In one section, it's the list's total.
+    assert.equal(placedWith(text, [{ name: "A", stitch_count: 190, repeat_multiple: 4 }], new Map([[0, { start: 0, end: text.length }]])).length, 6);
+});
+
+test("only a total kept in the list's own section keeps the list", () => {
+    const text = "YOKE Back: 60 sts, Front: 60 sts, Sleeves: 40 sts each. BODY Join and knit 200 sts.";
+    const ranges = new Map([[0, { start: 0, end: text.indexOf("BODY") }], [1, { start: text.indexOf("BODY"), end: text.length }]]);
+    const sections = () => [{ name: "YOKE", stitch_count: 200 }, { name: "BODY", stitch_count: 200 }];
+    const expected = ["11:60>66", "26:60>66", "43:40>44"];
+    assert.deepEqual(placedWith(text, sections(), ranges, new Set([text.indexOf("200")])), expected);
+    // Kept in the list's own section, it keeps the list.
+    assert.deepEqual(placedWith(text, sections(), new Map([[0, { start: 0, end: text.length }]]), new Set([text.indexOf("200")])), []);
+});
