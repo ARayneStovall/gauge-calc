@@ -33,6 +33,28 @@ export function hasSampleDir() {
   return Boolean(fs.statSync(sampleDir, { throwIfNoEntry: false })?.isDirectory());
 }
 
+// Where a pattern PDF is: at the top of the sample folder, or else in one of
+// its subfolders (unbuilt/, heldOut/ ...), in name order. Null if it's in
+// neither. For scripts that look up a PDF by name, such as score; the ones
+// that run every pattern still list only the top level.
+export async function findSamplePdf(name) {
+  const isFile = p => fs.promises.stat(p).then(s => s.isFile(), () => false);
+  const top = path.join(sampleDir, name);
+  if (await isFile(top)) return top;
+  let entries = [];
+  try {
+    entries = await fs.promises.readdir(sampleDir, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  const subfolders = entries.filter(e => e.isDirectory()).map(e => e.name).sort();
+  for (const sub of subfolders) {
+    const candidate = path.join(sampleDir, sub, name);
+    if (await isFile(candidate)) return candidate;
+  }
+  return null;
+}
+
 export const missingMessage = `No sample pattern folder at ${sampleDir}. Put the pattern PDFs there, or set SAMPLE_PATTERNS_DIR to their folder.`;
 
 // For scripts that list the folder and can't do anything without it. Scripts

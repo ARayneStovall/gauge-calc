@@ -3,7 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { readRuns, runsAtSize, savedSizes, stampPrefix } from "../dist/scoring/savedParses.js";
 import { formatStampMistakes, formatStampReport, parseStampKey, scoreStampRuns, shortError, stampPercent, staleEntries, summarizeStamps } from "../dist/scoring/stampScore.js";
-import { hasSampleDir, missingMessage, sampleDir } from "./sampleDir.mjs";
+import { findSamplePdf, hasSampleDir, missingMessage, sampleDir } from "./sampleDir.mjs";
 
 // Scores the parser against the hand-reviewed answer key in
 // evalData/raw/ (every file with "reviewed": true). Unlike
@@ -235,11 +235,13 @@ async function loadSavedParses(dir, entry, sizes) {
 }
 
 async function parseLive(entry, size, prefix, repeat, runDir, parsePattern) {
+  const pdfPath = await findSamplePdf(entry.file);
+  if (!pdfPath) return { skipped: `${entry.file} isn't in ${sampleDir} or its subfolders` };
   let pdf;
   try {
-    pdf = await fs.readFile(path.join(sampleDir, entry.file));
-  } catch {
-    return { skipped: `${entry.file} isn't in ${sampleDir}` };
+    pdf = await fs.readFile(pdfPath);
+  } catch (err) {
+    return { skipped: `${entry.file} can't be read (${shortError(err)})` };
   }
   const fileDir = path.join(runDir, entry.base);
   await fs.mkdir(fileDir, { recursive: true });
@@ -402,13 +404,15 @@ async function main() {
     const keys = stampKeys.filter(key => key.file === entry.file);
     if (keys.length === 0) return [];
     const skipAll = skipped => keys.map(key => ({ ...describeKey(key), runs: [], skipped }));
+    const pdfPath = await findSamplePdf(entry.file);
+    if (!pdfPath) return skipAll(`its PDF isn't in ${sampleDir} or its subfolders`);
     let pdf;
     let patternText;
     try {
-      pdf = await fs.readFile(path.join(sampleDir, entry.file));
+      pdf = await fs.readFile(pdfPath);
       ({ patternText } = await extractPatternText(pdf));
     } catch (err) {
-      return skipAll(err?.code === "ENOENT" ? `its PDF isn't in ${sampleDir}` : `its PDF can't be read (${shortError(err)})`);
+      return skipAll(`its PDF can't be read (${shortError(err)})`);
     }
     const bySize = new Map([[String(entry.preferredSizeLabel), main]]);
     const results = [];
