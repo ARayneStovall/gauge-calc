@@ -36,7 +36,7 @@ npm install
 npm run build
 npm start
 ```
-Runs on `http://localhost:3001`. (`npm run build` compiles the TypeScript in place; re-run it after editing backend source, or use your editor's TS watch/build task instead.)
+Runs on `http://localhost:3001`. (`npm run build` compiles `src/` into `dist/`; re-run it after editing backend source, or use your editor's TS watch/build task instead.)
 
 **Frontend** (separate terminal):
 ```
@@ -53,7 +53,7 @@ With both running, open the frontend in your browser, upload a pattern PDF, ente
 The frontend (static) and backend (needs a running Node process + your Gemini API key kept secret) are hosted separately, both on free tiers.
 
 **Backend — [Render](https://render.com):**
-1. New → Blueprint, connect this repo. Render will read `render.yaml` and set up the build (`npm install --include=dev && npm run build`) and start (`node server.js`) commands automatically.
+1. New → Blueprint, connect this repo. Render will read `render.yaml` and set up the build (`npm install --include=dev && npm run build`) and start (`node dist/server.js`) commands automatically.
 2. When prompted for env vars, set `GEMINI_API_KEY` (required) and `FRONTEND_ORIGIN` (optional — the deployed frontend's URL, once you have it, to restrict CORS instead of allowing any origin). When set, CORS also automatically allows any Vercel preview URL for this same project (matched by a `gaugecalculator-*.vercel.app` pattern in `server.ts`) so preview deployments can hit the same shared backend — update that pattern if you rename the Vercel project.
 3. Note the resulting service URL (`https://<name>.onrender.com`) — the frontend needs it.
 
@@ -66,29 +66,54 @@ Free tier caveats: the service spins down after inactivity, so the first request
 
 ## Project structure
 
-- `rescale.ts` — pure gauge-rescaling and rounding-to-repeat math.
-- `matchRules.ts` — decides which occurrences of a number in the pattern text count as a match (whole numbers, size-list slots, repeat sentences for shaping).
-- `heelTurn.ts`, `toe.ts`, `armHoles.ts`, `yoke.ts`, `vNeckYoke.ts` — numbers that only work together: sock heels, gussets and toes, arm holes, and top-down yokes (pullover, cardigan and V-neck) with their split into body and sleeves. `placements.ts` has the helpers the yokes share. Each checks the pattern's own arithmetic first and leaves it to the general rules if it doesn't add up.
-- `splitBody.ts` — tops worked from the hem and split in half under the arms (Maddy): the cast-on, halves, edging and row repeats, worked out together.
-- `collarYoke.ts` — cardigans picked up from a garter collar (Harvest, up to adult L): the collar, yoke, body and sleeves, worked out together. If the yoke would come out too shallow, or its start too far from the pattern's width, it can leave out the fast increase rows and add a note.
-- `hatCrown.ts` — one-size hats closed with a square crown (My Baker's Hat): the cast-on that fits the rib and the crown's sections, and how many stitches that leaves at the top.
-- `measuredRaglan.ts` — one-size raglans whose yoke is knit to a length (Roomy Raglan): how many increases fit in it at the knitter's gauge, the underarms that make up the rest of the width, and everything that follows.
-- `ribRaglan.ts` — raglans in k2, p2 rib from neck to hem (Copper Crest): the cast-on, increases and underarms are chosen together so the rib never breaks, and the pattern's own slips in Rounds 4–5 and size 4's sleeves are put right.
-- `chartYoke.ts` — round yokes worked from a chart (Lavender Field): how many times the chart is repeated, with the increase rounds before and after it chosen so they use up every stitch, and the body and sleeves that follow.
-- `shortRowRaglan.ts` — raglans with short rows at the back neck (Real Easy Raglan): the cast-on, short rows, increases and underarm chosen together, so both ribs and each size's own decrease round before the cuff come out even.
-- `cuffPanel.ts` — a panel down the front of a sock (RYE), kept in the middle of the half that becomes the top of the foot.
-- `resolveSize.ts` — finds the pattern's size list and where the knitter's size sits in it.
-- `missedNumbers.ts` — after stamping, lists the numbers for the knitter's size that are still at the pattern's gauge, with a rough suggestion for plain stitch counts. `stampPattern` returns them as `missed`.
-- `stampLayout.ts` — where a new number or note goes on the page.
-- `stampScore.ts` — compares what was stamped with a checked stamp key, for `npm run score`.
-- `rowRepeats.ts` — checks how many rows a stitch pattern repeats over against what the pattern prints, and rescales spelled-out repeats ("nineteen more times").
-- `numberWords.ts` — reads and writes numbers spelled as words ("nineteen").
-- `savedParses.ts` — finds the parses saved in a `scoreRuns/` or `testRuns/` folder, by pattern and size.
-- `promptingGemini.ts` — sends pattern text to Gemini and returns structured gauge/section data.
-- `extractStampText.ts` — the core pipeline: extracts text + positions, calls the parser, matches each section to its location in the text, rescales, and stamps the corrected numbers onto the PDF. `stampPattern` does the work and returns the PDF with a list of every number and note drawn on it; `extractAndStamp` returns just the PDF, and `extractStampDiagnostics` just the numbers.
-- `server.ts` — Express API exposing the pipeline over HTTP: `/api/sizes` lists a pattern's sizes as soon as it's chosen, and `/api/rescale` returns the stamped PDF. Sent `withResults=1`, it returns a multipart reply with the PDF and a summary for the results page (each change with the pattern's own words, the notes, and the numbers left at the pattern's gauge, with a rough count where one is safe), and knitter messages as JSON.
-- `frontend/` — React upload form and download flow.
-- `scripts/` — CLI tooling for testing against `samplePatterns/` without going through the UI (see below).
+The backend's TypeScript is in `src/`, with each unit test beside the file it tests. `npm run build` compiles it to `dist/`.
+
+- `src/server.ts`: the Express API. `/api/sizes` lists a pattern's sizes as soon as it's chosen, and `/api/rescale` returns the stamped PDF. Sent `withResults=1`, it returns a multipart reply with the PDF and a summary for the results page (each change in the pattern's own words, the notes, and the numbers left at the pattern's gauge, with a rough count where one is safe), and knitter messages as JSON.
+- `src/types.ts`: the parse, the sections as the pipeline works on them, and the numbers to stamp.
+
+**`src/pipeline/`: reading the PDF and drawing on it**
+- `extractStampText.ts`: the core pipeline. It extracts text and positions, calls the parser, matches each section to its place in the text, rescales, and stamps the new numbers onto the PDF. `stampPattern` does the work and returns the PDF with a list of every number and note drawn on it. `extractAndStamp` returns just the PDF, and `extractStampDiagnostics` just the numbers.
+- `stampLayout.ts`: where a new number or note goes on the page.
+
+**`src/rules/`: the general rules, for any pattern**
+- `rescale.ts`: gauge rescaling and rounding to a whole repeat.
+- `matchRules.ts`: which places a number appears in the text count as a match (whole numbers, size-list slots, repeat sentences for shaping).
+- `resolveSize.ts`: finds the pattern's size list and where the knitter's size sits in it.
+- `rowRepeats.ts`: checks a stitch pattern's row repeat against what the pattern prints, and rescales spelled-out repeats ("nineteen more times").
+- `numberWords.ts`: reads and writes numbers spelled as words ("nineteen").
+- `partCounts.ts`: lists of how a total is split between parts ("Back: 102 sts, Sleeves: 68 sts each"), split again from the new total so they still add up.
+- `underarm.ts`: where a top-down sweater splits into body and sleeves, the held sleeves, underarm cast-ons and pick-ups, worked out together.
+- `missedNumbers.ts`: after stamping, lists the numbers for the knitter's size that are still at the pattern's gauge, with a rough suggestion for plain stitch counts. `stampPattern` returns them as `missed`.
+
+**`src/patterns/`: shapes whose numbers only work together.** Each checks the pattern's own arithmetic first and leaves it to the general rules if it doesn't add up.
+- `yoke.ts`: `findYoke` tries each whole-garment module below. It also covers round yokes, cardigans and V-necks itself, with `vNeckYoke.ts`. `placements.ts` has the helpers they share.
+- `heelTurn.ts`, `toe.ts`, `cuffPanel.ts`: sock heels, gussets and toes, and a panel down the front of a sock (RYE), kept in the middle of the top of the foot.
+- `toeUpSock.ts`: socks knit from the toe up with a short-row heel (Utsubo).
+- `armHoles.ts`: arm holes cast on in a round.
+- `splitBody.ts`: tops worked from the hem and split in half under the arms (Maddy).
+- `collarYoke.ts`: cardigans picked up from a garter collar (Harvest, up to adult L). If the yoke would come out too shallow, or its start too far from the pattern's width, it can leave out the fast increase rows and add a note.
+- `hatCrown.ts`: one-size hats closed with a square crown (My Baker's Hat).
+- `measuredRaglan.ts`: one-size raglans whose yoke is knit to a length (Roomy Raglan).
+- `ribRaglan.ts`: raglans in k2, p2 rib from neck to hem (Copper Crest), chosen so the rib never breaks.
+- `chartYoke.ts`: round yokes worked from a chart (Lavender Field).
+- `shortRowRaglan.ts`: raglans with short rows at the back neck (Real Easy Raglan).
+- `setupRaglan.ts`: raglans whose first round sets up the parts (Summer Lotus).
+- `slitHemRaglan.ts`: raglans from a ribbed collar down to slit hems (Umber Cloud).
+- `flatVest.ts`: vests knit flat from the shoulders (See My Vest).
+- `vNeckTank.ts`: tanks knit bottom up in two halves (Tip Top Tank).
+
+**`src/llm/`: reading the pattern with an LLM**
+- `promptingGemini.ts`: sends pattern text to Gemini and returns structured gauge and section data. `promptingClaude.ts` does the same with Claude (`LLM_PROVIDER=claude`).
+- `promptShared.ts`: the schema and system prompt both use.
+- `loadEnv.ts`: loads `.env`.
+
+**`src/scoring/`: measuring accuracy**
+- `stampScore.ts`: compares what was stamped with a checked stamp key, for `npm run score`.
+- `savedParses.ts`: finds the parses saved in a `scoreRuns/` or `testRuns/` folder, by pattern and size.
+
+**Elsewhere**
+- `frontend/`: the React upload form and results page.
+- `scripts/`: command-line tools for testing against `samplePatterns/` without the UI (see below).
 
 ## Unit tests
 
@@ -173,4 +198,4 @@ npm run stamp-key -- --file Petty --size S --sts 20 --row 28 --from testRuns/202
 
 It lists every number that changes. Work out what each should be from the pattern, not from the draft, fix any that are wrong, add any that are missing, and set `"approved": true`. If a number shouldn't change, don't delete it: set `to` to the number it already is (or a note's `text` to `""`) and approve it, so the score counts it as wrong when the app changes it. Only approved entries are scored. Running it again only adds to the key: nothing already in it is changed or removed, and the old file is copied to `finetuneData/stamps/backups/` first. If the pattern's text has shifted since, entries follow their numbers, and any that can't be found are kept under `lost` to check again. The folder has to hold a parse made at that size.
 
-**The row-count rule.** A section's `row_count` is the row or round number printed in that section's own text that sets how long it is ("work 24 rounds", "until you have worked 78 rows"), and 0 when there isn't one: the length is a measurement, only a total you'd have to work out from repeats, or a repeat count ("work rounds 1-2 a total of 10 times"). Stamping can only replace a number printed on the page, so `keepOnlyPrintedRowCounts()` in `extractStampText.ts` zeroes any row count that isn't printed in the knitter's size slot within its section. It runs on every parse, on the answer key and parses when scoring, and on the fine-tuning examples, so all of them follow the same rule. The stamped PDF doesn't change.
+**The row-count rule.** A section's `row_count` is the row or round number printed in that section's own text that sets how long it is ("work 24 rounds", "until you have worked 78 rows"), and 0 when there isn't one: the length is a measurement, only a total you'd have to work out from repeats, or a repeat count ("work rounds 1-2 a total of 10 times"). Stamping can only replace a number printed on the page, so `keepOnlyPrintedRowCounts()` in `src/pipeline/extractStampText.ts` zeroes any row count that isn't printed in the knitter's size slot within its section. It runs on every parse, on the answer key and parses when scoring, and on the fine-tuning examples, so all of them follow the same rule. The stamped PDF doesn't change.

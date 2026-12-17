@@ -1,8 +1,8 @@
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
-import { runsAtSize, savedSizes } from "../savedParses.js";
-import { differencesFrom, draftStampKey, followMovedEntries, parseStampKey, shortError } from "../stampScore.js";
+import { runsAtSize, savedSizes } from "../dist/scoring/savedParses.js";
+import { differencesFrom, draftStampKey, followMovedEntries, parseStampKey, shortError } from "../dist/scoring/stampScore.js";
 
 // Drafts a stamp key: every number that gets changed on one pattern's PDF, for
 // one size and gauge, for you to check. npm run score compares stamps with it.
@@ -52,7 +52,7 @@ async function main() {
   }
   const [file] = matches;
   const base = file.replace(/\.pdf$/i, "");
-  const { checkPreferredSize, extractPatternText, stampPattern } = await import("../extractStampText.js");
+  const { checkPreferredSize, extractPatternText, stampPattern } = await import("../dist/pipeline/extractStampText.js");
 
   const pdf = await fs.readFile(path.join(sampleDir, file));
   await checkPreferredSize(pdf, opts.size);

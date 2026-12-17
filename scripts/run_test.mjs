@@ -1,7 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
-import { extractStampDiagnostics, extractAndStamp, parsePattern } from "../extractStampText.js";
+import { extractStampDiagnostics, extractAndStamp, parsePattern } from "../dist/pipeline/extractStampText.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");

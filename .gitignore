@@ -1,8 +1,5 @@
 /node_modules/
-/*.js
-/*.js.map
-/*.d.ts
-/*.d.ts.map
+/dist/
 /stamped-output.pdf
 /output/
 /diagnostics/
