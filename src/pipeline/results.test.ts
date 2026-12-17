@@ -1,7 +1,7 @@
 // What the results page is sent. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeResults } from "./extractStampText.js";
+import { describeResults } from "./results.js";
 
 const missed = (sectionName: string) => ({ offset: 0, original: "6", kind: "stitches" as const, text: "", textIndex: 0, suggestion: null, page: 1, sectionName });
 

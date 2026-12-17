@@ -8,7 +8,7 @@ import { rescalePartCounts, settlePartTotals } from "../rules/partCounts.js";
 import { alignUnderarms } from "../rules/underarm.js";
 import { readToeUpSock } from "../patterns/toeUpSock.js";
 import { cuffPanelOffsets, findCuffPanel, keepPanelRoundsEven } from "../patterns/cuffPanel.js";
-import { type MissedNumber, findMissedNumbers, keepSuggestion, wordsAround } from "../rules/missedNumbers.js";
+import { findMissedNumbers, keepSuggestion, wordsAround } from "../rules/missedNumbers.js";
 import { buildArmHoleTargets } from "../patterns/armHoles.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { ordinal, rescaleCount } from "../rules/rescale.js";
@@ -17,12 +17,14 @@ import { type StampLayout, characterEdges, fallbackWidth, layoutStamp, placeInMa
 import { InsufficientPatternTextError, MIN_PATTERN_TEXT_LENGTH, NO_TEXT_MESSAGE, buildMatchContext, prepareParse, prompting } from "./parse.js";
 import { type TextItemInfo, extractPatternText, findWordItems } from "./pdfText.js";
 import { fixedTarget } from "./printedNumbers.js";
+import type { StampDiagnostic, StampedNote, StampedPattern } from "./results.js";
 import { alignRibbedEdges } from "./ribbedEdges.js";
 import { computeSectionRanges } from "./sectionRanges.js";
 import { alignShaping, alignShapingEnds, buildShapingTargets, fitSectionShaping } from "./shaping.js";
 import { alignSock, buildHeelTargets, buildToeTargets } from "./sockTargets.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
+export { describeResults } from "./results.js";
 
 const DEBUG = process.env.DEBUG === "1";
 
@@ -35,91 +37,6 @@ export function stampedText(str: string, index: number, numberText: string, resc
     const isStitches = type === "stitches" || type === "heel_stitches" || type === "heel_pickup";
     const suffix = ending && !isStitches && ordinal(Number(numberText)).toLowerCase() === (numberText + ending).toLowerCase() ? ending : undefined;
     return suffix ? { text: ordinal(rescaled), length: numberText.length + suffix.length } : { text: String(rescaled), length: numberText.length };
-}
-
-// One row per number drawn on the PDF.
-export interface StampDiagnostic {
-    page: number;
-    text: string;
-    originalNumber: string;
-    rescaledNumber: number;
-    sectionName: string;
-    type: string;
-    // Where the new number is drawn, and at what size.
-    x: number;
-    y: number;
-    fontSize: number;
-    // Where the text it's in starts in the pattern's text, and the number itself.
-    offset: number;
-    numberOffset: number;
-}
-
-export interface StampedNote {
-    page: number;
-    text: string;
-    // The number in the pattern's text that the note is about.
-    offset: number;
-}
-
-export interface StampedPattern {
-    pdfBytes: Uint8Array;
-    stamps: StampDiagnostic[];
-    notes: StampedNote[];
-    // Numbers for the knitter's size still at the pattern's gauge, or null if
-    // the pattern has no sizes to check by (see missedNumbers.ts).
-    missed: MissedOnPage[] | null;
-    // Every number redrawn, in the pattern's order, for the results page.
-    changes: PatternChange[];
-}
-
-// One number as the page lists it: "Cast on 14 sts" became 18. `words` are the
-// pattern's own, with size lists cut down to the knitter's size, and `at` is
-// where `was` starts in them.
-export interface PatternChange {
-    section: string;
-    page: number;
-    was: string;
-    now: string;
-    words: string;
-    at: number;
-}
-
-// A number left at the pattern's gauge, for the knitter to work out.
-// `suggestion` is a rough count, given only where scaling it on its own is safe
-// (see canSuggest in missedNumbers.ts); it's shown on the page, never stamped.
-export interface MissedChange {
-    section: string;
-    page: number;
-    was: string;
-    words: string;
-    at: number;
-    suggestion: number | null;
-}
-
-// What the results page shows. `missedParts` are the sections with numbers
-// still at the pattern's gauge, and `missed` the numbers themselves, in the
-// pattern's order.
-export interface PatternResults {
-    changes: PatternChange[];
-    notes: Array<{ page: number; text: string }>;
-    missedParts: string[];
-    missed: MissedChange[];
-}
-
-export function describeResults({ changes, notes, missed }: Pick<StampedPattern, "changes" | "notes" | "missed">): PatternResults {
-    const inOrder = [...(missed ?? [])].sort((a, b) => a.offset - b.offset);
-    return {
-        changes,
-        notes: notes.map(({ page, text }) => ({ page, text })),
-        missedParts: [...new Set(inOrder.map(({ sectionName }) => sectionName || "Other parts"))],
-        missed: inOrder.map(({ sectionName, page, original, text, textIndex, suggestion }) =>
-            ({ section: sectionName, page, was: original, words: text, at: textIndex, suggestion }))
-    };
-}
-
-export interface MissedOnPage extends MissedNumber {
-    page: number;
-    sectionName: string;
 }
 
 // Where a target's number is in a text item, or -1. One with a known offset is
