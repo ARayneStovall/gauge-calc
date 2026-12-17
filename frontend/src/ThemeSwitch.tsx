@@ -4,7 +4,9 @@ type Theme = 'light' | 'dark';
 
 const deviceDark = window.matchMedia('(prefers-color-scheme: dark)');
 
-// The page's background in each mode, for the phone's browser bar.
+// The page's background in each mode, for the phone's browser bar. The same
+// two colors are --bg in index.css, and the theme-color tags and the script
+// in index.html: change all four together.
 const BAR_COLORS: Record<Theme, string> = { light: '#f6efe4', dark: '#1a1416' };
 
 // The choice is kept on <html> as data-theme, where index.html puts it back
@@ -38,12 +40,6 @@ export function ThemeSwitch() {
 
   useEffect(() => {
     const onChange = (event: MediaQueryListEvent) => setIsDeviceDark(event.matches);
-    // Safari before 14 has only the older addListener, and calling the
-    // missing one would take the whole page down.
-    if (typeof deviceDark.addEventListener !== 'function') {
-      deviceDark.addListener(onChange);
-      return () => deviceDark.removeListener(onChange);
-    }
     deviceDark.addEventListener('change', onChange);
     return () => deviceDark.removeEventListener('change', onChange);
   }, []);
