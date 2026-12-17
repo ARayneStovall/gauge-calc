@@ -411,6 +411,8 @@ function App() {
   // followed #how would add a history entry, and its popstate would show
   // the form from the top; Safari may run that after scrolling, undoing it.
   function showHowItWorks(event: React.MouseEvent<HTMLAnchorElement>) {
+    // Cmd-, Ctrl- or Shift-click still opens it in a new tab or window.
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const how = document.getElementById('how');
     if (!how) return;
     event.preventDefault();

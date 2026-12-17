@@ -136,18 +136,18 @@ body {
 }
 
 /* The static text under the form, in index.html. */
-/* Focused by the header's How it works link, only so the keyboard carries on
-   from here: no outline on the whole section. */
-section.about:focus {
-  outline: none;
-}
-
 section.about {
   max-width: 1080px;
   margin: 0 auto;
   padding: 40px 24px 64px;
   border-top: 1px solid var(--line);
   color: var(--text-muted);
+}
+
+/* Focused by the header's How it works link, only so the keyboard carries on
+   from here: no outline on the whole section. */
+section.about:focus {
+  outline: none;
 }
 
 section.about h2 {
