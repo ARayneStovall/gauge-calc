@@ -656,13 +656,24 @@ export function alignShapingEnds(sections: WorkingSection[], pattern: Gauge, kni
         const wanted = endMultiples?.get(index);
         let fitted = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows, free ? (wanted ? lcm(endMultiple, wanted) : endMultiple) : undefined);
         // A start nothing else sets can move a stitch or two for it: from 202,
-        // 4 at a time, an odd start never ends even.
-        if (free && wanted && !fitted[fitted.length - 1] && section.new_start_count === undefined && phases[0]?.start_stitch_count) {
-            const start = rescaleCount(pattern.sts, knitter.sts, Number(phases[0].start_stitch_count), Number(section.repeat_multiple ?? 1) || 1, section.name ?? "", "shaping-start");
-            for (const by of [1, -1, 2, -2]) {
+        // 4 at a time, an odd start never ends even. Not where an earlier
+        // section has that count, which is stamped on its own; only as
+        // far as the stitch pattern allows; and a note says to make the
+        // stitches, since the knitter comes to it with the count before.
+        const rawStart = Number(phases[0]?.start_stitch_count);
+        const endsBefore = sections.slice(0, index).some((s: WorkingSection) => Number(s.stitch_count) === rawStart
+            || (Array.isArray(s.shaping_phases) && s.shaping_phases.some(p => Number(p.start_stitch_count) === rawStart)));
+        if (free && wanted && !fitted[fitted.length - 1] && section.new_start_count === undefined && rawStart > 0 && !endsBefore) {
+            const multiple = Number(section.repeat_multiple ?? 1) || 1;
+            const start = rescaleCount(pattern.sts, knitter.sts, rawStart, multiple, section.name ?? "", "shaping-start");
+            for (const by of [1, -1, 2, -2].filter(by => by % multiple === 0)) {
                 section.new_start_count = start + by;
                 fitted = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows, lcm(endMultiple, wanted));
-                if (fitted[fitted.length - 1]) break;
+                if (fitted[fitted.length - 1]) {
+                    const at = ranges.get(index)?.start;
+                    if (at !== undefined && at >= 0) notes.push({ offset: at, needed: true, noRetry: true, text: startNote(start, by) });
+                    break;
+                }
                 delete section.new_start_count;
             }
         }
@@ -728,6 +739,12 @@ export function alignShapingEnds(sections: WorkingSection[], pattern: Gauge, kni
         });
     });
     return { sections, notes };
+}
+
+// The note for a shaped section started a stitch or two off its count.
+export function startNote(start: number, by: number): string {
+    const n = Math.abs(by);
+    return `${by > 0 ? "Increase" : "Decrease"} ${n} st${n === 1 ? "" : "s"} before you begin this section, from ${start} to ${start + by} sts.`;
 }
 
 // Whether a phase's spacing needs a note: two spacings, or one that can't be
@@ -1596,7 +1613,7 @@ function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knit
     const partRuns = settlePartTotals(context, sections, ranges, pattern, knitter, notParts);
     const sock = keepPanelRoundsEven(alignSock(sections, ranges, context), context);
     // A yoke the underarms split in equal parts ends on a count that splits so.
-    const shaped = alignShapingEnds(alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context), pattern, knitter, ranges, context, underarmEndMultiples(context, sock, ranges));
+    const shaped = alignShapingEnds(alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context), pattern, knitter, ranges, context, underarmEndMultiples(context, sock, ranges, notParts));
     const sectionList = shaped.sections;
     // The cast-on's own section, if the parse has it on the right round.
     const castOnSection = (castOn: Printed) => {
