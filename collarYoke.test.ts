@@ -191,7 +191,7 @@ async function stampOnPage(margin: number) {
     lines.forEach((line, i) => page.drawText(line, { x: 20, y: top - step * i, size, font }));
     const bottom = top - step * (lines.length - 1);
     page.setCropBox(0, bottom - 2 - margin, 540, top + size + 2 + margin - (bottom - 2 - margin));
-    const parsed = { stitches_per_4in: 18, rows_per_4in: 24, sections: { sections: [{ name: "collar", stitch_count: 14, row_count: 0, repeat_multiple: 1, section_evidence: "collar:" }] } };
+    const parsed = { stitches_per_4in: 18, rows_per_4in: 24, sections: { sections: [{ name: "collar", stitch_count: 14, row_count: 0, repeat_multiple: 1, source_quote: "collar:" }] } };
     return stampPattern(Buffer.from(await doc.save()), 18, 28, 0, "S", parsed);
 }
 
@@ -244,7 +244,7 @@ test("a placed number is only stamped as 0 when it counts times", () => {
     const text = "Work rows 5-8 a total of 1 (1, 2) times.";
     const offset = text.indexOf("(1") + 1;
     const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null };
-    const stamps = (canBeZero: boolean) => findItemStamps([{ type: "placed", numStsPtrn: 1, precomputedRescaled: 0, offset, canBeZero }], text, 0, new Map(), context).map(s => [s.index, s.rescaled]);
+    const stamps = (canBeZero: boolean) => findItemStamps([{ ptrnCnt: 0, knitterCnt: 0, repeatMultiple: 1, sectionName: "", sectionIndex: 0, type: "placed", numStsPtrn: 1, precomputedRescaled: 0, offset, canBeZero }], text, 0, new Map(), context).map(s => [s.index, s.rescaled]);
     assert.deepEqual(stamps(true), [[offset, 0]]);
     assert.deepEqual(stamps(false), []);
 

@@ -1,5 +1,6 @@
 import type { MatchContext } from "./matchRules.js";
 import type { Gauge, PlacedCount } from "./placements.js";
+import type { Range, SectionCounts as Section } from "./types.js";
 import { findPartLists, type Run } from "./partCounts.js";
 import { rescaleCount } from "./rescale.js";
 
@@ -16,17 +17,6 @@ import { rescaleCount } from "./rescale.js";
 // stitches plus those picked up (62 + 7 + 7 = 76). Rescaled one at a time they
 // no longer add up, so they're worked out together here, after the shaping,
 // once the yoke's end is known. Only numbers that add up as printed are read.
-
-interface Section {
-    name?: string;
-    stitch_count?: number;
-    new_stitch_count?: number;
-    new_start_count?: number;
-    repeat_multiple?: number;
-    shaping_phases?: Array<{ start_stitch_count?: number }>;
-}
-
-type Range = { start: number; end: number };
 
 interface Num {
     offset: number;

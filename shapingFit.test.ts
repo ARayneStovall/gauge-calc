@@ -102,8 +102,8 @@ test("the section's end and the parts worked on it get the count the shaping rea
     const sections = [sleeve(), { name: "Cuff", stitch_count: 38, repeat_multiple: 1, row_count: 0, shaping_phases: [] }];
     const { sections: aligned, notes } = alignShapingEnds(sections, { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, new Map([[0, { start: 0, end: text.length }]]), context);
     const [fitted] = fitSectionShaping(sleeve(), 18, 24, 24, 32);
-    assert.equal(aligned[0].new_stitch_count, fitted!.newEnd);
-    assert.equal(aligned[1].new_stitch_count, fitted!.newEnd);
+    assert.equal(aligned[0]!.new_stitch_count, fitted!.newEnd);
+    assert.equal(aligned[1]!.new_stitch_count, fitted!.newEnd);
     // 72 to 50 is 11 decreases. 56 rows scale to 74.7: every 7th row (77)
     // passes it, every 6th (66) is 2.8 cm short, so the two make 74.
     assert.equal(notes.length, 1);
@@ -116,8 +116,8 @@ test("a section whose start another part settled shapes from there", () => {
     const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null as any };
     const sections = [{ name: "Upper arm", stitch_count: 54, repeat_multiple: 1, row_count: 0, shaping_phases: [], new_stitch_count: 70 }, sleeve()];
     const { sections: aligned } = alignShapingEnds(sections, { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, new Map([[1, { start: 0, end: text.length }]]), context);
-    assert.equal(aligned[1].new_start_count, 70);
-    assert.equal((70 - aligned[1].new_stitch_count) % 2, 0);
+    assert.equal(aligned[1]!.new_start_count, 70);
+    assert.equal((70 - aligned[1]!.new_stitch_count!) % 2, 0);
 });
 
 // FLAX's long sleeve, as printed for sizes 0-6 and on: a decrease round, then
@@ -129,7 +129,7 @@ test("plain rounds between decrease rounds are stamped as one less than the spac
     // More rows to the inch: 56 rows become 65.3, so every 8th round (64).
     const ranges = new Map([[0, { start: 0, end: FLAX.length }]]);
     const [section] = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 28 }, ranges, flaxContext()).sections;
-    const targets = buildShapingTargets(section, 0, 18, 18, 24, 28);
+    const targets = buildShapingTargets(section!, 0, 18, 18, 24, 28);
     const plain = targets.find(t => t.type === "shaping_plain_rows")!;
     assert.equal(plain.numStsPtrn, 6);
     assert.equal(plain.precomputedRescaled, 7);
@@ -144,7 +144,7 @@ test("plain rounds are stamped only where the shaping was found, not in the rib 
     const ranges = new Map([[0, { start: 0, end: text.length }]]);
     const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null as any };
     const [section] = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 28 }, ranges, context).sections;
-    const stamps = findItemStamps(buildShapingTargets(section, 0, 18, 18, 24, 28), text, 0, ranges, context);
+    const stamps = findItemStamps(buildShapingTargets(section!, 0, 18, 18, 24, 28), text, 0, ranges, context);
     const plainAt = stamps.filter(s => s.target.type === "shaping_plain_rows").map(s => s.index);
     assert.deepEqual(plainAt, [text.indexOf("6 rounds in pattern")]);
 });
@@ -156,11 +156,11 @@ test("the shaping lands on the count a cuff after it already settled", () => {
     const cuff = (count: number) => ({ name: "Cuff", stitch_count: 38, repeat_multiple: 1, row_count: 0, shaping_phases: [], new_stitch_count: count });
     // On its own the sleeve would end on 50.
     const [aligned] = alignShapingEnds([sleeve(), cuff(52)], { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, ranges, context).sections;
-    assert.equal(aligned.new_stitch_count, 52);
-    assert.equal(fitSectionShaping(aligned, 18, 24, 24, 32).at(-1)!.newEnd, 52);
+    assert.equal(aligned!.new_stitch_count, 52);
+    assert.equal(fitSectionShaping(aligned!, 18, 24, 24, 32).at(-1)!.newEnd, 52);
     // A count the sleeve can't reach two at a time is left, and the sleeve finds its own.
     const [own] = alignShapingEnds([sleeve(), cuff(51)], { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, ranges, context).sections;
-    assert.equal(own.new_stitch_count, 50);
+    assert.equal(own!.new_stitch_count, 50);
 });
 
 test("two phases with the same spacing each get their own note", () => {
@@ -249,8 +249,8 @@ test("a toe's end is left to the toe, and so are the parts after it", () => {
     const finish = { name: "Finishing", stitch_count: 20, repeat_multiple: 1, row_count: 0, shaping_phases: [] };
     const foot = { name: "Foot", stitch_count: 52, repeat_multiple: 4, row_count: 0, shaping_phases: [] };
     const { sections } = alignShapingEnds([foot, toe, finish], { sts: 32, rows: 44 }, { sts: 24, rows: 32 }, new Map([[1, { start: 0, end: text.length }]]), flaxContext(text));
-    assert.equal(sections[1].new_stitch_count, undefined);
-    assert.equal(sections[2].new_stitch_count, undefined);
+    assert.equal(sections[1]!.new_stitch_count, undefined);
+    assert.equal(sections[2]!.new_stitch_count, undefined);
 });
 
 // Utsubo's toe-up toe: "CO 20 sts ... Repeat Rounds 1 & 2, 7 more times,
@@ -263,11 +263,11 @@ for (const eventCount of [7, 8]) {
     test(`a toe-up toe keeps its cast-on, and its times and end agree (event_count ${eventCount})`, () => {
         const range = new Map([[0, { start: 0, end: toeUpText.length }]]);
         const { sections } = alignShapingEnds([toeUp(eventCount)], { sts: 30, rows: 40 }, { sts: 20, rows: 28 }, range, flaxContext(toeUpText));
-        const end = sections[0].new_stitch_count;
-        const times = buildShapingTargets(sections[0], 0, 30, 20, 40, 28).find(t => t.type === "shaping_event_count");
+        const end = sections[0]!.new_stitch_count!;
+        const times = buildShapingTargets(sections[0]!, 0, 30, 20, 40, 28).find(t => t.type === "shaping_event_count")!;
         assert.equal(times.numStsPtrn, 7);
         // The round written out, then the more times, from the cast-on as printed.
-        assert.equal(20 + 4 * (times.precomputedRescaled + 1), end);
+        assert.equal(20 + 4 * (times.precomputedRescaled! + 1), end);
         assert.ok(Math.abs(end - 52 * 20 / 30) <= 2, `end ${end}`);
         const stamps = findItemStamps([times], toeUpText, 0, range, flaxContext(toeUpText));
         assert.equal(stamps.length, 1);
@@ -280,9 +280,9 @@ test("a further N times is taken for N more times", () => {
     const text = "Make 10 wraps to CO 20 sts. Round 1: inc 4 sts. Round 2: knit. Repeat Rounds 1 & 2 a further 7 times, until you have 52 sts.";
     const range = new Map([[0, { start: 0, end: text.length }]]);
     const { sections } = alignShapingEnds([toeUp(8)], { sts: 30, rows: 40 }, { sts: 20, rows: 28 }, range, flaxContext(text));
-    const times = buildShapingTargets(sections[0], 0, 30, 20, 40, 28).find(t => t.type === "shaping_event_count");
+    const times = buildShapingTargets(sections[0]!, 0, 30, 20, 40, 28).find(t => t.type === "shaping_event_count")!;
     assert.equal(times.numStsPtrn, 7);
-    assert.equal(20 + 4 * (times.precomputedRescaled + 1), sections[0].new_stitch_count);
+    assert.equal(20 + 4 * (times.precomputedRescaled! + 1), sections[0]!.new_stitch_count);
     const stamps = findItemStamps([times], text, 0, range, flaxContext(text));
     assert.equal(stamps.length, 1);
     assert.equal(text.slice(stamps[0]!.index, stamps[0]!.index + 7), "7 times");
@@ -293,7 +293,7 @@ test("a further N times is found in a later size's slot of a size list", () => {
     const range = new Map([[0, { start: 0, end: text.length }]]);
     const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: { position: 2, totalSizes: 3 } as any };
     const { sections } = alignShapingEnds([toeUp(8)], { sts: 30, rows: 40 }, { sts: 20, rows: 28 }, range, context);
-    const times = buildShapingTargets(sections[0], 0, 30, 20, 40, 28).find(t => t.type === "shaping_event_count");
+    const times = buildShapingTargets(sections[0]!, 0, 30, 20, 40, 28).find(t => t.type === "shaping_event_count")!;
     assert.equal(times.numStsPtrn, 7);
     assert.equal(findItemStamps([times], text, 0, range, context).length, 1);
 });
@@ -305,7 +305,7 @@ test("a top-down toe the toe module can't work out is fitted like other shaping"
     const foot = { name: "Foot", stitch_count: 52, repeat_multiple: 1, row_count: 0, shaping_phases: [] };
     const toe = { name: "Toe", stitch_count: 20, repeat_multiple: 1, row_count: 0, shaping_phases: [{ start_stitch_count: 52, stitches_per_event: 4, event_count: 8, interval_rows: 3 }] };
     const { sections } = alignShapingEnds([foot, toe], { sts: 32, rows: 44 }, { sts: 24, rows: 32 }, new Map([[1, { start: 0, end: text.length }]]), flaxContext(text));
-    const end = sections[1].new_stitch_count;
+    const end = sections[1]!.new_stitch_count!;
     assert.notEqual(end, undefined);
     assert.equal((39 - end) % 4, 0, `end ${end}`);
     assert.ok(Math.abs(end - 15) <= 2, `end ${end}`);
@@ -314,7 +314,7 @@ test("a top-down toe the toe module can't work out is fitted like other shaping"
 test("a total of N times isn't taken for N more times", () => {
     const text = "Make 10 wraps to CO 20 sts. Repeat Rounds 1 & 2 a total of 7 times, until you have 52 sts.";
     const { sections } = alignShapingEnds([toeUp(8)], { sts: 30, rows: 40 }, { sts: 20, rows: 28 }, new Map([[0, { start: 0, end: text.length }]]), flaxContext(text));
-    assert.equal(sections[0].shaping_offsets[0].more, undefined);
+    assert.equal(sections[0]!.shaping_offsets![0]!.more, undefined);
 });
 
 test("inches and including aren't a decrease or increase", () => {
@@ -327,7 +327,7 @@ test("inches and including aren't a decrease or increase", () => {
 test("where the page says every Nth, other plain rows are left alone", () => {
     const text = "Dec every 7th row 8 times. Work 6 rows of rib.";
     const [section] = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 28 }, new Map([[0, { start: 0, end: text.length }]]), flaxContext(text)).sections;
-    const types = buildShapingTargets(section, 0, 18, 18, 24, 28).map(t => t.type);
+    const types = buildShapingTargets(section!, 0, 18, 18, 24, 28).map(t => t.type);
     assert.ok(types.includes("shaping_interval"));
     assert.ok(!types.includes("shaping_plain_rows"));
 });
@@ -357,14 +357,14 @@ test("the shaping ends on a count that suits the cuff's rib after it", () => {
     // On its own the sleeve would end on 60, which a k2, p2 rib on 4n + 2 can't take.
     assert.equal(fitSectionShaping(sleeve(), 18, 28, 24, 32)[0]!.newEnd, 60);
     const [aligned, cuff] = alignShapingEnds([sleeve(), rib], { sts: 18, rows: 24 }, { sts: 28, rows: 32 }, new Map([[0, { start: 0, end: text.length }]]), context).sections;
-    assert.equal(aligned.new_stitch_count, 58);
-    assert.equal(cuff.new_stitch_count, 58);
+    assert.equal(aligned!.new_stitch_count, 58);
+    assert.equal(cuff!.new_stitch_count, 58);
 });
 
 test("plain rounds that drop to every round get a note, not 'these 1 rounds'", () => {
     const ranges = new Map([[0, { start: 0, end: FLAX.length }]]);
     const { sections: [section], notes } = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 29, rows: 6 }, ranges, flaxContext());
-    const types = buildShapingTargets(section, 0, 18, 29, 24, 6).map(t => t.type);
+    const types = buildShapingTargets(section!, 0, 18, 29, 24, 6).map(t => t.type);
     assert.ok(!types.includes("shaping_plain_rows") && !types.includes("shaping_repeat_rows"));
     assert.equal(notes.length, 1);
     assert.equal(notes[0]!.text, "Decrease every round 13 times");
@@ -374,7 +374,7 @@ test("the plain rounds between decreases are found, not a setup 'Knit 6 rounds' 
     const text = "Decrease round: k1, ssk, k to 3 sts before end, k2tog, k1. Knit 6 rounds even before starting shaping. Work Decrease round. Knit 6 rounds. Rep these 7 rounds 7 more times.";
     const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null as any };
     const [section] = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 28 }, new Map([[0, { start: 0, end: text.length }]]), context).sections;
-    assert.equal(section.shaping_offsets[0].plain, text.indexOf("6 rounds."));
+    assert.equal(section!.shaping_offsets![0]!.plain, text.indexOf("6 rounds."));
 });
 
 test("a round label isn't plain rounds", () => {
@@ -397,7 +397,7 @@ test("a shaping note with no room doesn't send the pattern back through the yoke
 test("'every 7th' that drops to every round gets a note, not 'every 1th'", () => {
     const text = "Dec 1 st at each end of every 7th round 8 times. 38 sts.";
     const { sections: [section], notes } = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 29, rows: 6 }, whole(text), plainContext(text));
-    assert.ok(!buildShapingTargets(section, 0, 18, 29, 24, 6).some(t => t.type === "shaping_interval"));
+    assert.ok(!buildShapingTargets(section!, 0, 18, 29, 24, 6).some(t => t.type === "shaping_interval"));
     assert.equal(notes.length, 1);
     assert.equal(notes[0]!.text, "Decrease every round 13 times");
     assert.equal(notes[0]!.offset, text.indexOf("7th"));
@@ -406,7 +406,7 @@ test("'every 7th' that drops to every round gets a note, not 'every 1th'", () =>
 test("plain rounds with no 'these N rounds' after them aren't stamped; a note gives the spacing", () => {
     const text = "Crown Decreases: Knit 6 rounds even. Dec rnd: *k6, k2tog*; knit 6 rounds. Work these steps 8 times in all.";
     const { sections: [section], notes } = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 28 }, whole(text), plainContext(text));
-    const types = buildShapingTargets(section, 0, 18, 18, 24, 28).map(t => t.type);
+    const types = buildShapingTargets(section!, 0, 18, 18, 24, 28).map(t => t.type);
     assert.ok(!types.includes("shaping_plain_rows") && !types.includes("shaping_interval"));
     assert.equal(notes.length, 1);
     assert.equal(notes[0]!.offset, text.indexOf("8 times"));
@@ -417,7 +417,7 @@ test("a later part that shapes to the same count keeps its own end", () => {
     const text = "Dec every 7th row 8 times. 38 sts.";
     const front = { name: "Front", stitch_count: 38, repeat_multiple: 1, row_count: 0, shaping_phases: [{ start_stitch_count: 50, stitches_per_event: 3, event_count: 4, interval_rows: 4 }] };
     const [, after] = alignShapingEnds([sleeve(), front], { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, new Map([[0, { start: 0, end: text.length }]]), plainContext(text)).sections;
-    assert.notEqual(fitSectionShaping(after, 18, 24, 24, 32)[0], null);
+    assert.notEqual(fitSectionShaping(after!, 18, 24, 24, 32)[0], null);
 });
 
 test("a note with every decrease already worked is left out", () => {
@@ -427,7 +427,7 @@ test("a note with every decrease already worked is left out", () => {
 test("plain rounds that drop to one get a note, not 'Work 1 rounds'", () => {
     const ranges = whole(FLAX);
     const { sections: [section], notes } = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 7 }, ranges, flaxContext());
-    assert.ok(!buildShapingTargets(section, 0, 18, 18, 24, 7).some(t => t.type === "shaping_plain_rows" || t.type === "shaping_repeat_rows"));
+    assert.ok(!buildShapingTargets(section!, 0, 18, 18, 24, 7).some(t => t.type === "shaping_plain_rows" || t.type === "shaping_repeat_rows"));
     assert.equal(notes.length, 1);
     assert.equal(notes[0]!.text, "Between decreases, work 1 round 8 times");
 });
@@ -458,7 +458,7 @@ test("a changed spacing the page doesn't print in either form still gets a note"
 test("'decreasing' describes the shaping round", () => {
     const text = "Next rnd (decreasing): *k6, k2tog* around. Work 6 rounds even. Work these 7 rounds 8 times.";
     const [section] = alignShapingEnds([sleeve()], { sts: 18, rows: 24 }, { sts: 18, rows: 28 }, whole(text), plainContext(text)).sections;
-    assert.equal(section.shaping_offsets[0].plain, text.indexOf("6 rounds"));
+    assert.equal(section!.shaping_offsets![0]!.plain, text.indexOf("6 rounds"));
 });
 
 test("a sleeve's long rate that speeds up to every other row is still rescaled", () => {

@@ -16,7 +16,7 @@ function targets(size: number, sts: number, text = TEXT, newRound = Math.round(R
     const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: { position: size + 1, totalSizes: 6 } as any };
     const section = { name: "Arm Holes", stitch_count: ROUNDS[size], repeat_multiple: 1, new_stitch_count: newRound };
     const found = buildArmHoleTargets([section], 0, 18, sts, new Map([[0, { start: 0, end: text.length }]]), context);
-    return new Map<number, number>(found.map(t => [t.numStsPtrn, t.precomputedRescaled]));
+    return new Map<number, number>(found.map(t => [t.numStsPtrn, t.precomputedRescaled!]));
 }
 
 test("size S matches the approved table", () => {
