@@ -1,4 +1,4 @@
-// The row_count rule (keepOnlyPrintedRowCounts in extractStampText.ts): keep
+// The row_count rule (keepOnlyPrintedRowCounts in parse.ts): keep
 // a section's row_count only when that number is printed in the section's
 // own text. Run with `npm test`.
 import { test } from "node:test";

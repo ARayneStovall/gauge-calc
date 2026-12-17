@@ -72,7 +72,16 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `src/types.ts`: the parse, the sections as the pipeline works on them, and the numbers to stamp.
 
 **`src/pipeline/`: reading the PDF and drawing on it**
-- `extractStampText.ts`: the core pipeline. It extracts text and positions, calls the parser, matches each section to its place in the text, rescales, and stamps the new numbers onto the PDF. `stampPattern` does the work and returns the PDF with a list of every number and note drawn on it. `extractAndStamp` returns just the PDF, and `extractStampDiagnostics` just the numbers.
+- `extractStampText.ts`: the core pipeline, in order. `alignSections` runs each stage below on the parse, and `stampPattern` draws the new numbers onto the PDF and returns it with a list of every number and note drawn on it. `extractAndStamp` returns just the PDF, and `extractStampDiagnostics` just the numbers. The server and scripts import from here.
+- `pdfText.ts`: reads the PDF's text and where each piece sits on the page.
+- `parse.ts`: sends the text to the LLM, checks the parse, and keeps only row counts the pattern prints. Also reads the pattern's sizes.
+- `sectionRanges.ts`: where each section's text starts and ends.
+- `shaping.ts`: periodic shaping in each section, fitted to the new gauge, with its end carried into the sections worked on the same count.
+- `sockTargets.ts`: heel flaps, heel turns, gussets and toes.
+- `ribbedEdges.ts`: ribbing worked over the first and last stitches of a round and bound off, and the flat piece decreased from what's left (Edinburgh).
+- `printedNumbers.ts`: small helpers the stages share for finding a number where the pattern prints it.
+- `itemStamps.ts`: which piece of text on the page each new number replaces.
+- `results.ts`: the results the server sends back, and `describeResults` for the results page.
 - `stampLayout.ts`: where a new number or note goes on the page.
 
 **`src/rules/`: the general rules, for any pattern**
@@ -89,7 +98,7 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `yoke.ts`: `findYoke` tries each whole-garment module below. It also covers round yokes, cardigans and V-necks itself, with `vNeckYoke.ts`. `placements.ts` has the helpers they share.
 - `heelTurn.ts`, `toe.ts`, `cuffPanel.ts`: sock heels, gussets and toes, and a panel down the front of a sock (RYE), kept in the middle of the top of the foot.
 - `toeUpSock.ts`: socks knit from the toe up with a short-row heel (Utsubo).
-- `armHoles.ts`: arm holes cast on in a round.
+- `armHoles.ts`: arm holes cast on in a round, and the numbers to stamp for them.
 - `splitBody.ts`: tops worked from the hem and split in half under the arms (Maddy).
 - `collarYoke.ts`: cardigans picked up from a garter collar (Harvest, up to adult L). If the yoke would come out too shallow, or its start too far from the pattern's width, it can leave out the fast increase rows and add a note.
 - `hatCrown.ts`: one-size hats closed with a square crown (My Baker's Hat).
