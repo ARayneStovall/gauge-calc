@@ -31,6 +31,10 @@ export interface MatchContext {
     // Set when the page has no room for the note a 0 needs, so rows can't be
     // left out (see collarYoke.ts).
     keepAllRows?: boolean;
+    // Stretches after a total that was moved off its gauge count to agree with
+    // its repeats (see loneTotals.ts), and by how much: totals later in the
+    // stretch are built on it, so they move by as much.
+    totalShifts?: Array<{ start: number; end: number; by: number }>;
 }
 
 // Claiming numbers for one stage, so the stages after it and the general rules

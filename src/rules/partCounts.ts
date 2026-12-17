@@ -169,6 +169,11 @@ function split(numbers: PartNumber[], ideal: (n: PartNumber) => number, total: n
     return result;
 }
 
+// How far a total printed here moves with one before it (see loneTotals.ts).
+function shiftAt(context: MatchContext, offset: number): number {
+    return context.totalShifts?.find(({ start, end }) => offset >= start && offset < end)?.by ?? 0;
+}
+
 function sectionAt(ranges: Map<number, Range>, offset: number): number | undefined {
     return [...ranges].find(([, r]) => r.start >= 0 && offset >= r.start && offset < r.end)?.[0];
 }
@@ -306,7 +311,7 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
         const { numbers, sum, start, end, total } = run;
         const newTotal = run.section !== undefined
             ? newCount(sections[run.section]!, sum, pattern, knitter)
-            : nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches"), 1);
+            : nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches") + shiftAt(context, start), 1);
         if (!newTotal || !(newTotal > 0)) continue;
         const key = [...new Set(numbers.flatMap(n => n.parts))].sort().join("+");
 
