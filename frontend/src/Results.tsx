@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { byPart, capitalize, partName, snippet, twoColumns, type MissedChange, type PatternChange, type PatternResults } from './resultsText';
+import { FEEDBACK_FORM, feedbackLink } from './feedback';
 
 // What the knitter asked for, shown at the top of either screen.
 export interface Recalculation {
@@ -72,7 +73,22 @@ function Layout({ heading, title, lede, actions, recalculation, children }: {
       </div>
       <Facts recalculation={recalculation} />
       {children}
+      <FeedbackLine recalculation={recalculation} />
     </div>
+  );
+}
+
+// Asks for a report on both screens, with the details already in the form.
+function FeedbackLine({ recalculation }: { recalculation: Recalculation }) {
+  const href = feedbackLink(FEEDBACK_FORM, recalculation);
+  if (!href) return null;
+  return (
+    <p className="feedback">
+      Something look wrong, or did it work well?{' '}
+      <a href={href} target="_blank" rel="noopener noreferrer">
+        Tell us<span className="visually-hidden"> (opens in a new tab)</span>
+      </a>
+    </p>
   );
 }
 

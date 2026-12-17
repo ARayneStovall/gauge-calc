@@ -781,6 +781,14 @@ select:focus {
   font-weight: 400;
 }
 
+/* The feedback line closing both results screens. */
+.results .feedback {
+  max-width: none;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+  color: var(--text-muted);
+}
+
 .advice {
   margin: 0;
   padding-left: 20px;
