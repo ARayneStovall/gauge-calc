@@ -1,7 +1,8 @@
 // A whole sock's numbers agreeing with each other. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alignSock, buildHeelTargets, buildShapingTargets, buildToeTargets, computeSectionRanges } from "./extractStampText.js";
+import { alignSock, buildHeelTargets, buildShapingTargets, buildToeTargets } from "./extractStampText.js";
+import { computeSectionRanges } from "./sectionRanges.js";
 import type { HeelTurn } from "../patterns/heelTurn.js";
 import { findSizeListSlots, isAcceptableMatch, type MatchContext } from "../rules/matchRules.js";
 
