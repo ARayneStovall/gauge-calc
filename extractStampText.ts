@@ -1585,16 +1585,21 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         return section.new_start_count ?? rescaleCount(pattern.sts, knitter.sts, Number(phase.start_stitch_count), Number(section.repeat_multiple ?? 1) || 1, section.name ?? "", "shaping-start");
     };
     const underarms = alignUnderarms(context, sectionList, ranges, pattern, knitter, partRuns, sleeveStart, notParts);
+    // What only the underarms settle isn't the part lists' to stamp again.
+    const takeRanges = (list: { start: number; end: number }[]) => {
+        for (const { start, end } of list) {
+            for (const m of context.patternText.slice(start, end).matchAll(/\d+/g)) context.taken!.add(start + m.index);
+        }
+    };
+    takeRanges(underarms.taken);
     const parts = rescalePartCounts(context, sectionList, ranges, pattern, knitter, partRuns, notParts);
-    for (const { start, end } of [...parts.taken, ...underarms.taken]) {
-        for (const m of context.patternText.slice(start, end).matchAll(/\d+/g)) context.taken!.add(start + m.index);
-    }
+    takeRanges([...parts.taken, ...underarms.shared]);
     const partOffsets = new Set(parts.placed.map(({ offset }) => offset));
     const placedTargets = [...(yoke?.placed ?? []), ...panel, ...parts.placed, ...underarms.placed.filter(({ offset }) => !partOffsets.has(offset)), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: panelNames.get(offset) ?? ((index !== undefined && sectionList[index]?.name) || "yoke"), sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
     });
-    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken, ...underarms.taken], leftAsPrinted: yoke?.leftAsPrinted ?? [] };
+    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken, ...underarms.taken, ...underarms.shared], leftAsPrinted: yoke?.leftAsPrinted ?? [] };
 }
 
 export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any) {

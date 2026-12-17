@@ -53,6 +53,8 @@ const HELD_AFTER = /^[\s)\]]*(?:(?:held\s+)?(?:(?:left|right)\s+)?sleeve\s+(?:st
 const STS_AFTER = /^[\s)\]]*(?:sts?\b|stitches\b|sleeve\s+sts\b|body\s+sts\b)/i;
 // Not a new step: "CO 5 sts, PM FOR BOR, CO 6 sts" is one underarm in two.
 const ANOTHER_STEP = /\b(?:knit|k|work|purl|p)\b|[.;]/i;
+// Worked on as many stitches as the body by chance, not part of it.
+const NOT_BODY = /\b(?:sleeves?|neck(?:band|line)?|collar|band)\b/i;
 const ROUND_REACH = 500;
 const AFTER_REACH = 250;
 const SLEEVE_OPENING = 450;
@@ -133,9 +135,12 @@ function findRounds(context: MatchContext): Round[] {
     return rounds.filter(r => r.castOns.length > 0);
 }
 
+// `taken`: numbers only this module settles. `shared`: the held sleeve counts
+// a part list is tied to, which rescalePartCounts() also stamps, to the same count.
 export interface Underarms {
     placed: PlacedCount[];
     taken: Range[];
+    shared: Range[];
 }
 
 const sum = (ns: number[]) => ns.reduce((a, b) => a + b, 0);
@@ -147,7 +152,7 @@ const sectionAt = (ranges: Map<number, Range>, offset: number) => [...ranges].fi
 // `sleeveStart`: the count a sleeve's shaping starts from, if it was fitted
 // from one, which can't move now.
 export function alignUnderarms(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, runs: Run[], sleeveStart: (index: number) => number | undefined, exclude?: Set<number>): Underarms {
-    const none = { placed: [], taken: [] };
+    const none = { placed: [], taken: [], shared: [] };
     if (!(pattern.sts > 0 && knitter.sts > 0)) return none;
     const text = context.patternText;
     const ratio = knitter.sts / pattern.sts;
@@ -161,9 +166,10 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
 
     const placed: PlacedCount[] = [];
     const taken: Range[] = [];
-    const place = (n: Num, to: number) => {
+    const shared: Range[] = [];
+    const place = (n: Num, to: number, alsoParts = false) => {
         if (to !== n.value) placed.push({ offset: n.offset, from: n.value, to });
-        taken.push({ start: n.listStart, end: n.listEnd });
+        (alsoParts ? shared : taken).push({ start: n.listStart, end: n.listEnd });
     };
 
     for (const round of findRounds(context)) {
@@ -221,7 +227,7 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
             const B = body.B.value;
             sections.forEach((s, index) => {
                 const range = ranges.get(index);
-                if (!range || range.start < round.start - 200) return;
+                if (!range || range.start < round.start - 200 || NOT_BODY.test(s.name ?? "")) return;
                 if (!shaped(s) && Number(s.stitch_count) === B) {
                     bodySections.push(index);
                     if (s.new_stitch_count !== undefined) bodyFixed ??= s.new_stitch_count;
@@ -234,7 +240,8 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
 
         // The sleeve: its held stitches and the underarm picked up again.
         const sleeveIndex = [...ranges].filter(([i, r]) => r.start > round.start && /sleeve/i.test(sections[i]?.name ?? "")).sort(([, a], [, b]) => a.start - b.start)[0]?.[0];
-        const opening = sleeveIndex === undefined ? [] : numbersIn(context, ranges.get(sleeveIndex)!.start, ranges.get(sleeveIndex)!.start + SLEEVE_OPENING);
+        const sleeveRange = sleeveIndex === undefined ? undefined : ranges.get(sleeveIndex)!;
+        const opening = sleeveRange ? numbersIn(context, sleeveRange.start, Math.min(sleeveRange.start + SLEEVE_OPENING, sleeveRange.end)) : [];
         const picks: Num[] = [], extras: Num[] = [], heldAgain: Num[] = [];
         for (const n of opening) {
             if (PICK_BEFORE.test(before(text, n))) (EXTRA_AFTER.test(after(text, n)) ? extras : picks).push(n);
@@ -250,7 +257,7 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
             const startsThere = shaped(s) ? Number(s.shaping_phases![0]!.start_stitch_count) === S : Number(s.stitch_count) === S;
             if (total || startsThere) {
                 sleeve = { ...total ? { total } : {}, ...startsThere ? { index: sleeveIndex! } : {} };
-                const fixed = startsThere ? sleeveStart(sleeveIndex!) ?? (s.new_stitch_count !== undefined && !shaped(s) ? s.new_stitch_count : undefined) : undefined;
+                const fixed = startsThere ? sleeveStart(sleeveIndex!) ?? (shaped(s) ? s.new_start_count : s.new_stitch_count) : undefined;
                 if (fixed !== undefined) sleeve.fixed = fixed;
             } else if (c === 0 && !numbersIn(context, lastPick.listEnd, lastPick.listEnd + 150).some(n => STS_AFTER.test(after(text, n, 20)) && n.value > S / 2)) {
                 // No count given for the sleeve: the pick-ups still follow the
@@ -323,7 +330,7 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
 
         // The cast-ons, each in its own pieces.
         round.castOns.forEach((g, k) => g.forEach((n, m) => place(n, chosen.castOns[k]![m]!)));
-        if (!pinned) for (const n of round.held) place(n, chosen.newH);
+        for (const n of round.held) place(n, chosen.newH, !!pinned);
         if (body) {
             body.knits.forEach((n, k) => place(n, chosen.knits[k]!));
             place(body.B, chosen.newB!);
@@ -333,7 +340,7 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
         if (sleeve) {
             picks.forEach((n, k) => place(n, chosen.picks[k]!));
             for (const n of extras) taken.push({ start: n.listStart, end: n.listEnd });
-            if (!pinned) for (const n of heldAgain) place(n, chosen.newH);
+            for (const n of heldAgain) place(n, chosen.newH, !!pinned);
             if (sleeve.total) place(sleeve.total, chosen.newS);
             if (sleeve.index !== undefined && sleeve.fixed === undefined) {
                 const s = sections[sleeve.index]!;
@@ -342,5 +349,5 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
             }
         }
     }
-    return { placed, taken };
+    return { placed, taken, shared };
 }
