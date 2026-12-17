@@ -14,10 +14,11 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { LONGEST_KEPT_INTERVAL, type ShapingPhaseOut, fitShaping, ordinal, rescaleCount } from "../rules/rescale.js";
 import { type Gauge, type HeelTurn, extraTurnCenter, extraTurnHeel, flapRows, gussetFromHeel, rescaleHeelTurn, turnRepeats, turnStyle, unworkedStitches } from "../patterns/heelTurn.js";
 import { rescaleToeEnd, toeRounds } from "../patterns/toe.js";
-import { type MatchContext, findAcceptableNumberIndex, isAcceptableMatch, isMoreTimes } from "../rules/matchRules.js";
+import { type MatchContext, findAcceptableNumberIndex, isMoreTimes } from "../rules/matchRules.js";
 import { type StampLayout, characterEdges, fallbackWidth, layoutStamp, placeInMargin, placeNote, readGlyphs, spacesDrawn } from "./stampLayout.js";
 import { InsufficientPatternTextError, MIN_PATTERN_TEXT_LENGTH, NO_TEXT_MESSAGE, buildMatchContext, prepareParse, prompting } from "./parse.js";
 import { type TextItemInfo, extractPatternText, findWordItems } from "./pdfText.js";
+import { REPEAT_REACH, SIZE_LIST, findPrintedOffset, findPrintedOffsets, fixedTarget, isPrintedInRange, printedNumbers, uniquePairs } from "./printedNumbers.js";
 import { computeSectionRanges } from "./sectionRanges.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
@@ -417,60 +418,6 @@ export function stampedText(str: string, index: number, numberText: string, resc
 
 const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"}`;
 
-// Where a number is first printed in a section's range, in a spot the stamper
-// would accept for that type.
-function findPrintedOffset(value: number, type: string, range: Range | undefined, context: MatchContext, from = range?.start ?? 0): number | undefined {
-    return findPrintedOffsets(value, type, range, context, from)[0];
-}
-
-function findPrintedOffsets(value: number, type: string, range: Range | undefined, context: MatchContext, from = range?.start ?? 0): number[] {
-    if (!range || !Number.isFinite(value) || value <= 1) return [];
-    const { patternText } = context;
-    const numberText = String(value);
-    const found: number[] = [];
-    for (let at = patternText.indexOf(numberText, Math.max(range.start, from)); at !== -1 && at < range.end; at = patternText.indexOf(numberText, at + 1)) {
-        if (isAcceptableMatch(context, at, numberText, type)) found.push(at);
-    }
-    return found;
-}
-
-// How far after the plain rounds "Work these 7 rounds" can be.
-const REPEAT_REACH = 120;
-
-// Whether a number is printed somewhere in a section's range, in a spot the
-// stamper would accept for that type.
-export function isPrintedInRange(value: number, type: string, range: Range | undefined, context: MatchContext): boolean {
-    if (!range || !Number.isFinite(value) || value <= 1) return false;
-    const { patternText } = context;
-    const numberText = String(value);
-    for (let at = patternText.indexOf(numberText, range.start); at !== -1 && at < range.end; at = patternText.indexOf(numberText, at + 1)) {
-        if (isAcceptableMatch(context, at, numberText, type)) return true;
-    }
-    return false;
-}
-
-// A target whose new value is already worked out.
-function fixedTarget(sections: WorkingSection[], sectionIndex: number, original: number, value: number, type: string) {
-    return {
-        ptrnCnt: 0,
-        knitterCnt: 0,
-        numStsPtrn: original,
-        repeatMultiple: 1,
-        sectionName: sections[sectionIndex]?.name ?? "",
-        sectionIndex,
-        type,
-        precomputedRescaled: value
-    };
-}
-
-// Every number in a section's range that the stamper would accept for a type.
-function printedNumbers(type: string, range: Range | undefined, context: MatchContext): number[] {
-    if (!range) return [];
-    return [...context.patternText.slice(range.start, range.end).matchAll(/\d+/g)]
-        .filter(m => isAcceptableMatch(context, range.start + m.index, m[0], type))
-        .map(m => Number(m[0]));
-}
-
 // Reads the flap's numbers off the page. The parser gets a turn's numbers
 // right but often leaves out the flap's, which have a fixed form: a repeat
 // count and the total rows it makes ("Repeat 14 more times for a total of 30
@@ -676,9 +623,6 @@ export function buildHeelTargets(sections: WorkingSection[], index: number, patt
     return targets;
 }
 
-// "Knit 3 (3) 4 (4), CO 10 (11) 12 (14) Sts, Knit 28 (34) 40 (44), CO ...", and
-// the later "Knit 25 (29) 34 (38), CO 4" for a hole every size makes the same.
-const SIZE_LIST = String.raw`(\d+(?:[\s,()]+\d+)+\)?)`;
 const ARM_HOLE_ROUND_REGEX = new RegExp(String.raw`\b(?:knit|k)\s*${SIZE_LIST},?\s*CO\s*${SIZE_LIST}\s*sts,?\s*(?:knit|k)\s*${SIZE_LIST},?\s*CO\s*${SIZE_LIST}\s*sts,?\s*(?:knit|k)\s*${SIZE_LIST}`, "di");
 const CENTER_HOLE_REGEX = new RegExp(String.raw`\b(?:knit|k)\s*${SIZE_LIST},?\s*CO\s*(\d+)(?!\s*[\d(])`, "di");
 
@@ -825,18 +769,6 @@ function toeEnds(sections: WorkingSection[], index: number, pattern: Gauge, knit
     const newStart = round.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, start, Number(round.repeat_multiple ?? 1) || 1, round.name ?? "", "stitches");
     const newEnd = rescaleToeEnd(start, end, newStart, pattern.sts, knitter.sts);
     return newEnd === null ? null : { start, end, newStart, newEnd };
-}
-
-// Numbers are found on the page by value, so two that print the same but
-// rescale differently can't be told apart. Null if there are any.
-function uniquePairs(pairs: Array<[number, number]>): Array<[number, number]> | null {
-    const byOriginal = new Map<number, number>();
-    for (const [original, value] of pairs) {
-        const known = byOriginal.get(original);
-        if (known !== undefined && known !== value) return null;
-        byOriginal.set(original, value);
-    }
-    return [...byOriginal];
 }
 
 // One row per number drawn on the PDF.
