@@ -230,3 +230,35 @@ test("raglan lines don't hold the parts that match them", () => {
     assert.ok(placed.some(p => p.from === 6 && p.to > 7));
     assert.ok(!placed.some(p => p.from === 3));
 });
+
+test("the steps after a moved count, on the same stitches, move with it", () => {
+    const text = "(32 sts inc'd; 120 sts); 48 sts each Front/Back, 12 sts each sleeve. NEXT Work even on 120 sts.";
+    const at = text.indexOf("NEXT");
+    const sections: any[] = [{ name: "SHORT ROWS", stitch_count: 120 }, { name: "Next", stitch_count: 120 }, { name: "Raglan", stitch_count: 120, shaping_phases: [{ start_stitch_count: 100 }] }];
+    const ranges = new Map([[0, { start: 0, end: at }], [1, { start: at, end: text.length }]]);
+    settlePartTotals(contextFor(text), sections, ranges, pattern, { sts: 22.2, rows: 30 });
+    assert.deepEqual(sections.map(s => s.new_stitch_count), [132, 132, undefined]);
+});
+
+test("a later section's count comes from a list only up to the next list", () => {
+    const text = "Fronts: 50 sts each, Back: 100 sts, Sleeves: 70 sts each. Total: 340 sts. Body. Back: 100 sts, Front: 100 sts. Total: 200 sts. SLEEVES Knit the 70 held sleeve sts.";
+    const sleevesAt = text.indexOf("SLEEVES");
+    const sections: any[] = [{ name: "Yoke", stitch_count: 340 }, { name: "Sleeves", stitch_count: 50, shaping_phases: [{ start_stitch_count: 70 }] }];
+    const ranges = new Map([[0, { start: 0, end: sleevesAt }], [1, { start: sleevesAt, end: text.length }]]);
+    settlePartTotals(contextFor(text), sections, ranges, pattern, knitter);
+    assert.equal(sections[1].new_start_count, undefined);
+});
+
+test("mentions leave out the numbers something else takes, and unchanged list numbers are kept", () => {
+    const text = "Fronts: 10 sts each, Back: 30 sts, Sleeves: 6 sts each, Raglan: 3 sts each. Total: 74 sts. Place 6 sleeve sts on hold.";
+    const wide = { sts: 30, rows: 30 };
+    const mention = text.indexOf("6 sleeve");
+    const runs = settlePartTotals(contextFor(text), [], new Map(), pattern, wide);
+    assert.ok(rescalePartCounts(contextFor(text), [], new Map(), pattern, wide, runs).placed.some(p => p.offset === mention));
+    const counts = rescalePartCounts(contextFor(text), [], new Map(), pattern, wide, runs, new Set([mention]));
+    assert.ok(!counts.placed.some(p => p.offset === mention));
+    // The raglan's 3 stays as printed, in a range given back as dealt with.
+    const raglan = text.indexOf("3 sts");
+    assert.ok(!counts.placed.some(p => p.offset === raglan));
+    assert.ok(counts.taken.some(r => raglan >= r.start && raglan < r.end));
+});
