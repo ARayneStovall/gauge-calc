@@ -45,7 +45,7 @@ export interface SubsetClause {
 const SIZE_LABEL_REGEX = /^(?:\d{1,2}|X{0,3}S|M|X{0,3}L|\d{1,2}X{1,2}L|[2-6]L|SM|ML)$/i;
 
 // pdfjs occasionally splits one word across two text items with a stray space
-// in between (the same font-kerning artifact documented in extractStampText.ts),
+// in between (the same font-kerning artifact documented in pipeline/sectionRanges.ts),
 // e.g. "Size" extracted as "Si ze". Tolerating optional internal whitespace
 // in the keyword itself catches that without needing a second pass.
 const SIZE_KEYWORD_REGEX = /\bs\s*i\s*z\s*e\s*s?\b/gi;

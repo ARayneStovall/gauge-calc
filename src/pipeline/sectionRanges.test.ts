@@ -1,5 +1,5 @@
 // Where each section's text starts and ends (computeSectionRanges in
-// extractStampText.ts). Cases are taken from real sample-pattern text. Run
+// sectionRanges.ts). Cases are taken from real sample-pattern text. Run
 // with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
