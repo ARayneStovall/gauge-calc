@@ -15,16 +15,16 @@ The code's comments, the tests, the pull request and the approved stamp key may 
 - Don't make calls that cost money. `npm run score` is only allowed with `--from <folder>`, and it writes its results into that folder, so copy the saved run to your temp folder and give it the copy. Don't run `batch`, `test:patterns`, `validate` or any `finetune:` script.
 - Don't open `.env`.
 - Don't read `reviewFindings.md` before your report is done. It lists what earlier reviews found, and your own look should come first.
-- Don't import or run `extractText.ts`: it opens a PDF outside the project as soon as it loads. To get a pattern's text, use `extractPatternText` from `extractStampText.js`.
+- Don't import or run `src/extractText.ts`: it opens a PDF outside the project as soon as it loads. To get a pattern's text, use `extractPatternText` from `dist/pipeline/extractStampText.js`.
 - To review an older commit, read it with `git show <commit>:<file>`, or run `git archive <commit> | tar -x -C <temp folder>`, link `node_modules` into it and run `npm run build` there. Git ignores the built files, saved parses and stamp keys, so the copy won't have them. Read the parses and keys from the project, but remember that a key may be newer than the commit: check `finetuneData/stamps/backups/` for an older one, and say which you used. Judge only that version: don't read later commits, pull request text or notes about it, and say if you came across any.
 
 ## Where things are
 
 - `samplePatterns/`: the pattern PDFs. Names may have stray spaces, so quote them.
 - `finetuneData/stamps/<pattern>--<size>--<sts>x<rows>.json`: the approved numbers for one size and gauge. `from` is printed, `to` is stamped.
-- `yoke.ts`: `findYoke` tries each whole-garment module. The modules are files such as `ribRaglan.ts`, `measuredRaglan.ts` and `hatCrown.ts`, each with a `.test.ts`.
-- `rescale.ts`, `matchRules.ts`, `rowRepeats.ts`: the general rules, used when no module takes the pattern.
-- `placements.ts`: how modules read printed numbers and return new ones. `extractStampText.ts` does the stamping.
+- `src/patterns/yoke.ts`: `findYoke` tries each whole-garment module. The modules are files in `src/patterns/` such as `ribRaglan.ts`, `measuredRaglan.ts` and `hatCrown.ts`, each with a `.test.ts`.
+- `src/rules/rescale.ts`, `src/rules/matchRules.ts`, `src/rules/rowRepeats.ts`: the general rules, used when no module takes the pattern.
+- `src/patterns/placements.ts`: how modules read printed numbers and return new ones. `src/pipeline/extractStampText.ts` does the stamping.
 - Gauges are stitches x rows per 4 inches.
 
 ## How to review
@@ -45,14 +45,14 @@ The code's comments, the tests, the pull request and the approved stamp key may 
 
 There's no PDF-to-image tool on this Mac besides `sips`, which only converts a file's first page. So save each page as its own PDF first. In a script in your temp folder:
 
-- Import `stampPattern` from the built `extractStampText.js` and call `stampPattern(pdfBuffer, sts, rows, 0, size, parse)`. Always pass `parse`: without it the app makes a paid AI call. Use a `run-*-parse.json` made at that size, from the pattern's folder in `testRuns/` or `scoreRuns/`. If there isn't one, write a small parse by hand with the pattern's gauge and one section, and say so in the report.
+- Import `stampPattern` from the built `dist/pipeline/extractStampText.js` and call `stampPattern(pdfBuffer, sts, rows, 0, size, parse)`. Always pass `parse`: without it the app makes a paid AI call. Use a `run-*-parse.json` made at that size, from the pattern's folder in `testRuns/` or `scoreRuns/`. If there isn't one, write a small parse by hand with the pattern's gauge and one section, and say so in the report.
 - It returns `pdfBytes`, `stamps` and `notes`. Each stamp and note has a `page`, counted from 1.
 - With `pdf-lib`, put each of those pages in its own new PDF, on a white background: some patterns' pages are transparent, and their images come out black. Use `embedPages` to bring the page in, add a page the same size, draw a white rectangle over all of it, then draw the embedded page on top.
 - Then run `sips -s format png --resampleWidth 1600 page-4.pdf --out page-4.png`.
 
 ### Comparing worked out with drawn
 
-- Worked out: call `findYoke(context, [], patternGauge, knitterGauge)` from `yoke.js`, with gauges as `{ sts, rows }`. The context is `{ patternText, slots: findSizeListSlots(patternText), resolved: resolveSizePosition(patternText, size) }`, from `matchRules.js` and `resolveSize.js`. It returns `placed` (each with `offset`, `from` and `to`) and `notes` (each with `offset` and `text`). If it returns nothing, no module took the pattern at that gauge, so say so and skip it.
+- Worked out: call `findYoke(context, [], patternGauge, knitterGauge)` from `dist/patterns/yoke.js`, with gauges as `{ sts, rows }`. The context is `{ patternText, slots: findSizeListSlots(patternText), resolved: resolveSizePosition(patternText, size) }`, from `dist/rules/matchRules.js` and `dist/rules/resolveSize.js`. It returns `placed` (each with `offset`, `from` and `to`) and `notes` (each with `offset` and `text`). If it returns nothing, no module took the pattern at that gauge, so say so and skip it.
 - Drawn: call `stampPattern` as in "Making page images", with a fresh `structuredClone` of the parse each time. One saved parse of the pattern will do for every size here.
 - Numbers: wherever `to` differs from `from`, there should be a stamp whose `numberOffset` equals the `offset` and whose `rescaledNumber` equals `to`.
 - Notes: each one should be in the drawn `notes`, with the same `offset` and `text`.

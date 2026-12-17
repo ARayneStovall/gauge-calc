@@ -5,7 +5,7 @@ services:
     plan: free
     buildCommand: npm install --include=dev && npm run build
     # Runs node directly, so the shutdown signal is sure to reach server.ts.
-    startCommand: node server.js
+    startCommand: node dist/server.js
     # Each new version cuts off recalculations in progress, so changes that
     # don't affect the server don't start one.
     buildFilter:
@@ -14,7 +14,7 @@ services:
         - .claude/**
         - samplePatterns/**
         - "*.md"
-        - "*.test.ts"
+        - "**/*.test.ts"
     envVars:
       - key: GEMINI_API_KEY
         sync: false
