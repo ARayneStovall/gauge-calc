@@ -2,6 +2,9 @@
    header can choose either (data-theme on <html>, set before the page draws).
    The dark colors are listed twice: once for the device, once for the switch. */
 :root {
+  /* --bg here and in both dark lists below is also the phone's browser bar
+     color: index.html (theme-color tags and script) and BAR_COLORS in
+     ThemeSwitch.tsx repeat it, so change them together. */
   --bg: #f6efe4;
   --surface: #fffcf7;
   --field: #ffffff;
