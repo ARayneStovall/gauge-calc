@@ -176,6 +176,19 @@ test("after a Sizing heading in words, the first clause for some of the sizes co
     assert.deepEqual(clauses, [["Sizes XS, S only", true, 2]]);
 });
 
+test("a size mentioned before a Sizing heading isn't a clause", () => {
+    const text = "Finished size 30 (34, 38) in chest. Sizing: 0-6 mo (6-12 mo, 1-2 yrs, XS, S, M) To fit. Cast on 80 (84, 88, 92, 96, 100) sts. Work 10 (12, 14, 16, 18, 20) rows. Sizes XS, S only: knit 4 (5) rows.";
+    const clauses = findSizeSubsetClauses(text, resolveSizePosition(text, "S")!).map(c => [c.headerText, c.isMember, c.localPosition]);
+    assert.deepEqual(clauses, [["Sizes XS, S only", true, 2]]);
+});
+
+test("a clause can spell a combined size another way", () => {
+    const text = "Sizes (XXS/XS) S (M/L) XL/2XL (3XL/4XL) 5XL To fit. Cast on 80 (84, 88, 92, 96, 100) sts. Work 10 (12, 14, 16, 18, 20) rows. Sizes XL/XXL and 3XL/4XL only: work 2 rows. ALL SIZES EXCEPT XL/XXL: work 3 rows.";
+    const clauses = (size: string) => findSizeSubsetClauses(text, resolveSizePosition(text, size)!).map(c => [c.headerText, c.isMember, c.localPosition, c.subsetSize]);
+    assert.deepEqual(clauses("XL/2XL"), [["ALL SIZES EXCEPT XL/XXL", false, null, 5], ["Sizes XL/XXL and 3XL/4XL only", true, 1, 2]]);
+    assert.deepEqual(clauses("5XL"), [["ALL SIZES EXCEPT XL/XXL", true, 5, 5], ["Sizes XL/XXL and 3XL/4XL only", false, null, 2]]);
+});
+
 test("a combined size matches however its halves are spelled", () => {
     const text = "Sizes (XXS/XS) S (M/L) XL/XXL (3XL/4XL) 5XL To fit. Cast on 80 (84, 88, 92, 96, 100) sts. Work 10 (12, 14, 16, 18, 20) rows.";
     for (const size of ["XL/XXL", "xl/2xl", "XL / 2XL"]) {

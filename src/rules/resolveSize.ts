@@ -20,9 +20,10 @@ export interface ResolvedSize {
     // Adult XS, S, SM, ..."). Lets findSizeSubsetClauses resolve a later
     // "Adult sizes:" clause against the same split point.
     categoryMarkers?: Record<string, number> | undefined;
-    // The list followed a "Sizing" heading, so the first "size" in the text
-    // isn't the list (see findSizeSubsetClauses).
-    afterSizingHeading?: true;
+    // Where the "Sizing" heading the list followed ends, if it followed one.
+    // Then no "size" before it is the list or a clause, and the first one
+    // after it can be a clause (see findSizeSubsetClauses).
+    sizingHeadingEnd?: number;
 }
 
 // One subset-scoping clause found in the pattern body (e.g. "Sizes 1, 3, 6, 7
@@ -126,7 +127,7 @@ function extractLabelRun(windowText: string, joinCombinedSizes = false, startAtO
 
 interface LabelRun {
     labels: string[];
-    afterSizingHeading: boolean;
+    sizingHeadingEnd: number | null;
 }
 
 // Scans every occurrence of "size"/"sizes"/"sizing" in the text (not just the
@@ -136,7 +137,7 @@ interface LabelRun {
 // sizes have to start at once, and the run only counts if the pattern prints
 // lists that long: "Sizing 30 32 34 ... in bust" is a row of measurements.
 function longestLabelRun(patternText: string, joinCombinedSizes: boolean): LabelRun {
-    let best: LabelRun = { labels: [], afterSizingHeading: false };
+    let best: LabelRun = { labels: [], sizingHeadingEnd: null };
     let match: RegExpExecArray | null;
     SIZE_LIST_KEYWORD_REGEX.lastIndex = 0;
     while ((match = SIZE_LIST_KEYWORD_REGEX.exec(patternText)) !== null) {
@@ -146,7 +147,7 @@ function longestLabelRun(patternText: string, joinCombinedSizes: boolean): Label
         const labels = isSizing ? extractLabelRun(window.replace(/^\s*:/, ""), joinCombinedSizes, true) : extractLabelRun(window, joinCombinedSizes);
         if (labels.length <= best.labels.length) continue;
         if (isSizing && !isUsedInPattern(patternText, labels.length)) continue;
-        best = { labels, afterSizingHeading: isSizing };
+        best = { labels, sizingHeadingEnd: isSizing ? windowStart : null };
     }
     return best;
 }
@@ -242,15 +243,15 @@ function extractProseLabelRun(windowText: string): { labels: string[]; categoryM
     return { labels, categoryMarkers };
 }
 
-function findProseSizeLabelList(patternText: string): { labels: string[]; categoryMarkers: Record<string, number> } | null {
-    let best: { labels: string[]; categoryMarkers: Record<string, number> } = { labels: [], categoryMarkers: {} };
+function findProseSizeLabelList(patternText: string): { labels: string[]; categoryMarkers: Record<string, number>; headingEnd: number } | null {
+    let best: { labels: string[]; categoryMarkers: Record<string, number>; headingEnd: number } = { labels: [], categoryMarkers: {}, headingEnd: 0 };
     let match: RegExpExecArray | null;
     SIZING_HEADING_REGEX.lastIndex = 0;
     while ((match = SIZING_HEADING_REGEX.exec(patternText)) !== null) {
         const windowStart = match.index + match[0].length;
         const window = patternText.slice(windowStart, windowStart + 400);
         const result = extractProseLabelRun(window);
-        if (result.labels.length > best.labels.length) best = result;
+        if (result.labels.length > best.labels.length) best = { ...result, headingEnd: windowStart };
     }
     return best.labels.length >= 2 ? best : null;
 }
@@ -333,7 +334,7 @@ interface SizeList {
     labels: string[];
     categoryMarkers?: Record<string, number> | undefined;
     named: boolean;
-    afterSizingHeading?: boolean;
+    sizingHeadingEnd?: number | undefined;
 }
 
 // The pattern's sizes, in order, or null if no list can be read. `named` marks
@@ -347,9 +348,9 @@ function findSizeList(patternText: string): SizeList | null {
     // a longer label run than whatever a looser "size" match happens to find,
     // even though it only covers a subset of the pattern's sizes.
     const proseResult = findProseSizeLabelList(patternText);
-    if (proseResult) return { labels: proseResult.labels, categoryMarkers: proseResult.categoryMarkers, named: false, afterSizingHeading: true };
+    if (proseResult) return { labels: proseResult.labels, categoryMarkers: proseResult.categoryMarkers, named: false, sizingHeadingEnd: proseResult.headingEnd };
     const labelList = findSizeLabelList(patternText);
-    if (labelList) return { labels: labelList.labels, named: false, afterSizingHeading: labelList.afterSizingHeading };
+    if (labelList) return { labels: labelList.labels, named: false, sizingHeadingEnd: labelList.sizingHeadingEnd ?? undefined };
     const table = findMeasurementTableLabelList(patternText);
     if (table) return { labels: table, named: false };
     const named = findNamedSizeLabelList(patternText) ?? findWordSizeLabelList(patternText);
@@ -432,7 +433,7 @@ export function resolveSizePosition(patternText: string, preferredSizeLabel: str
     const list = findSizeList(patternText);
     if (!list) return null;
     const { labels, categoryMarkers } = list;
-    const sizingHeading = list.afterSizingHeading ? { afterSizingHeading: true as const } : {};
+    const sizingHeading = list.sizingHeadingEnd !== undefined ? { sizingHeadingEnd: list.sizingHeadingEnd } : {};
 
     const exactIndex = findLabelIndexes(list, preferredSizeLabel)[0] ?? -1;
     if (exactIndex !== -1) {
@@ -467,9 +468,9 @@ function extractSubsetTokens(clauseBody: string, labels: string[]): string[] {
     // and truncates the run one token early.
     // A slash separates sizes, unless the pair is one of the pattern's own
     // combined sizes ("Sizes M/L and XL/2XL only").
-    const combined = new Set(labels.filter(label => label.includes("/")).map(label => label.toLowerCase()));
+    const combined = new Set(labels.filter(label => label.includes("/")).map(normalizeLabel));
     const tokens = stripped.split(/[,\s:]+/)
-        .flatMap(token => combined.has(token.toLowerCase()) ? [token] : token.split("/"))
+        .flatMap(token => combined.has(normalizeLabel(token)) ? [token] : token.split("/"))
         .filter(Boolean).filter(t => !/^(?:and|&)$/i.test(t));
     const result: string[] = [];
     let runIsNumeric: boolean | null = null;
@@ -486,7 +487,7 @@ function extractSubsetTokens(clauseBody: string, labels: string[]): string[] {
         // A decimal size counts when the pattern's own list has it ("Sizes 31
         // (36) [38.5] only").
         const isDecimalLabel: boolean = /^\d+\.\d+$/.test(token) && labels.includes(token) && runIsNumeric !== false;
-        if (isDecimalLabel || ((SIZE_LABEL_REGEX.test(token) || combined.has(token.toLowerCase())) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
+        if (isDecimalLabel || ((SIZE_LABEL_REGEX.test(token) || combined.has(normalizeLabel(token))) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
             result.push(token);
             runIsNumeric = isDecimalLabel || isNumeric;
         } else {
@@ -531,17 +532,19 @@ export function findSizeSubsetClauses(patternText: string, resolved: ResolvedSiz
         if (seenHeaders.has(headerText)) continue;
         seenHeaders.add(headerText);
 
-        const excludedSet = new Set(excludedTokens.map(t => t.toLowerCase()));
-        const subsetMembers = labels.filter(l => !excludedSet.has(l.toLowerCase()));
-        const isMember = knitterLabel !== null && !excludedSet.has(knitterLabel.toLowerCase());
-        const localIndex = isMember ? subsetMembers.findIndex(l => l.toLowerCase() === knitterLabel!.toLowerCase()) : -1;
+        const excludedSet = new Set(excludedTokens.map(normalizeLabel));
+        const subsetMembers = labels.filter(l => !excludedSet.has(normalizeLabel(l)));
+        const isMember = knitterLabel !== null && !excludedSet.has(normalizeLabel(knitterLabel));
+        const localIndex = isMember ? subsetMembers.findIndex(l => normalizeLabel(l) === normalizeLabel(knitterLabel!)) : -1;
         clauses.push({ headerText, isMember: localIndex !== -1, localPosition: localIndex !== -1 ? localIndex + 1 : null, subsetSize: subsetMembers.length });
     }
 
     // Comma-enumerated or dash-placeholder "Sizes ... only"/"for sizes ...:"
     // clauses. The pattern's own main size declaration also matches this
-    // keyword, so the first occurrence is skipped, unless the list followed a
-    // "Sizing" heading instead. A dash-aligned clause is expected to have
+    // keyword, so the first occurrence is skipped. After a "Sizing" heading,
+    // every occurrence before the heading is skipped instead ("Finished size
+    // 30 (34, 38) in chest. Sizing: ..."), and the first one after it counts.
+    // A dash-aligned clause is expected to have
     // exactly `totalSizes` tokens (it pads every
     // excluded slot with a placeholder to stay aligned with the full list),
     // so the "must be shorter than the whole pattern" guard only applies to
@@ -552,7 +555,8 @@ export function findSizeSubsetClauses(patternText: string, resolved: ResolvedSiz
     let occurrence = 0;
     while ((match = SIZE_KEYWORD_REGEX.exec(patternText)) !== null) {
         occurrence++;
-        if (occurrence === 1 && !resolved.afterSizingHeading) continue;
+        const { sizingHeadingEnd } = resolved;
+        if (sizingHeadingEnd === undefined ? occurrence === 1 : match.index < sizingHeadingEnd) continue;
 
         const windowStart = match.index + match[0].length;
         const window = patternText.slice(windowStart, windowStart + 150);
@@ -594,8 +598,9 @@ export function findSizeSubsetClauses(patternText: string, resolved: ResolvedSiz
             // since this list only names its own members (no placeholders
             // marking the pattern's other sizes). Must be strictly shorter
             // than the full list, or this is the main declaration re-matched.
-            const isMember = knitterLabel !== null && tokens.some(t => t.toLowerCase() === knitterLabel.toLowerCase());
-            const localIndex = isMember ? tokens.findIndex(t => t.toLowerCase() === knitterLabel!.toLowerCase()) : -1;
+            // Spelled as the list is matched, so "XL/XXL" names "XL/2XL".
+            const isMember = knitterLabel !== null && tokens.some(t => normalizeLabel(t) === normalizeLabel(knitterLabel));
+            const localIndex = isMember ? tokens.findIndex(t => normalizeLabel(t) === normalizeLabel(knitterLabel!)) : -1;
             seenHeaders.add(headerText);
             clauses.push({ headerText, isMember: localIndex !== -1, localPosition: localIndex !== -1 ? localIndex + 1 : null, subsetSize: tokens.length });
         }
