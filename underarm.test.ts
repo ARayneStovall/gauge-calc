@@ -236,3 +236,32 @@ test("a neck cast on in pieces too few to go round is rescaled piece by piece", 
     assert.notEqual(to("Back sts —"), 226);
     assert.equal(to("st, pm, CO "), 1);
 });
+
+test("the held count is the same where the sleeve takes it back, even if its pick-ups don't add up", () => {
+    // 10 + 10 cast on, 14 + 10 picked up: the sleeve is left alone, the body isn't.
+    const text = rentree.replace("pick up and knit 10 sts", "pick up and knit 14 sts").replace("Join – 80", "Join – 84");
+    const sections: any[] = [
+        { name: "Yoke", stitch_count: 336 },
+        { name: "Body", stitch_count: 256, repeat_multiple: 2 },
+        { name: "Sleeves", stitch_count: 40 },
+    ];
+    const { to } = stamp(text, sections, ["YOKE", "BODY Knit", "SLEEVES"], { sts: 19, rows: 25 }, { sts: 21, rows: 28 });
+    assert.notEqual(to("Place "), 60);
+    assert.equal(to("Put "), to("Place "));
+    assert.equal(to("pick up and knit "), 14);
+});
+
+test("past the body's shaping, a count like the body's is where the shaping ends", () => {
+    const text = laura.replace("BODY Work even.", "BODY Work even. WAIST Decrease, then increase. HEM Rib.");
+    const sections: any[] = [...lauraSections().slice(0, 2), { name: "WAIST", stitch_count: 224, shaping_phases: [{ start_stitch_count: 224 }], new_start_count: 248 }, { name: "HEM", stitch_count: 224 }, lauraSections()[2]];
+    stamp(text, sections, [...lauraHeadings.slice(0, 2), "WAIST", "HEM", "SLEEVES Place"], { sts: 18, rows: 23 }, { sts: 20, rows: 25 }, i => i === 4 ? 84 : undefined);
+    assert.equal(sections[1].new_stitch_count, 248);
+    assert.equal(sections[3].new_stitch_count, undefined);
+});
+
+test("a pick-up in the round isn't a piece of the body", () => {
+    const text = laura.replace("CO 14 sts for underarm, knit across Front", "CO 14 sts for underarm, pick up and knit 2 sts in gap, knit across Front");
+    const { to } = stamp(text, lauraSections(), lauraHeadings, { sts: 18, rows: 23 }, { sts: 30, rows: 38 });
+    assert.equal(to("for underarm, pick up and knit "), 2);
+    assert.notEqual(to("Back sts —"), 224);
+});
