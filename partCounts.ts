@@ -68,9 +68,12 @@ const STS_AFTER = /^[)\]]?\s*(?:[Ss][Tt][Ss]?\.?|[Ss]titches|STITCHES)(\s+each\b
 const BETWEEN = /^[\s,;:.()[\]+&]*(?:(?:and|pm|sm|k|p)\b[\s,;:.()[\]+&]*)*$/i;
 const NEAR = 40;
 // Wording that makes a number a total: "Total : 350", "a total of 128 sts,
-// divided as follows:", "106 stitches total", "320 sts;", "[101 sts:".
+// divided as follows:", "106 stitches total", "320 sts;", "[101 sts:". A colon
+// alone doesn't: "Row 62:" is a row.
 const TOTAL_BEFORE = /(?:total(?:\s+of)?|=|\[)\s*:?\s*$/i;
-const TOTAL_AFTER = /^[)\]]?\s*(?:sts?\.?|stitches)?\s*(?:total\b|[;:\]]|,\s*divided\b)/i;
+const TOTAL_AFTER = /^[)\]]?\s*(?:(?:sts?\.?|stitches)\s*[;:\]]|(?:sts?\.?|stitches)?\s*(?:total\b|,\s*divided\b))/i;
+// Numbers that name a row, round or size, never a count.
+const NOT_A_COUNT = /\b(?:rows?|rnds?|rounds?|sizes?)\s*$/i;
 // Furthest from the closest whole number each part may move to make the total.
 const MOST_OFF = 2;
 const MOST_TRIES = 20000;
@@ -114,7 +117,9 @@ function readPart(text: string, n: { offset: number; value: number; listStart: n
 // The parts' new values, the closest to `ideal` that add up to `total`. Equal
 // parts stay equal: the two fronts, the halves of the back, and a front and a
 // back of the same size ("K20 (Back), K4 (Sleeve), K40 (Front), K4, K20").
-function split(numbers: PartNumber[], ideal: (n: PartNumber) => number, total: number): Map<number, number> | null {
+// keepEqual false: only when a part is held to a count given elsewhere, and
+// the equal parts can't stay exactly equal around it.
+function split(numbers: PartNumber[], ideal: (n: PartNumber) => number, total: number, keepEqual = true): Map<number, number> | null {
     const groups = new Map<string, { numbers: PartNumber[]; weight: number; ideal: number; old: number }>();
     for (const n of numbers) {
         const key = `${n.parts.join("+")}:${n.value}:${n.fixed}`;
@@ -156,7 +161,7 @@ function split(numbers: PartNumber[], ideal: (n: PartNumber) => number, total: n
         if (i === moving.length) {
             if (sum !== left) return;
             const totals = partTotals(g => g.numbers[0]!.fixed ? g.old : values[moving.indexOf(g)]!);
-            if (equalParts.every(([a, b]) => totals.get(a) === totals.get(b))) best = { values: [...values], cost };
+            if (!keepEqual || equalParts.every(([a, b]) => totals.get(a) === totals.get(b))) best = { values: [...values], cost };
             return;
         }
         const g = moving[i]!;
@@ -219,7 +224,7 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
         const start = run[0]!.from, end = run[run.length - 1]!.to;
         const inRun = new Set(run.map(n => n.offset));
         // A printed total just before or after, that the parts add up to.
-        const total = numbers.find(n => !inRun.has(n.offset) && n.value === sum && (
+        const total = numbers.find(n => !inRun.has(n.offset) && n.value === sum && !NOT_A_COUNT.test(text.slice(Math.max(0, n.listStart - 10), n.listStart)) && (
             (n.listEnd <= start && start - n.listEnd <= NEAR && (TOTAL_BEFORE.test(text.slice(Math.max(0, n.listStart - 20), n.listStart)) || TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 30))))
             || (n.listStart >= end && n.listStart - end <= NEAR && (TOTAL_BEFORE.test(text.slice(end, n.listStart)) || TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 30))))));
         // Its own section's count, or with a printed total, the next section's
@@ -316,13 +321,15 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
         const scaled = scaledTo(numbers, sum, newTotal);
         let newValues = split(numbers, carried ?? scaled, newTotal) ?? (carried ? split(numbers, scaled, newTotal) : null);
         // A part a later section was given before the shaping moved the total
-        // keeps that count, and the others take the change; if they can't,
-        // the list stays as printed rather than disagree with that section.
+        // keeps that count, and the others take the change, so the list and
+        // that section agree. Parts that were equal stay equal if they can,
+        // or come within a stitch or two.
         const keeps = (n: PartNumber) => !n.fixed && n.parts.length === 1 ? run.given.get(n.parts[0]!) : undefined;
-        if (newValues && numbers.some(n => keeps(n) !== undefined && newValues!.get(n.offset) !== keeps(n))) {
+        if (numbers.some(n => keeps(n) !== undefined && newValues?.get(n.offset) !== keeps(n))) {
             const pinned = numbers.map(n => keeps(n) === undefined ? n : { ...n, value: keeps(n)!, fixed: true });
             const ideal = scaledTo(numbers, sum, newTotal);
-            newValues = split(pinned, n => ideal(numbers.find(o => o.offset === n.offset)!), newTotal);
+            const pinnedIdeal = (n: PartNumber) => ideal(numbers.find(o => o.offset === n.offset)!);
+            newValues = split(pinned, pinnedIdeal, newTotal) ?? split(pinned, pinnedIdeal, newTotal, false);
         }
         if (!newValues) continue;
         lists.push({
@@ -352,8 +359,9 @@ function findMentions(context: MatchContext, lists: PartList[], taken: Set<numbe
             if (parts.size !== 1) continue;
             const part = [...parts][0]!;
             const after = text.slice(n.listEnd, n.listEnd + 50).replace(/^[)\]]/, "");
-            const named = new RegExp(String.raw`^\s*(?:held\s+)?(?:sts?\.?|stitches)?\s*(?:of\s+(?:one|each)\s+)?(?:held\s+|remaining\s+|right\s+|left\s+)?${part}s?\s+(?:sts?\b|stitches)|^\s*(?:sts?\.?|stitches)\s+(?:of\s+(?:one|each)\s+)?${part}`, "i").test(after);
-            const held = part === "sleeve" && /^\s*(?:sts?\.?|stitches)\s+(?:on|onto)\s+(?:hold|a?\s*(?:stitch\s+)?holder|waste)/i.test(after);
+            // Not past a full stop: "bind off 70 sts. Sleeves:" is the body's.
+            const named = new RegExp(String.raw`^\s*(?:held\s+)?(?:sts?|stitches)?\s*(?:of\s+(?:one|each)\s+)?(?:held\s+|remaining\s+|right\s+|left\s+)?${part}s?\s+(?:sts?\b|stitches)|^\s*(?:sts?|stitches)\s+(?:of\s+(?:one|each)\s+)?${part}`, "i").test(after);
+            const held = part === "sleeve" && /^\s*(?:sts?|stitches)\s+(?:on|onto)\s+(?:hold|a?\s*(?:stitch\s+)?holder|waste)/i.test(after);
             if (!named && !held) continue;
             const to = list.newValues.get(same[0]!.offset)!;
             // A section given the part's count before the shaping moved the

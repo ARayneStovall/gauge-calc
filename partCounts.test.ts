@@ -130,9 +130,29 @@ test("a later section on one part's stitches starts from that part's new count",
     assert.equal(to("70 sts each"), sleeves);
     assert.equal(to("70 held"), sleeves);
     assert.equal(2 * to("50 sts each")! + to("100 sts")! + 2 * sleeves, 378);
-    // One the others can't make up (fronts as wide as the back) stays as printed.
+    // When the fronts can't stay exactly as wide as the back, they come close
+    // rather than the list disagree with the sleeve section.
     sections[0].new_stitch_count = 376;
-    assert.deepEqual(rescalePartCounts(contextFor(text), sections, ranges, pattern, knitter, runs).placed, []);
+    const close = rescalePartCounts(contextFor(text), sections, ranges, pattern, knitter, runs).placed;
+    const at = (where: string) => close.find(p => p.offset === text.indexOf(where))?.to;
+    assert.equal(at("70 sts each"), sections[1].new_start_count);
+    assert.equal(at("70 held"), sections[1].new_start_count);
+    assert.equal(2 * at("50 sts each")! + at("100 sts")! + 2 * sleeves, 376);
+    assert.ok(Math.abs(2 * at("50 sts each")! - at("100 sts")!) <= 4);
+});
+
+test("a row, round or size number is never a list's total", () => {
+    assert.deepEqual(changes("Fronts: 10 sts each, Back: 30 sts, Sleeves: 6 sts each. Row 62: knit."), []);
+    assert.deepEqual(changes("Row 88: K20 sts (Back), PM, K4 sts (Sleeve), PM, K40 sts (Front), PM, K4 sts (Sleeve), PM, K20 sts (Back). Next"), []);
+    assert.deepEqual(changes("Back: 60 sts, Front: 60 sts. Size 120: work even."), []);
+    // A count before a colon still is.
+    assert.equal(changes("Fronts: 10 sts each, Back: 30 sts, Sleeves: 6 sts each. 62 sts: work even.").length, 4);
+});
+
+test("a part named after a full stop doesn't make the count before it that part's", () => {
+    const text = "Fronts: 50 sts each, Back: 100 sts, Sleeves: 70 sts each. Total: 340 sts. Body: work in rib, then bind off 70 sts. Sleeves: Cast on 40 sts.";
+    const placed = rescalePartCounts(contextFor(text), [], new Map(), pattern, knitter).placed;
+    assert.equal(placed.find(p => p.offset === text.indexOf("70 sts. Sleeves")), undefined);
 });
 
 test("a later section is only given a count that keeps its stitch pattern's repeat", () => {
