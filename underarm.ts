@@ -130,7 +130,8 @@ function findRounds(context: MatchContext, ranges: Map<number, Range>): Round[] 
             start, holds: cluster.length,
             held: numbers.filter(n => inHold(n)),
             castOns: groups,
-            knits: numbers.filter(n => !inHold(n) && KNIT_BEFORE.test(before(text, n)) && !/^[\s)\]]*(?:held\s+)?sleeve/i.test(after(text, n))),
+            // Not "pick up and knit 2", "knit 2 tog", or the held sleeve.
+            knits: numbers.filter(n => !inHold(n) && KNIT_BEFORE.test(before(text, n)) && !PICK_BEFORE.test(before(text, n)) && !/^[\s)\]]*(?:(?:held\s+)?sleeve|(?:sts?\s+|stitches\s+)?tog)/i.test(after(text, n))),
         });
         i = j + 1;
     }
@@ -229,21 +230,23 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
             if (before) { body = { before, B: n, knits }; break; }
         }
         // Sections worked on the body's count, and whether one has its count
-        // already: a shaped one after it, fitted from where it starts.
+        // already: a shaped one after it, fitted from where it starts. Past
+        // that shaping, a count like the body's is where the shaping ends.
         let bodyFixed: number | undefined;
         const bodySections: number[] = [];
         if (body) {
             const B = body.B.value;
-            sections.forEach((s, index) => {
+            for (const [index, s] of sections.entries()) {
                 const range = ranges.get(index);
-                if (!range || range.start < round.start - 200 || NOT_BODY.test(s.name ?? "")) return;
+                if (!range || range.start < round.start - 200 || NOT_BODY.test(s.name ?? "")) continue;
                 if (!shaped(s) && Number(s.stitch_count) === B) {
                     bodySections.push(index);
                     if (s.new_stitch_count !== undefined) bodyFixed ??= s.new_stitch_count;
                 } else if (shaped(s) && Number(s.shaping_phases![0]!.start_stitch_count) === B) {
                     bodyFixed ??= s.new_start_count ?? rescaleCount(pattern.sts, knitter.sts, B, multipleOf(s), s.name ?? "", "shaping-start");
+                    break;
                 }
-            });
+            }
         }
         const bodyMultiple = bodySections.map(i => multipleOf(sections[i])).reduce((a, b) => Math.max(a, b), 1);
 
@@ -350,7 +353,9 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
 
         // The cast-ons, each in its own pieces.
         round.castOns.forEach((g, k) => g.forEach((n, m) => place(n, chosen.castOns[k]![m]!)));
-        for (const n of round.held) place(n, chosen.newH, !!pinned);
+        // The held count again where the sleeve takes them back, whether or
+        // not its pick-ups add up.
+        for (const n of [...round.held, ...heldAgain.filter(free)]) place(n, chosen.newH, !!pinned);
         if (body) {
             body.knits.forEach((n, k) => place(n, chosen.knits[k]!));
             place(body.B, chosen.newB!);
@@ -363,7 +368,6 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
                 used.add(n.offset);
                 taken.push({ start: n.listStart, end: n.listEnd });
             }
-            for (const n of heldAgain) place(n, chosen.newH, !!pinned);
             if (sleeve.total) place(sleeve.total, chosen.newS);
             if (sleeve.index !== undefined && !sleeve.settled) {
                 const s = sections[sleeve.index]!;
