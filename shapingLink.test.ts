@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { alignShaping, buildShapingTargets } from "./extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "./matchRules.js";
+import type { WorkingSection } from "./types.js";
 
 // Edinburgh Seamless Dog Sweater: neck, then two more stitches every second
 // round up to the chest, which the arm holes are then worked on.
@@ -19,18 +20,18 @@ function sweater(neck: number, times: number, chest: number, first = neck + 2, p
     ];
 }
 // A chest section that prints the count after its first increase round.
-function align(sections: any[], sts: number, printed: number, text = `You should now have ${printed} (999) on your needles.`) {
+function align(sections: WorkingSection[], sts: number, printed: number, text = `You should now have ${printed} (999) on your needles.`) {
     const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: { position: 1, totalSizes: 2 } as any };
     return alignShaping(sections, 18, sts, new Map([[1, { start: 0, end: text.length }]]), context);
 }
 function rescaled(neck: number, times: number, chest: number, sts: number, first = neck + 2, perEvent = 2) {
     const sections = align(sweater(neck, times, chest, first, perEvent), sts, neck + 2);
-    const targets = buildShapingTargets(sections[1], 1, 18, sts, 24, 24);
+    const targets = buildShapingTargets(sections[1]!, 1, 18, sts, 24, 24);
     return {
         first: targets.find(t => t.type === "listed")?.precomputedRescaled,
         times: targets.find(t => t.type === "shaping_event_count")?.precomputedRescaled,
-        chest: sections[1].new_stitch_count,
-        armHoles: sections[2].new_stitch_count,
+        chest: sections[1]!.new_stitch_count,
+        armHoles: sections[2]!.new_stitch_count,
     };
 }
 
@@ -46,19 +47,19 @@ test("the increases always land on the chest, within a stitch of its ideal size"
         for (let sts = 12; sts <= 30; sts++) {
             const r = rescaled(neck, times, chest, sts);
             assert.equal(r.first! - 2 + 2 * r.times!, r.chest);
-            assert.ok(Math.abs(r.chest - chest * sts / 18) <= 1.5, `${chest} at ${sts} gave ${r.chest}`);
+            assert.ok(Math.abs(r.chest! - chest * sts / 18) <= 1.5, `${chest} at ${sts} gave ${r.chest}`);
         }
     }
 });
 
 test("shaping that doesn't count from the section before it is left alone", () => {
     for (const sections of [sweater(48, 11, 72), sweater(48, 12, 72, 60)]) {
-        assert.equal(align(sections, 17, 50)[1].new_stitch_count, undefined);
+        assert.equal(align(sections, 17, 50)[1]!.new_stitch_count, undefined);
     }
     // Step by Step: the only 50 is a needle length.
-    assert.equal(align(sweater(48, 12, 72), 17, 50, "Switch to your 50 or 100cm needles.")[1].new_stitch_count, undefined);
+    assert.equal(align(sweater(48, 12, 72), 17, 50, "Switch to your 50 or 100cm needles.")[1]!.new_stitch_count, undefined);
     // No count printed for the first round.
-    assert.equal(align(sweater(48, 12, 72), 17, 99)[1].new_stitch_count, undefined);
+    assert.equal(align(sweater(48, 12, 72), 17, 99)[1]!.new_stitch_count, undefined);
 });
 
 test("either start count, and an increase given as -2, come out the same", () => {
@@ -80,12 +81,12 @@ test("a k1, p1 rib after the increases gets an even count, even from a neck read
             sections[0]!.repeat_multiple = 1;
             sections[2]!.repeat_multiple = 2;
             const r = align(sections, sts, neck + 2);
-            const newNeck = r[0].new_stitch_count ?? r[1].new_start_count;
-            assert.equal(r[2].new_stitch_count % 2, 0, `${chest} at ${sts}`);
-            assert.equal(r[1].new_start_count, newNeck);
-            assert.equal((r[2].new_stitch_count - newNeck) % 2, 0);
+            const newNeck = (r[0]!.new_stitch_count ?? r[1]!.new_start_count)!;
+            assert.equal(r[2]!.new_stitch_count! % 2, 0, `${chest} at ${sts}`);
+            assert.equal(r[1]!.new_start_count, newNeck);
+            assert.equal((r[2]!.new_stitch_count! - newNeck) % 2, 0);
             assert.ok(Math.abs(newNeck - neck * sts / 18) <= 1.5, `${neck} at ${sts} gave ${newNeck}`);
-            assert.ok(Math.abs(r[2].new_stitch_count - chest * sts / 18) <= 1.5, `${chest} at ${sts} gave ${r[2].new_stitch_count}`);
+            assert.ok(Math.abs(r[2]!.new_stitch_count! - chest * sts / 18) <= 1.5, `${chest} at ${sts} gave ${r[2]!.new_stitch_count}`);
         }
     }
 });
@@ -95,9 +96,9 @@ test("a neck another part of the pattern settled isn't moved, and the repeats st
     sections[2]!.repeat_multiple = 2;
     (sections[0] as any).new_stitch_count = 53;
     const r = align(sections, 20, 50);
-    assert.equal(r[0].new_stitch_count, 53);
+    assert.equal(r[0]!.new_stitch_count, 53);
     // Two at a time never gets from 53 to an even count.
-    assert.equal(r[2].new_stitch_count, 81);
+    assert.equal(r[2]!.new_stitch_count, 81);
 });
 
 // Sections in order, each printing the count after its first shaping round.

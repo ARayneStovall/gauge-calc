@@ -4,6 +4,7 @@
 // end up off-center, or wider than the half it's on.
 import { everySize, readPhrase, type PlacedCount, type Printed } from "./placements.js";
 import type { MatchContext } from "./matchRules.js";
+import type { SectionCounts } from "./types.js";
 
 // The stitches on each side of the panel, and the panel itself. The two sides
 // have to match, so the panel takes the rounding. Null if there's no room.
@@ -42,12 +43,12 @@ export function cuffPanelOffsets(context: MatchContext): Set<number> {
 // The parse can give a round with a panel an odd multiple, or none once the cuff
 // is missing, and half of an odd round isn't a whole number of stitches. Every
 // section on that round needs the same even one.
-export function keepPanelRoundsEven(sections: any[], context: MatchContext): any[] {
+export function keepPanelRoundsEven<T extends SectionCounts>(sections: T[], context: MatchContext): T[] {
     const rounds = new Set(readCuffPanels(context).map(({ castOn }) => castOn.value));
-    const multipleOf = (s: any) => Number(s.repeat_multiple ?? 1) || 1;
+    const multipleOf = (s: SectionCounts) => Number(s.repeat_multiple ?? 1) || 1;
     const gcd = (a: number, b: number): number => b === 0 ? a : gcd(b, a % b);
-    const shared = new Map([...rounds].map(round => [round, sections.filter((s: any) => Number(s.stitch_count) === round).map(multipleOf).reduce((a, b) => a * b / gcd(a, b), 2)]));
-    return sections.map((s: any) => {
+    const shared = new Map([...rounds].map(round => [round, sections.filter(s => Number(s.stitch_count) === round).map(multipleOf).reduce((a, b) => a * b / gcd(a, b), 2)]));
+    return sections.map(s => {
         const multiple = shared.get(Number(s.stitch_count));
         return multiple === undefined || multiple === multipleOf(s) ? s : { ...s, repeat_multiple: multiple };
     });

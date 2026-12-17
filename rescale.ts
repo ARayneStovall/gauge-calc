@@ -56,7 +56,7 @@ export interface ShapingPhaseIn {
     rawEnd: number;
     idealEnd: number;
     // Set when another part of the pattern already settled the end.
-    fixedEnd?: number;
+    fixedEnd?: number | undefined;
     // The stitch pattern's repeat; the end keeps the leftover the pattern's has.
     multiple: number;
     stitchesPerEvent: number;

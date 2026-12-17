@@ -1,5 +1,6 @@
 import type { MatchContext } from "./matchRules.js";
 import type { Gauge, PlacedCount } from "./placements.js";
+import type { Range, SectionCounts as Section } from "./types.js";
 import { rescaleCount } from "./rescale.js";
 
 // After a step, many patterns say how a yoke's stitches are split between its
@@ -11,17 +12,6 @@ import { rescaleCount } from "./rescale.js";
 // The parse only gives the total, so without this the parts stay as printed
 // and no longer add up to it. A list is only read when its parts add up to the
 // total exactly; the new total is split the same way, so they still do.
-
-interface Section {
-    name?: string;
-    stitch_count?: number;
-    new_stitch_count?: number;
-    new_start_count?: number;
-    repeat_multiple?: number;
-    shaping_phases?: Array<{ start_stitch_count?: number }>;
-}
-
-type Range = { start: number; end: number };
 
 // One number in a list, and the parts it counts for.
 interface PartNumber {
