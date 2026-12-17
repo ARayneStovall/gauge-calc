@@ -206,6 +206,7 @@ async function run() {
 
   if (configData) console.log(`Using config ${configPath}`);
 
+  requireSampleDir();
   if (cliOpts.clean) {
     await fs.rm(testRunsDir, { recursive: true, force: true });
     console.log("Cleared testRuns/");
@@ -214,7 +215,6 @@ async function run() {
   // Each invocation gets its own dated folder (every file tested in this
   // run shares it), so successive test runs build up a history in
   // testRuns/ instead of overwriting each other.
-  requireSampleDir();
   const runName = await nextRunFolderName(testRunsDir);
   const runDir = path.join(testRunsDir, runName);
   await fs.mkdir(runDir, { recursive: true });

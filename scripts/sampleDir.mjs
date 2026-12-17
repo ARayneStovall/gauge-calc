@@ -1,22 +1,46 @@
+import { execFileSync } from "child_process";
 import fs from "fs";
+import os from "os";
 import path from "path";
 import { fileURLToPath } from "url";
 import "../dist/llm/loadEnv.js";
 
 // The sample pattern PDFs aren't in the repo: they belong to their designers.
-// Keep them in a folder beside it, ../gaugeCalcPatterns, or name another one
-// with SAMPLE_PATTERNS_DIR (in .env or your shell; a path relative to the repo
-// root is fine).
+// Keep them in a folder named gaugeCalcPatterns beside the main checkout, or
+// name another one with SAMPLE_PATTERNS_DIR (in .env or your shell: a full
+// path, one starting with ~, or one relative to this checkout's root).
 const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-export const sampleDir = path.resolve(repoRoot, process.env.SAMPLE_PATTERNS_DIR || path.join("..", "gaugeCalcPatterns"));
+// Beside the main checkout, so every worktree finds the same folder wherever
+// it is. A copy outside git (an unpacked old commit) looks beside itself.
+function defaultDir() {
+  try {
+    const gitDir = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return path.join(path.dirname(path.dirname(gitDir)), "gaugeCalcPatterns");
+  } catch {
+    return path.join(repoRoot, "..", "gaugeCalcPatterns");
+  }
+}
+
+function fromEnv(value) {
+  const home = value === "~" || value.startsWith("~/") ? os.homedir() + value.slice(1) : value;
+  return path.resolve(repoRoot, home);
+}
+
+export const sampleDir = process.env.SAMPLE_PATTERNS_DIR ? fromEnv(process.env.SAMPLE_PATTERNS_DIR) : defaultDir();
+
+export function hasSampleDir() {
+  return Boolean(fs.statSync(sampleDir, { throwIfNoEntry: false })?.isDirectory());
+}
+
+export const missingMessage = `No sample pattern folder at ${sampleDir}. Put the pattern PDFs there, or set SAMPLE_PATTERNS_DIR to their folder.`;
 
 // For scripts that list the folder and can't do anything without it. Scripts
 // that only read a PDF here and there (score, inspect_output) skip the ones
 // they can't find instead.
 export function requireSampleDir() {
-  if (!fs.statSync(sampleDir, { throwIfNoEntry: false })?.isDirectory()) {
-    console.error(`No sample pattern folder at ${sampleDir}. Put the pattern PDFs there, or set SAMPLE_PATTERNS_DIR to their folder.`);
+  if (!hasSampleDir()) {
+    console.error(missingMessage);
     process.exit(1);
   }
   return sampleDir;

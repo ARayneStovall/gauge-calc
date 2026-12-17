@@ -3,7 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { readRuns, runsAtSize, savedSizes, stampPrefix } from "../dist/scoring/savedParses.js";
 import { formatStampMistakes, formatStampReport, parseStampKey, scoreStampRuns, shortError, stampPercent, staleEntries, summarizeStamps } from "../dist/scoring/stampScore.js";
-import { sampleDir } from "./sampleDir.mjs";
+import { hasSampleDir, missingMessage, sampleDir } from "./sampleDir.mjs";
 
 // Scores the parser against the hand-reviewed answer key in
 // finetuneData/raw/ (every file with "reviewed": true). Unlike
@@ -371,6 +371,7 @@ async function main() {
   await loadDotEnv();
   const { extractPatternText, parsePattern, keepOnlyPrintedRowCounts, stampPattern } = await import("../dist/pipeline/extractStampText.js");
   const { keys: stampKeys, unreadable } = await loadStampKeys();
+  if (stampKeys.length && !hasSampleDir()) console.warn(`${missingMessage}\nScoring the parses only: every stamp key will be skipped.\n`);
   // Uses the answer key's saved pattern text for both sides, so the same
   // section ranges and size list decide what counts as printed.
   const applyRowRule = (entry, parse) => keepOnlyPrintedRowCounts(parse, entry.patternText, entry.preferredSizeLabel);
