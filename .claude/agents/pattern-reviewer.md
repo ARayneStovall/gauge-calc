@@ -15,7 +15,7 @@ The code's comments, the tests, the pull request and the approved stamp key may 
 - Don't make calls that cost money. `npm run score` is only allowed with `--from <folder>`, and it writes its results into that folder, so copy the saved run to your temp folder and give it the copy. Don't run `batch`, `test:patterns`, `validate` or any `finetune:` script.
 - Don't open `.env`.
 - Don't read `reviewFindings.md` before your report is done. It lists what earlier reviews found, and your own look should come first.
-- Don't import or run `src/extractText.ts`: it opens a PDF outside the project as soon as it loads. To get a pattern's text, use `extractPatternText` from `dist/pipeline/extractStampText.js`.
+- To get a pattern's text, use `extractPatternText` from `dist/pipeline/extractStampText.js`.
 - To review an older commit, read it with `git show <commit>:<file>`, or run `git archive <commit> | tar -x -C <temp folder>`, link `node_modules` into it and run `npm run build` there. Git ignores the built files, saved parses and stamp keys, so the copy won't have them. Read the parses and keys from the project, but remember that a key may be newer than the commit: check `finetuneData/stamps/backups/` for an older one, and say which you used. Judge only that version: don't read later commits, pull request text or notes about it, and say if you came across any.
 
 ## Where things are
