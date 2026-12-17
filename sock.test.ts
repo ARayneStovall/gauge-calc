@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { alignSock, buildHeelTargets, buildShapingTargets, buildToeTargets, computeSectionRanges } from "./extractStampText.js";
+import type { HeelTurn } from "./heelTurn.js";
 import { findSizeListSlots, isAcceptableMatch, type MatchContext } from "./matchRules.js";
 
 // Petty Harbour, shortened.
@@ -18,8 +19,8 @@ const PATTERN = { sts: 32, rows: 48 };
 const KNITTER = { sts: 20, rows: 28 };
 const NO_FLAP = { flap_row_stitches: 0, flap_rows_before_repeat: 0, flap_repeat_count: 0 };
 
-function sock(heel: object, text = TEXT) {
-    const section = (name: string, stitch_count: number, repeat_multiple: number, heel_turns: object[] = []) => ({ name, stitch_count, repeat_multiple, row_count: 0, row_repeat_multiple: 1, shaping_phases: [], heel_turns, source_quote: "" });
+function sock(heel: HeelTurn, text = TEXT) {
+    const section = (name: string, stitch_count: number, repeat_multiple: number, heel_turns: HeelTurn[] = []) => ({ name, stitch_count, repeat_multiple, row_count: 0, row_repeat_multiple: 1, shaping_phases: [], heel_turns, source_quote: "" });
     const parsed = [
         section("RIBBING", 56, 2), section("LEG", 56, 4), section("HEEL FLAP", 28, 2), section("TURN THE HEEL", 16, 1, [heel]),
         section("PICK UP GUSSET STITCHES", 76, 1), section("GUSSET DECREASES", 56, 1), section("TOE SHAPING", 24, 1),
@@ -31,7 +32,7 @@ function sock(heel: object, text = TEXT) {
 
 test("the flap's numbers are read off the page when the parse leaves them out", () => {
     const { sections, ranges, context } = sock({ heel_stitches: 28, held_stitches: 28, ...NO_FLAP, turn_first_knit: 15, turn_center_stitches: 5, stitches_remaining: 16 });
-    const heel = sections[3].heel_turns[0];
+    const heel = sections[3]!.heel_turns![0]!;
     assert.deepEqual([heel.flap_row_stitches, heel.flap_rows_before_repeat, heel.flap_repeat_count], [27, 2, 14]);
 
     const found = new Map(buildHeelTargets(sections, 3, PATTERN, KNITTER, ranges, context).map(t => [`${t.sectionName} ${t.type} ${t.numStsPtrn}`, t.precomputedRescaled]));
@@ -57,7 +58,7 @@ test("every full-round section shares one multiple", () => {
 test("an instep written out as its own repeat doubles the round's multiple", () => {
     const text = TEXT.replace("stitches in pattern.", "stitches: k2, *p1, k3; repeat from * to last 2 sts, p1, k1.");
     const { sections } = sock({ heel_stitches: 28, held_stitches: 28, ...NO_FLAP, turn_first_knit: 15, turn_center_stitches: 5, stitches_remaining: 16 }, text);
-    assert.equal(sections[0].repeat_multiple, 8);
+    assert.equal(sections[0]!.repeat_multiple, 8);
 });
 
 test("a turn whose numbers don't fit together is left alone", () => {
@@ -81,8 +82,8 @@ test("a toe worked at two rates shares its rounds out between them", () => {
 test("a misread center or instep is corrected from the other numbers", () => {
     // Gemini's answer for Petty Harbour in size L had both wrong.
     const { sections } = sock({ heel_stitches: 28, held_stitches: 0, ...NO_FLAP, turn_first_knit: 15, turn_center_stitches: 7, stitches_remaining: 16 });
-    assert.equal(sections[3].heel_turns[0].held_stitches, 28);
-    assert.equal(sections[3].heel_turns[0].turn_center_stitches, 5);
+    assert.equal(sections[3]!.heel_turns![0]!.held_stitches, 28);
+    assert.equal(sections[3]!.heel_turns![0]!.turn_center_stitches, 5);
 });
 
 test("a shaping count printed as 'N more times' stays one short of the total", () => {
@@ -96,8 +97,8 @@ test("a shaping count printed as 'N more times' stays one short of the total", (
 
 test("a misread heel is corrected from the turn's numbers", () => {
     const { sections } = sock({ heel_stitches: 36, held_stitches: 28, ...NO_FLAP, turn_first_knit: 15, turn_center_stitches: 5, stitches_remaining: 16 });
-    assert.equal(sections[3].heel_turns[0].heel_stitches, 28);
-    assert.equal(sections[3].heel_turns[0].held_stitches, 28);
+    assert.equal(sections[3]!.heel_turns![0]!.heel_stitches, 28);
+    assert.equal(sections[3]!.heel_turns![0]!.held_stitches, 28);
 });
 
 test("moving the start of the round to the side of the foot takes half the sole", () => {
