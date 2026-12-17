@@ -407,12 +407,12 @@ function App() {
     setTimeout(() => fileInput.current?.focus());
   }
 
-  // Scrolls to the steps under the form without changing the address. A
-  // followed #how would add a history entry, and its popstate would show
-  // the form from the top; Safari may run that after scrolling, undoing it.
-  // Scrolls to a part of the How it works section below the form, and moves
-  // focus to its heading, so a screen reader names where it went and the
-  // keyboard carries on from there, as following the link would.
+  // Scrolls to a part of the How it works section below the form (#how or
+  // #privacy) without changing the address. A followed link would add a
+  // history entry, and its popstate would show the form from the top; Safari
+  // may run that after scrolling, undoing it. Focus moves to the part's
+  // heading, so a screen reader names where it went and the keyboard carries
+  // on from there, as following the link would.
   function jumpTo(event: React.MouseEvent<HTMLAnchorElement>, targetId: string, headingId: string) {
     // Cmd-, Ctrl- or Shift-click still opens it in a new tab or window.
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;

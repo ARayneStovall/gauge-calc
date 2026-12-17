@@ -144,8 +144,8 @@ section.about {
   color: var(--text-muted);
 }
 
-/* Focused by the header's How it works link: a ring for the keyboard, none
-   after a mouse click. */
+/* Focused by the header's How it works link and the More about privacy link
+   under the upload box: a ring for the keyboard, none after a mouse click. */
 #how-heading:focus,
 #privacy:focus {
   outline: none;

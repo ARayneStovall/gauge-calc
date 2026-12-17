@@ -29,6 +29,8 @@ export async function prompting(context: string, preferredSizeLabel: string = "3
             format: zodOutputFormat(GaugeSchema),
         },
     });
-    console.log(JSON.stringify(response.parsed_output, null, 2));
+    // Off on the live server, as in promptingGemini.ts, so what was read from
+    // a knitter's pattern doesn't end up in the hosting logs.
+    if (process.env.DEBUG === "1") console.log(JSON.stringify(response.parsed_output, null, 2));
     return response.parsed_output;
 }
