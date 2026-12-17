@@ -1,8 +1,8 @@
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
-import { readRuns, runsAtSize, savedSizes, stampPrefix } from "../savedParses.js";
-import { formatStampMistakes, formatStampReport, parseStampKey, scoreStampRuns, shortError, stampPercent, staleEntries, summarizeStamps } from "../stampScore.js";
+import { readRuns, runsAtSize, savedSizes, stampPrefix } from "../dist/scoring/savedParses.js";
+import { formatStampMistakes, formatStampReport, parseStampKey, scoreStampRuns, shortError, stampPercent, staleEntries, summarizeStamps } from "../dist/scoring/stampScore.js";
 
 // Scores the parser against the hand-reviewed answer key in
 // finetuneData/raw/ (every file with "reviewed": true). Unlike
@@ -369,7 +369,7 @@ async function main() {
   }
 
   await loadDotEnv();
-  const { extractPatternText, parsePattern, keepOnlyPrintedRowCounts, stampPattern } = await import("../extractStampText.js");
+  const { extractPatternText, parsePattern, keepOnlyPrintedRowCounts, stampPattern } = await import("../dist/pipeline/extractStampText.js");
   const { keys: stampKeys, unreadable } = await loadStampKeys();
   // Uses the answer key's saved pattern text for both sides, so the same
   // section ranges and size list decide what counts as printed.

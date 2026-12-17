@@ -35,8 +35,8 @@ async function loadDotEnv() {
 
 await loadDotEnv();
 
-const { extractPatternText } = await import("../extractStampText.js");
-const { prompting } = await import("../promptingGemini.js");
+const { extractPatternText } = await import("../dist/pipeline/extractStampText.js");
+const { prompting } = await import("../dist/llm/promptingGemini.js");
 
 function parseArgs() {
   const argv = process.argv.slice(2);
