@@ -123,3 +123,54 @@ test("the stitch pattern's repeat is kept only where that keeps the total near t
     run(BACK, sections);
     assert.equal(sections[0]!.new_stitch_count, 127);
 });
+
+test("a total the knitter works until follows the gauge", () => {
+    // No repeat count to build it from, but none needed: rescaled as usual.
+    const text = "BACK Cast on 44 (48, 52, 60, 64) sts. Row 1 (RS): K2, m1R, k until 2 sts remain, m1L, k2. 2 sts inc’d. Repeat Rows 1-2 until there are 78 (86, 94, 110, 118) sts.";
+    const sections = [{ name: "Back", stitch_count: 118, row_count: 0, shaping_phases: [] }] as WorkingSection[];
+    const { context, result, at } = run(text, sections);
+    assert.deepEqual(result, { placed: [], leftAsPrinted: [] });
+    assert.ok(!isClaimed(context, at("118)")));
+});
+
+test("inches aren't increases", () => {
+    const text = "MIDSECTION Work even until piece measures 10 inches. Work Rows 1-4 5 (6, 6, 7, 7) times. There are now 38 (44, 52, 58, 64) sts.";
+    const sections = [{ name: "Midsection", stitch_count: 64, row_count: 0, shaping_phases: [] }] as WorkingSection[];
+    const { result } = run(text, sections);
+    assert.deepEqual(result, { placed: [], leftAsPrinted: [] });
+});
+
+test("a second set of repeats the total counts on stays as printed", () => {
+    // 64 + 4 + 4 x 12 + 2 x 0 = 116: the 0 (and the 1s) can't change.
+    const text = "BACK Cast on 44 (48, 52, 60, 64) sts. Row 1 (RS): K2, m1R, k until 2 sts remain, m1L, k2. 2 sts inc’d. Repeat Rows 1-2 another 7 (8, 9, 11, 12) times, then Row 1 another 1 (1, 1, 0, 0) time. 78 (86, 94, 108, 116) sts on needles.";
+    const sections = [{ name: "Back", stitch_count: 116, row_count: 0, shaping_phases: [] }] as WorkingSection[];
+    const { context } = run(text, sections);
+    assert.ok(sections[0]!.new_stitch_count !== undefined);
+    assert.ok(isClaimed(context, at(text, "0) time")));
+    assert.ok(isClaimed(context, at(text, "1 (1, 1, 0")));
+});
+
+test("a section with many lists is worked out quickly", () => {
+    let seed = 7;
+    const random = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    const values = (base: number, step: number) => Array.from({ length: 9 }, (_, i) => base + i * step + random(3));
+    const starts = Array.from({ length: 8 }, (_, i) => [list(values(40 + i * 7, 4))]);
+    const repeats = Array.from({ length: 25 }, (_, i) => [list(values(3 + i, 1))]);
+    const began = performance.now();
+    findRelation(list(values(200, 9)), starts, repeats);
+    // Trying every pair of multipliers took over 7 seconds.
+    assert.ok(performance.now() - began < 1500);
+});
+
+test("the sections carrying on with a moved total share its shift", () => {
+    const text = BACK + " YOKE Work even on all sts.";
+    const sections = [{ name: "Back", stitch_count: 118, row_count: 0, shaping_phases: [] }, { name: "Yoke", stitch_count: 118, row_count: 0, shaping_phases: [] }] as WorkingSection[];
+    const { context } = run(text, sections);
+    // 127 against 128 at the gauge, as far as the yoke goes.
+    assert.equal(sections[1]!.new_stitch_count, 127);
+    assert.deepEqual(context.totalShifts?.map(({ end, by }) => ({ end, by })), [{ end: text.length, by: -1 }]);
+});
+
+function at(text: string, printed: string) {
+    return text.indexOf(printed);
+}

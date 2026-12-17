@@ -56,7 +56,8 @@ const START_BEFORE = /\b(?:co|cast\s+on|pick\s+up(?:\s+and\s+knit)?|pu)\s*$/i;
 // "one more time", a repeat within a row.
 const STATED_CHANGE = /\b(?:inc|dec)r?['’]?d\b|\b(?:increased|decreased)\b/i;
 const REPEAT_COUNT = /(?:\d|\b(?:two|three|four|five|six|seven|eight|nine|ten|eleven|twelve))[\s)\]]*(?:(?:more|additional|further|extra)\s+)?(?:ti|\uFFFD)mes\b|\btwice\s+more\b/gi;
-const SHAPING_WORDS = /\b(?:m1\w*|make\s+(?:one|incr?\w*)|inc\w*|dec\w*|kfb|pfb|\w*tog\w*|ssk|ssp|skp)\b/i;
+// Not "inches", "including" or "decorative".
+const SHAPING_WORDS = /\b(?:m1\w*|make\s+(?:one|inc(?:r\w*)?)|inc(?:s|r\w*|['’]?d)?|dec(?:s|r\w*|['’]?d)?|kfb|pfb|\w*tog\w*|ssk|ssp|skp)\b/i;
 // How far back the rows a repeat count repeats are looked for.
 const REPEATED_ROWS = 250;
 
@@ -65,6 +66,9 @@ function isBuilt(text: string, start: number, end: number): boolean {
     if (STATED_CHANGE.test(before)) return true;
     return [...before.matchAll(REPEAT_COUNT)].some(m => SHAPING_WORDS.test(before.slice(Math.max(0, m.index - REPEATED_ROWS), m.index)));
 }
+// "Repeat Rows 1-2 until there are 78 (86) sts": the knitter works to the
+// total, so it follows the gauge as it is.
+const UNTIL_BEFORE = /\buntil\b[^.;:]{0,40}$/i;
 // A section that opens by casting on starts from what it casts on.
 const OWN_CAST_ON = /\b(?:co|cast\s+on)\s+\d/i;
 const OPENING = 150;
@@ -115,12 +119,18 @@ function fit(total: SizeList, start: SizeList | null, repeats: SizeList | null, 
     if (sizes.length < FEWEST_SIZES) return null;
     if (repeats && new Set(sizes.map(({ r }) => r)).size === 1) return null;
     if (extra && new Set(sizes.map(({ e }) => e)).size === 1) return null;
-    const multipliers = (list: SizeList | null) => list ? [...Array(2 * MOST_PER_REPEAT + 1).keys()].map(i => i - MOST_PER_REPEAT).filter(b => b !== 0) : [0];
-    for (const perRepeat of multipliers(repeats)) {
-        for (const perExtra of multipliers(extra)) {
-            const k = new Set(sizes.map(({ t, s, r, e }) => t - s - perRepeat * r - perExtra * e));
-            if (k.size === 1) return { perRepeat, perExtra };
+    const perRepeats = repeats ? [...Array(2 * MOST_PER_REPEAT + 1).keys()].map(i => i - MOST_PER_REPEAT).filter(b => b !== 0) : [0];
+    for (const perRepeat of perRepeats) {
+        const left = sizes.map(({ t, s, r, e }) => ({ k: t - s - perRepeat * r, e }));
+        // The extra's multiplier is the one two sizes with different extras
+        // give: there's only one.
+        let perExtra = 0;
+        if (extra) {
+            const a = left[0]!, b = left.find(({ e }) => e !== a.e)!;
+            perExtra = (b.k - a.k) / (b.e - a.e);
+            if (!Number.isInteger(perExtra) || perExtra === 0 || Math.abs(perExtra) > MOST_PER_REPEAT) continue;
         }
+        if (new Set(left.map(({ k, e }) => k - perExtra * e)).size === 1) return { perRepeat, perExtra };
     }
     return null;
 }
@@ -201,29 +211,35 @@ export function alignLoneTotals(context: MatchContext, sections: WorkingSection[
         const relation = findRelation(totalList, starts, repeats);
         const rescaled = relation && rescaleRelation(relation, totalList, section, sections, sectionAt, pattern, knitter, own, newCount);
         if (!rescaled) {
+            if (UNTIL_BEFORE.test(text.slice(Math.max(0, totalList.start - 60), totalList.start))) return;
             // Left as printed wherever it's printed in its section.
             const at = lists.filter(list => list.start >= range.start && list.end <= range.end && sameValues(list, totalList)).map(list => list.own);
             claim(context, at);
             result.leftAsPrinted.push(...at);
             return;
         }
+        const by = rescaled.total - newCount(section);
         section.new_stitch_count = rescaled.total;
-        // Totals printed later in the section are built on this one.
-        const by = rescaled.total - newCount({ ...section, new_stitch_count: undefined });
-        if (by !== 0) (context.totalShifts ??= []).push({ start: totalList.end, end: range.end, by });
+        let end = range.end;
         for (let next = index + 1; next < sections.length; next++) {
             const after = sections[next]!;
             if (Number(after.stitch_count) !== total || after.shaping_phases?.length || after.new_stitch_count !== undefined) break;
             after.new_stitch_count = rescaled.total;
+            end = Math.max(end, ranges.get(next)?.end ?? end);
         }
+        // Totals printed later in the section, or the ones on its count, are
+        // built on this one.
+        if (by !== 0) (context.totalShifts ??= []).push({ start: totalList.end, end, by });
         if (rescaled.startSection) rescaled.startSection.new_stitch_count = rescaled.start;
         const placed = [
             ...rescaled.startPlaced ? (relation.start ?? []).map(list => ({ offset: list.own, from: own(list), to: rescaled.start })) : [],
             ...(relation.repeats ?? []).map(list => ({ offset: list.own, from: own(list), to: rescaled.repeats, canBeZero: true })),
         ];
         result.placed.push(...placed);
-        claimSizeLists(context, placed.map(p => p.offset));
-        for (const { offset } of placed) exclude.add(offset);
+        // A second set of repeats stays as printed: the total counts on it.
+        const settled = [...placed.map(p => p.offset), ...(relation.extra ?? []).map(list => list.own)];
+        claimSizeLists(context, settled);
+        for (const offset of settled) exclude.add(offset);
     });
     return result;
 }
