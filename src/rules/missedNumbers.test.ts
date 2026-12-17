@@ -88,6 +88,14 @@ test("parts for some sizes go by their own heading", () => {
     assert.deepEqual(find(copper, { resolved: { ...EIGHT, position: 7, matchedLabel: "7" } }), []);
 });
 
+test("a part heading can name combined sizes", () => {
+    const labels = ["S", "M/L", "XL/2XL", "3XL/4XL"];
+    const text = "All sizes: CO 60 (62, 64, 66) sts. XL/2XL (3XL/4XL) cuff: knit 40 (44) sts. All sizes: knit 50 (52, 54, 56) sts.";
+    const at = (position: number) => brief(find(text, { resolved: { position, totalSizes: 4, labels, matchedLabel: labels[position - 1]! } })).map(([original]) => original);
+    assert.deepEqual(at(2), ["62", "52"]);
+    assert.deepEqual(at(4), ["66", "44", "56"]);
+});
+
 test("ranges count as one number", () => {
     const text = "You should have approximately 90-92 (94-96, 98-100) sts.";
     const resolved = { position: 2, totalSizes: 3, labels: ["S", "M", "L"], matchedLabel: "M" };
