@@ -274,12 +274,21 @@ export function settlePartTotals(context: MatchContext, sections: Section[], ran
         const multiple = Number(section.repeat_multiple ?? 1) || 1;
         const plain = newCount(section, run.sum, pattern, knitter);
         const reachable = plain > 0 ? nearestReachable(run, plain, multiple) : null;
-        if (reachable !== null && reachable !== plain) section.new_stitch_count = reachable;
+        if (reachable === null || reachable === plain) continue;
+        section.new_stitch_count = reachable;
+        // The steps after it worked on the same stitches, as alignShapingEnds()
+        // does after shaping.
+        for (let next = run.section! + 1; next < sections.length; next++) {
+            const after = sections[next]!;
+            if (shaped(after) || Number(after.stitch_count) !== run.sum || after.new_stitch_count !== undefined) break;
+            after.new_stitch_count = reachable;
+        }
     }
 
     const lists = findPartLists(context, sections, ranges, pattern, knitter, runs);
     lists.forEach((list, i) => {
-        const until = lists.slice(i + 1).find(l => l.key === list.key)?.start ?? Infinity;
+        // As far as its mentions reach: up to the next list.
+        const until = lists[i + 1]?.start ?? Infinity;
         const byPart = new Map<string, PartNumber[]>();
         for (const n of list.numbers) if (!n.fixed && n.parts.length === 1) byPart.set(n.parts[0]!, [...byPart.get(n.parts[0]!) ?? [], n]);
         for (const [part, numbers] of byPart) {
@@ -345,9 +354,9 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
 // and for the sleeves, "place next 72 sts on hold".
 // Not one inside a section that works those stitches to a count of its own
 // ("knit the 72 held sleeve sts" in an "Arms" section rescaled on its own).
-function findMentions(context: MatchContext, lists: PartList[], taken: Set<number>, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge): PlacedCount[] {
+function findMentions(context: MatchContext, lists: PartList[], taken: Set<number>, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, exclude?: Set<number>): PlacedCount[] {
     const text = context.patternText;
-    const numbers = partNumbers(context);
+    const numbers = partNumbers(context, exclude);
     const placed: PlacedCount[] = [];
     lists.forEach((list, i) => {
         const until = lists[i + 1]?.start ?? text.length;
@@ -380,13 +389,14 @@ function findMentions(context: MatchContext, lists: PartList[], taken: Set<numbe
 
 export interface PartCounts {
     placed: PlacedCount[];
-    // Size lists dealt with, for nothing else to match a number in them.
+    // Size lists dealt with, for nothing else to match a number in them. A
+    // number in them that isn't placed was kept as printed on purpose.
     taken: Range[];
 }
 
 // `runs`: the lists settlePartTotals() found, so both see the same ones. Any
 // that something else has taken a number of since are left alone.
-export function rescalePartCounts(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, runs?: Run[]): PartCounts {
+export function rescalePartCounts(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, runs?: Run[], exclude?: Set<number>): PartCounts {
     if (!(pattern.sts > 0 && knitter.sts > 0)) return { placed: [], taken: [] };
     const free = runs?.filter(run => ![...run.numbers.map(n => n.offset), ...run.total ? [run.total.offset] : []].some(offset => context.taken?.has(offset)));
     const lists = findPartLists(context, sections, ranges, pattern, knitter, free);
@@ -404,7 +414,7 @@ export function rescalePartCounts(context: MatchContext, sections: Section[], ra
         }
     }
     const takenOffsets = new Set(placed.map(p => p.offset));
-    const mentions = findMentions(context, lists, takenOffsets, sections, ranges, pattern, knitter);
+    const mentions = findMentions(context, lists, takenOffsets, sections, ranges, pattern, knitter, exclude);
     placed.push(...mentions);
     for (const m of mentions) {
         const slot = context.slots.get(m.offset);
