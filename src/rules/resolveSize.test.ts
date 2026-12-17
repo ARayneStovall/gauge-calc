@@ -124,6 +124,41 @@ test("two sizes joined by a slash are one size when the pattern's lists are that
     assert.deepEqual(resolveSizePosition("Sizes: 2/4 (6/8) To fit. Cast on 80 (92) sts. Work 10 (16) rows.", "6")?.labels, ["2", "4", "6", "8"]);
 });
 
+test("a combined size can end the sentence", () => {
+    const text = "Sizes: S/M (L/XL) XXL/3XL. Cast on 80 (92, 100) sts. Work 10 (16, 20) rows.";
+    assert.deepEqual(resolveSizePosition(text, "XXL/3XL")?.labels, ["S/M", "L/XL", "XXL/3XL"]);
+    assert.equal(sizesToChooseFrom(text, "XXL/3XL"), null);
+});
+
+test("a Sizing chart doesn't beat the list after Sizes", () => {
+    const text = "Sizes: XS (S, M, L, XL) To fit. Cast on 80 (84, 88, 92, 96) sts. Work 10 (12, 14, 16, 18) rows. Sizing chart: 30 32 34 36 38 40 42 in";
+    assert.deepEqual(resolveSizePosition(text, "M")?.labels, ["XS", "S", "M", "L", "XL"]);
+});
+
+test("clauses for some of the sizes can name combined sizes", () => {
+    const text = "Sizes (XXS/XS) S (M/L) XL/2XL (3XL/4XL) 5XL Note. Cast on (83) 91 (103) 111 (113) 121 sts. Work (54) 55 (56) 57 (58) 59 rows."
+        + " Size XXS/XS only: work 4 rows. Sizes M/L and XL/2XL only: work 2 rows. ALL SIZES EXCEPT M/L: work 3 rows. Sizes - (-) M/L (-) - (-) only: work 1 row.";
+    const clauses = (size: string) => findSizeSubsetClauses(text, resolveSizePosition(text, size)!).map(c => [c.headerText, c.isMember, c.localPosition, c.subsetSize]);
+    assert.deepEqual(clauses("XXS/XS"), [
+        ["ALL SIZES EXCEPT M/L", true, 1, 5],
+        ["Size XXS/XS only", true, 1, 1],
+        ["Sizes M/L and XL/2XL only", false, null, 2],
+        ["Sizes - (-) M/L (-) - (-) only", false, null, 1],
+    ]);
+    assert.deepEqual(clauses("M/L"), [
+        ["ALL SIZES EXCEPT M/L", false, null, 5],
+        ["Size XXS/XS only", false, null, 1],
+        ["Sizes M/L and XL/2XL only", true, 1, 2],
+        ["Sizes - (-) M/L (-) - (-) only", true, 1, 1],
+    ]);
+});
+
+test("after a Sizing heading, the first clause for some of the sizes counts", () => {
+    const text = "Sizing (XS) S (M) L (XL) To fit. Cast on (132) 144 (156) 180 (204) sts. Work (60) 60 (65) 65 (70) rows. Sizes XL only: work 5 rows. Sizes S, M only: work 3 (4) rows.";
+    const clauses = findSizeSubsetClauses(text, resolveSizePosition(text, "M")!).map(c => [c.headerText, c.isMember, c.localPosition]);
+    assert.deepEqual(clauses, [["Sizes XL only", false, null], ["Sizes S, M only", true, 2]]);
+});
+
 test("a size the pattern doesn't have gets the list to choose from", () => {
     const sock = "Sizes: S (M, L) To fit. Cast on 56 (64, 72) sts. Work 28 (32, 36) sts.";
     assert.equal(sizesToChooseFrom(sock, "m"), null);

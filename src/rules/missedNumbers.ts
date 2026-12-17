@@ -49,7 +49,8 @@ function findPartHeadings(text: string, resolved: ResolvedSize): PartHeading[] {
     const headings: PartHeading[] = [];
     const lower = resolved.labels.map(label => label.toLowerCase());
     // Number sizes ("1 (2) 3") look like any other list, so only names count.
-    if (resolved.labels.every(label => /^[A-Z0-9]*[A-Z]+$/i.test(label) || /\s/.test(label)) && new Set(lower).size === lower.length) {
+    // Combined sizes ("M/L") count as names.
+    if (resolved.labels.every(label => /^[A-Z0-9]*[A-Z]+(?:\/[A-Z0-9]*[A-Z]+)?$/i.test(label) || /\s/.test(label)) && new Set(lower).size === lower.length) {
         const label = `(?:${[...resolved.labels].sort((a, b) => b.length - a.length).map(escapeRegex).join("|")})`;
         for (const match of text.matchAll(new RegExp(String.raw`(?<![\w-])${label}(?:[\s,()]+${label})+\s*\)?(?:\s+only)?\s*[^:.()]{0,25}:`, "gi"))) {
             const named = [...match[0].matchAll(new RegExp(String.raw`(?<![\w-])${label}(?![\w-])`, "gi"))].map(m => lower.indexOf(m[0].toLowerCase()));

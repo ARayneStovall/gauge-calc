@@ -20,6 +20,9 @@ export interface ResolvedSize {
     // Adult XS, S, SM, ..."). Lets findSizeSubsetClauses resolve a later
     // "Adult sizes:" clause against the same split point.
     categoryMarkers?: Record<string, number> | undefined;
+    // The list followed a "Sizing" heading, so the first "size" in the text
+    // isn't the list (see findSizeSubsetClauses).
+    afterSizingHeading?: true;
 }
 
 // One subset-scoping clause found in the pattern body (e.g. "Sizes 1, 3, 6, 7
@@ -50,9 +53,9 @@ const SIZE_LABEL_REGEX = /^(?:\d{1,2}|X{0,3}S|M|X{0,3}L|\d{1,2}X{1,2}L|[2-6]L|SM
 // in the keyword itself catches that without needing a second pass.
 const SIZE_KEYWORD_REGEX = /\bs\s*i\s*z\s*e\s*s?\b/gi;
 // The main list can also follow a "Sizing" heading ("Sizing (XS) S (M) L (XL)
-// To fit..."); clauses for some of the sizes never do, so findSizeSubsetClauses
-// keeps to SIZE_KEYWORD_REGEX.
-const SIZE_LIST_KEYWORD_REGEX = /\bs\s*i\s*z\s*(?:e\s*s?|ing)\b/gi;
+// To fit..."), but only when the sizes start straight after it: "Sizing chart:
+// 30 32 34 36 38 40 42 in" isn't a list of sizes.
+const SIZE_LIST_KEYWORD_REGEX = /\bs\s*i\s*z\s*(?:e\s*s?|i\s*n\s*g)\b/gi;
 
 // Two letter sizes joined by a slash, read as one combined size: "(XXS/XS) S
 // (M/L) XL/2XL" is four sizes when the pattern's lists have four numbers.
@@ -61,7 +64,7 @@ function isCombinedSize(token: string): boolean {
     return parts.length === 2 && parts.every(part => SIZE_LABEL_REGEX.test(part) && !/^\d+$/.test(part));
 }
 
-function extractLabelRun(windowText: string, joinCombinedSizes = false): string[] {
+function extractLabelRun(windowText: string, joinCombinedSizes = false, startAtOnce = false): string[] {
     // Square brackets group sizes the same way round ones do ("XS (S M L) [XL
     // XXL XXXL]"). A note in brackets right after the keyword is prose, not
     // sizes: "Sizes: (Intended to fit with some positive ease.) XS (S M L)".
@@ -69,11 +72,18 @@ function extractLabelRun(windowText: string, joinCombinedSizes = false): string[
         .replace(/^\s*:?\s*\((?=[^()]*[a-z]{3})[^()]{0,250}\)/, " ")
         .replace(/[([]/g, " ( ")
         .replace(/[)\]]/g, " ) ");
+    // A combined size can end the sentence ("XL/2XL."): the full stop then ends
+    // the list.
     const tokens = stripped.split(/[,\s]+/)
-        .flatMap(token => joinCombinedSizes && isCombinedSize(token.replace(/["”″]$/, "")) ? [token] : token.split("/"))
+        .flatMap(token => {
+            const bare = token.replace(/[.;:]+$/, "");
+            if (!joinCombinedSizes || !isCombinedSize(bare.replace(/["”″]$/, ""))) return token.split("/");
+            return bare === token ? [token] : [bare, "."];
+        })
         .filter(Boolean);
     const labels: string[] = [];
     let skipped = 0;
+    const maxSkipped = startAtOnce ? 0 : 6;
     let openBrackets = 0;
     // Once the run starts, it must stay consistently all-numeric or
     // all-letter-based — a lone stray digit (e.g. a page-number artifact
@@ -96,13 +106,13 @@ function extractLabelRun(windowText: string, joinCombinedSizes = false): string[
         // ("1 (2, 3, 4) 32.5") or a closed list ("36 (40, 44) 91.5 cm").
         const isMeasurement: boolean = runIsNumeric === true && openBrackets > 0 && /^\d{1,2}\.\d{1,2}$/.test(token)
             && labels.every(label => Number(label) >= 20) && Number(token) > Number(labels[labels.length - 1]);
-        if (endsList && labels.length === 0 && skipped < 6) {
+        if (endsList && labels.length === 0 && skipped < maxSkipped) {
             skipped++;
         } else if (isMeasurement || ((SIZE_LABEL_REGEX.test(token) || isCombinedSize(token)) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
             labels.push(token);
             runIsNumeric = isMeasurement || isNumeric;
             if (endsList) break;
-        } else if (labels.length === 0 && skipped < 6) {
+        } else if (labels.length === 0 && skipped < maxSkipped) {
             // Tolerate a few leading non-label tokens (e.g. "&", "FINISHED",
             // "MEASUREMENTS", or a stray "Si"/"ze" fragment from a second,
             // noisier match of the same keyword) before the real list starts.
@@ -118,15 +128,21 @@ function extractLabelRun(windowText: string, joinCombinedSizes = false): string[
 // the first hit is frequently unrelated body prose, e.g. "this pattern comes
 // in multiple sizes...") and keeps whichever occurrence's following text
 // parses into the longest run of size-label-shaped tokens.
-function longestLabelRun(patternText: string, joinCombinedSizes: boolean): string[] {
-    let best: string[] = [];
+interface LabelRun {
+    labels: string[];
+    afterSizingHeading: boolean;
+}
+
+function longestLabelRun(patternText: string, joinCombinedSizes: boolean): LabelRun {
+    let best: LabelRun = { labels: [], afterSizingHeading: false };
     let match: RegExpExecArray | null;
     SIZE_LIST_KEYWORD_REGEX.lastIndex = 0;
     while ((match = SIZE_LIST_KEYWORD_REGEX.exec(patternText)) !== null) {
         const windowStart = match.index + match[0].length;
+        const isSizing = /g$/i.test(match[0]);
         const window = patternText.slice(windowStart, windowStart + 300);
-        const labels = extractLabelRun(window, joinCombinedSizes);
-        if (labels.length > best.length) best = labels;
+        const labels = isSizing ? extractLabelRun(window.replace(/^\s*:/, ""), joinCombinedSizes, true) : extractLabelRun(window, joinCombinedSizes);
+        if (labels.length > best.labels.length) best = { labels, afterSizingHeading: isSizing };
     }
     return best;
 }
@@ -134,16 +150,16 @@ function longestLabelRun(patternText: string, joinCombinedSizes: boolean): strin
 // Sizes joined by a slash ("XXS/XS") are read as one size only when the
 // pattern's own lists have that many numbers and not as many as the sizes
 // read apart; otherwise a slash separates sizes, as it always did.
-function findSizeLabelList(patternText: string): string[] | null {
+function findSizeLabelList(patternText: string): LabelRun | null {
     const apart = longestLabelRun(patternText, false);
     const joined = longestLabelRun(patternText, true);
     let best = apart;
-    if (joined.length >= 2 && joined.length !== apart.length) {
+    if (joined.labels.length >= 2 && joined.labels.length !== apart.labels.length) {
         const listCounts = countListsByLength(patternText);
         const isUsed = (length: number) => (listCounts.get(length) ?? 0) >= FEWEST_MATCHING_LISTS;
-        if (isUsed(joined.length) && !isUsed(apart.length)) best = joined;
+        if (isUsed(joined.labels.length) && !isUsed(apart.labels.length)) best = joined;
     }
-    return best.length >= 2 ? best : null;
+    return best.labels.length >= 2 ? best : null;
 }
 
 // A second detection strategy for patterns that disclose sizes only via a
@@ -311,6 +327,7 @@ interface SizeList {
     labels: string[];
     categoryMarkers?: Record<string, number> | undefined;
     named: boolean;
+    afterSizingHeading?: boolean;
 }
 
 // The pattern's sizes, in order, or null if no list can be read. `named` marks
@@ -324,8 +341,11 @@ function findSizeList(patternText: string): SizeList | null {
     // a longer label run than whatever a looser "size" match happens to find,
     // even though it only covers a subset of the pattern's sizes.
     const proseResult = findProseSizeLabelList(patternText);
-    const known = proseResult?.labels ?? findSizeLabelList(patternText) ?? findMeasurementTableLabelList(patternText);
-    if (known) return { labels: known, categoryMarkers: proseResult?.categoryMarkers, named: false };
+    if (proseResult) return { labels: proseResult.labels, categoryMarkers: proseResult.categoryMarkers, named: false };
+    const labelList = findSizeLabelList(patternText);
+    if (labelList) return { labels: labelList.labels, named: false, afterSizingHeading: labelList.afterSizingHeading };
+    const table = findMeasurementTableLabelList(patternText);
+    if (table) return { labels: table, named: false };
     const named = findNamedSizeLabelList(patternText) ?? findWordSizeLabelList(patternText);
     return named && { labels: named, named: true };
 }
@@ -396,16 +416,17 @@ export function resolveSizePosition(patternText: string, preferredSizeLabel: str
     const list = findSizeList(patternText);
     if (!list) return null;
     const { labels, categoryMarkers } = list;
+    const sizingHeading = list.afterSizingHeading ? { afterSizingHeading: true as const } : {};
 
     const exactIndex = findLabelIndexes(list, preferredSizeLabel)[0] ?? -1;
     if (exactIndex !== -1) {
-        return { position: exactIndex + 1, totalSizes: labels.length, labels, matchedLabel: labels[exactIndex]!, categoryMarkers };
+        return { position: exactIndex + 1, totalSizes: labels.length, labels, matchedLabel: labels[exactIndex]!, categoryMarkers, ...sizingHeading };
     }
 
     if (/^\d+$/.test(preferredSizeLabel)) {
         const asPosition = Number(preferredSizeLabel);
         if (asPosition >= 1 && asPosition <= labels.length) {
-            return { position: asPosition, totalSizes: labels.length, labels, matchedLabel: null, categoryMarkers };
+            return { position: asPosition, totalSizes: labels.length, labels, matchedLabel: null, categoryMarkers, ...sizingHeading };
         }
     }
 
@@ -413,7 +434,7 @@ export function resolveSizePosition(patternText: string, preferredSizeLabel: str
     if (list.named) return null;
 
     const middlePosition = Math.ceil(labels.length / 2);
-    return { position: middlePosition, totalSizes: labels.length, labels, matchedLabel: null, categoryMarkers };
+    return { position: middlePosition, totalSizes: labels.length, labels, matchedLabel: null, categoryMarkers, ...sizingHeading };
 }
 
 // Tokenizes a subset-scoping clause's body the same way extractLabelRun does
@@ -428,7 +449,12 @@ function extractSubsetTokens(clauseBody: string, labels: string[]): string[] {
     // ("for sizes 1, 3, 6, 7: work p2tog...") — otherwise "7:" fails the
     // label regex (which requires an exact match, no trailing punctuation)
     // and truncates the run one token early.
-    const tokens = stripped.split(/[,\s/:]+/).filter(Boolean).filter(t => !/^(?:and|&)$/i.test(t));
+    // A slash separates sizes, unless the pair is one of the pattern's own
+    // combined sizes ("Sizes M/L and XL/2XL only").
+    const combined = new Set(labels.filter(label => label.includes("/")).map(label => label.toLowerCase()));
+    const tokens = stripped.split(/[,\s:]+/)
+        .flatMap(token => combined.has(token.toLowerCase()) ? [token] : token.split("/"))
+        .filter(Boolean).filter(t => !/^(?:and|&)$/i.test(t));
     const result: string[] = [];
     let runIsNumeric: boolean | null = null;
     for (const token of tokens) {
@@ -444,7 +470,7 @@ function extractSubsetTokens(clauseBody: string, labels: string[]): string[] {
         // A decimal size counts when the pattern's own list has it ("Sizes 31
         // (36) [38.5] only").
         const isDecimalLabel: boolean = /^\d+\.\d+$/.test(token) && labels.includes(token) && runIsNumeric !== false;
-        if (isDecimalLabel || (SIZE_LABEL_REGEX.test(token) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
+        if (isDecimalLabel || ((SIZE_LABEL_REGEX.test(token) || combined.has(token.toLowerCase())) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
             result.push(token);
             runIsNumeric = isDecimalLabel || isNumeric;
         } else {
@@ -498,8 +524,9 @@ export function findSizeSubsetClauses(patternText: string, resolved: ResolvedSiz
 
     // Comma-enumerated or dash-placeholder "Sizes ... only"/"for sizes ...:"
     // clauses. The pattern's own main size declaration also matches this
-    // keyword, so the first occurrence is always skipped. A dash-aligned
-    // clause is expected to have exactly `totalSizes` tokens (it pads every
+    // keyword, so the first occurrence is skipped, unless the list followed a
+    // "Sizing" heading instead. A dash-aligned clause is expected to have
+    // exactly `totalSizes` tokens (it pads every
     // excluded slot with a placeholder to stay aligned with the full list),
     // so the "must be shorter than the whole pattern" guard only applies to
     // the plain-enumerated case below — applying it before checking for
@@ -509,7 +536,7 @@ export function findSizeSubsetClauses(patternText: string, resolved: ResolvedSiz
     let occurrence = 0;
     while ((match = SIZE_KEYWORD_REGEX.exec(patternText)) !== null) {
         occurrence++;
-        if (occurrence === 1) continue;
+        if (occurrence === 1 && !resolved.afterSizingHeading) continue;
 
         const windowStart = match.index + match[0].length;
         const window = patternText.slice(windowStart, windowStart + 150);
