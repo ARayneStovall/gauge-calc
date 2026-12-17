@@ -1,4 +1,4 @@
-import type { MatchContext } from "./matchRules.js";
+import { isClaimed, type MatchContext } from "./matchRules.js";
 import type { Gauge, PlacedCount } from "../patterns/placements.js";
 import type { Range, SectionCounts as Section } from "../types.js";
 import { rescaleCount } from "./rescale.js";
@@ -72,7 +72,7 @@ function partNumbers(context: MatchContext, exclude?: Set<number>): Array<{ offs
     const { patternText, slots, resolved } = context;
     const found = [];
     for (const m of patternText.matchAll(/(?<![\d.])\d+(?!\d|\.\d)/g)) {
-        if (context.taken?.has(m.index) || exclude?.has(m.index)) continue;
+        if (isClaimed(context, m.index) || exclude?.has(m.index)) continue;
         const slot = slots.get(m.index);
         if (slot && !(resolved && slot.length === resolved.totalSizes && slot.slot === resolved.position)) continue;
         found.push({ offset: m.index, value: Number(m[0]), listStart: slot?.listStart ?? m.index, listEnd: slot?.listEnd ?? m.index + m[0].length });
@@ -388,7 +388,7 @@ export interface PartCounts {
 // that something else has taken a number of since are left alone.
 export function rescalePartCounts(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, runs?: Run[], exclude?: Set<number>): PartCounts {
     if (!(pattern.sts > 0 && knitter.sts > 0)) return { placed: [], taken: [] };
-    const free = runs?.filter(run => ![...run.numbers.map(n => n.offset), ...run.total ? [run.total.offset] : []].some(offset => context.taken?.has(offset)));
+    const free = runs?.filter(run => ![...run.numbers.map(n => n.offset), ...run.total ? [run.total.offset] : []].some(offset => isClaimed(context, offset)));
     const lists = findPartLists(context, sections, ranges, pattern, knitter, free);
     const placed: PlacedCount[] = [];
     const taken: Range[] = [];
