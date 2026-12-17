@@ -12,16 +12,16 @@ The code's comments, the tests, the pull request and the approved stamp key may 
 ## Limits
 
 - Don't change anything in the repo: no edits, commits, checkouts, pushes or pull request comments. Put throwaway scripts in a new folder from `mktemp -d`. `npm test` and `npm run build` are fine, since they only rewrite ignored build files.
-- Don't make calls that cost money. `npm run score` is only allowed with `--from <folder>`, and it writes its results into that folder, so copy the saved run to your temp folder and give it the copy. Don't run `batch`, `test:patterns`, `validate` or any `finetune:` script.
+- Don't make calls that cost money. `npm run score` is only allowed with `--from <folder>`, and it writes its results into that folder, so copy the saved run to your temp folder and give it the copy. Don't run `batch`, `test:patterns`, `validate` or any `eval:` script.
 - Don't open `.env`.
 - Don't read `reviewFindings.md` before your report is done. It lists what earlier reviews found, and your own look should come first.
 - To get a pattern's text, use `extractPatternText` from `dist/pipeline/extractStampText.js`.
-- To review an older commit, read it with `git show <commit>:<file>`, or run `git archive <commit> | tar -x -C <temp folder>`, link `node_modules` into it and run `npm run build` there. Git ignores the built files, saved parses and stamp keys, so the copy won't have them. For a commit from before PR #78, the copy has its own `samplePatterns/` and its scripts read that. For a later one, run scripts in the copy with `SAMPLE_PATTERNS_DIR` set to the full path of the project's `../gaugeCalcPatterns` folder. Read the parses and keys from the project, but remember that a key may be newer than the commit: check `finetuneData/stamps/backups/` for an older one, and say which you used. Judge only that version: don't read later commits, pull request text or notes about it, and say if you came across any.
+- To review an older commit, read it with `git show <commit>:<file>`, or run `git archive <commit> | tar -x -C <temp folder>`, link `node_modules` into it and run `npm run build` there. Git ignores the built files, saved parses and stamp keys, so the copy won't have them. For a commit from before PR #78, the copy has its own `samplePatterns/` and its scripts read that. For a later one, run scripts in the copy with `SAMPLE_PATTERNS_DIR` set to the full path of the project's `../gaugeCalcPatterns` folder. Read the parses and keys from the project, but remember that a key may be newer than the commit: check `evalData/stamps/backups/` for an older one, and say which you used. Judge only that version: don't read later commits, pull request text or notes about it, and say if you came across any.
 
 ## Where things are
 
 - `../gaugeCalcPatterns/` (beside the project): the pattern PDFs. They aren't in the repo. Names may have stray spaces, so quote them.
-- `finetuneData/stamps/<pattern>--<size>--<sts>x<rows>.json`: the approved numbers for one size and gauge. `from` is printed, `to` is stamped.
+- `evalData/stamps/<pattern>--<size>--<sts>x<rows>.json`: the approved numbers for one size and gauge. `from` is printed, `to` is stamped.
 - `src/patterns/yoke.ts`: `findYoke` tries each whole-garment module. The modules are files in `src/patterns/` such as `ribRaglan.ts`, `measuredRaglan.ts` and `hatCrown.ts`, each with a `.test.ts`.
 - `src/rules/rescale.ts`, `src/rules/matchRules.ts`, `src/rules/rowRepeats.ts`: the general rules, used when no module takes the pattern.
 - `src/patterns/placements.ts`: how modules read printed numbers and return new ones. `src/pipeline/extractStampText.ts` does the stamping.

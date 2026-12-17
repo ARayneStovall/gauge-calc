@@ -5,7 +5,7 @@
 /diagnostics/
 /testRuns/
 /scoreRuns/
-/finetuneData/
+/evalData/
 /test.config.json
 .DS_Store
 /.env
