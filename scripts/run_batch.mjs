@@ -2,9 +2,9 @@ import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
 import { extractAndStamp } from "../dist/pipeline/extractStampText.js";
+import { requireSampleDir, sampleDir } from "./sampleDir.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const sampleDir = path.join(__dirname, "..", "samplePatterns");
 const outDir = path.join(__dirname, "..", "output");
 
 function parseArgs() {
@@ -31,7 +31,7 @@ async function ensureOut() {
 async function run() {
   const opts = parseArgs();
   await ensureOut();
-  const files = await fs.readdir(sampleDir);
+  const files = await fs.readdir(requireSampleDir());
   const pdfs = files.filter(f => f.toLowerCase().endsWith('.pdf'));
   if (pdfs.length === 0) {
     console.error('No PDFs found in', sampleDir);

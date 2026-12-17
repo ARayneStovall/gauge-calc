@@ -12,7 +12,7 @@ services:
       ignoredPaths:
         - frontend/**
         - .claude/**
-        - samplePatterns/**
+        - scripts/**
         - "*.md"
         - "**/*.test.ts"
     envVars:

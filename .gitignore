@@ -9,3 +9,4 @@
 /test.config.json
 .DS_Store
 /.env
+/samplePatterns/

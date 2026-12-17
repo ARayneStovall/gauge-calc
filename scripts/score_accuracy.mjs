@@ -3,6 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { readRuns, runsAtSize, savedSizes, stampPrefix } from "../dist/scoring/savedParses.js";
 import { formatStampMistakes, formatStampReport, parseStampKey, scoreStampRuns, shortError, stampPercent, staleEntries, summarizeStamps } from "../dist/scoring/stampScore.js";
+import { hasSampleDir, missingMessage, sampleDir } from "./sampleDir.mjs";
 
 // Scores the parser against the hand-reviewed answer key in
 // finetuneData/raw/ (every file with "reviewed": true). Unlike
@@ -25,7 +26,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
 const answerKeyDir = path.join(repoRoot, "finetuneData", "raw");
 const stampKeyDir = path.join(repoRoot, "finetuneData", "stamps");
-const sampleDir = path.join(repoRoot, "samplePatterns");
 const scoreRunsDir = path.join(repoRoot, "scoreRuns");
 
 // What gets compared. Shaping phases aren't scored: the answer key was
@@ -239,7 +239,7 @@ async function parseLive(entry, size, prefix, repeat, runDir, parsePattern) {
   try {
     pdf = await fs.readFile(path.join(sampleDir, entry.file));
   } catch {
-    return { skipped: `${entry.file} isn't in samplePatterns/` };
+    return { skipped: `${entry.file} isn't in ${sampleDir}` };
   }
   const fileDir = path.join(runDir, entry.base);
   await fs.mkdir(fileDir, { recursive: true });
@@ -371,6 +371,7 @@ async function main() {
   await loadDotEnv();
   const { extractPatternText, parsePattern, keepOnlyPrintedRowCounts, stampPattern } = await import("../dist/pipeline/extractStampText.js");
   const { keys: stampKeys, unreadable } = await loadStampKeys();
+  if (stampKeys.length && !hasSampleDir()) console.warn(`${missingMessage}\nScoring the parses only: every stamp key will be skipped.\n`);
   // Uses the answer key's saved pattern text for both sides, so the same
   // section ranges and size list decide what counts as printed.
   const applyRowRule = (entry, parse) => keepOnlyPrintedRowCounts(parse, entry.patternText, entry.preferredSizeLabel);
@@ -407,7 +408,7 @@ async function main() {
       pdf = await fs.readFile(path.join(sampleDir, entry.file));
       ({ patternText } = await extractPatternText(pdf));
     } catch (err) {
-      return skipAll(err?.code === "ENOENT" ? "its PDF isn't in samplePatterns/" : `its PDF can't be read (${shortError(err)})`);
+      return skipAll(err?.code === "ENOENT" ? `its PDF isn't in ${sampleDir}` : `its PDF can't be read (${shortError(err)})`);
     }
     const bySize = new Map([[String(entry.preferredSizeLabel), main]]);
     const results = [];
