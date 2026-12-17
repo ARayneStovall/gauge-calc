@@ -50,6 +50,21 @@ export function spacesDrawn(runs: string[], drawn: string): number[][] {
     });
 }
 
+// Measures a character the page's own font has no width for, with the font
+// the new numbers are drawn in. That font can't measure symbols like ♥ or
+// emoji and throws, so they count as wide as an "M" (characterEdges spreads
+// any difference over the run). U+FFFD, a glyph the PDF couldn't decode,
+// counts as a space.
+export function fallbackWidth(measure: (text: string) => number): (char: string) => number {
+    return char => {
+        try {
+            return measure(char === "\uFFFD" ? " " : char);
+        } catch {
+            return measure("M");
+        }
+    };
+}
+
 // The x offset of every character boundary in a text run, from 0 to the run's
 // true width. Whatever the glyph widths leave over is spread across the
 // spaces when the run was stretched (justified text), and otherwise evenly
@@ -57,10 +72,13 @@ export function spacesDrawn(runs: string[], drawn: string): number[][] {
 // page's own font has no width for. `repeats` is how many spaces were drawn
 // for each one (see spacesDrawn).
 export function characterEdges(str: string, runWidth: number, fontSize: number, glyphs: Map<string, number> | undefined, fallback: (char: string) => number, repeats: number[] = []): number[] {
+    // An emoji is two characters in the text, so it gets two edges: the first
+    // takes its whole width and the second none.
     const chars = [...str].flatMap(char => char.length === 1 ? [char] : char.split(""));
-    const widths = chars.map(char => {
+    const widths = [...str].flatMap(char => {
         const width = glyphs?.get(char) ?? (char === " " ? glyphs?.get(" ") : undefined);
-        return width !== undefined ? width * fontSize / 1000 : fallback(char);
+        const measured = width !== undefined ? width * fontSize / 1000 : fallback(char);
+        return [measured, ...Array<number>(char.length - 1).fill(0)];
     });
     const total = widths.reduce((sum, w) => sum + w, 0);
     const spaces = chars.filter(char => char === " ").length;

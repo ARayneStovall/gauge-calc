@@ -5,7 +5,7 @@ import { readFlatVest } from "./flatVest.js";
 import { readHatCrown } from "./hatCrown.js";
 import { readMeasuredRaglan } from "./measuredRaglan.js";
 import { FEWEST_PLAIN_ROUNDS, Placements, plainRoundsToAdd, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
-import { rescaleCount } from "./rescale.js";
+import { ordinal, rescaleCount } from "./rescale.js";
 import { readRibRaglan } from "./ribRaglan.js";
 import { readSetupRaglan } from "./setupRaglan.js";
 import { readShortRowRaglan } from "./shortRowRaglan.js";
@@ -106,11 +106,6 @@ export function plainRoundsToSkip(rows: number, newRows: number, repeats: number
         if (error < bestError) [best, bestError] = [{ every, skipped }, error];
     }
     return best;
-}
-
-function ordinal(n: number): string {
-    const ending = n % 100 >= 11 && n % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
-    return `${n}${ending}`;
 }
 
 // Step by Step: "k 11 (13, 15), place marker, k2, place marker, k 6 (4, 2), ..."
