@@ -357,3 +357,14 @@ test("a round the underarms can't work out sets no end multiple", () => {
     // No body total printed.
     assert.equal(multiplesOf(metropolis.replace("136 stitches on needle.", "Join to work in the round.")), 0);
 });
+
+test("a yoke start with nowhere for its note isn't moved", () => {
+    const pattern = { sts: 12, rows: 15 }, knitter = { sts: 13, rows: 17 };
+    const ranges = metropolisRanges();
+    const multiples = underarmEndMultiples(metropolisContext(), metropolisSections(), ranges);
+    // The yoke's heading wasn't found.
+    ranges.set(0, { start: -1, end: ranges.get(0)!.end });
+    const { sections, notes } = alignShapingEnds(metropolisSections(), pattern, knitter, ranges, metropolisContext(), multiples);
+    assert.equal(sections[0]!.new_start_count, undefined);
+    assert.ok(!notes.some(n => /before you begin this section/.test(n.text)));
+});

@@ -663,15 +663,16 @@ export function alignShapingEnds(sections: WorkingSection[], pattern: Gauge, kni
         const rawStart = Number(phases[0]?.start_stitch_count);
         const endsBefore = sections.slice(0, index).some((s: WorkingSection) => Number(s.stitch_count) === rawStart
             || (Array.isArray(s.shaping_phases) && s.shaping_phases.some(p => Number(p.start_stitch_count) === rawStart)));
-        if (free && wanted && !fitted[fitted.length - 1] && section.new_start_count === undefined && rawStart > 0 && !endsBefore) {
+        // The note goes where the section starts, so not without one.
+        const noteAt = ranges.get(index)?.start;
+        if (free && wanted && !fitted[fitted.length - 1] && section.new_start_count === undefined && rawStart > 0 && !endsBefore && noteAt !== undefined && noteAt >= 0) {
             const multiple = Number(section.repeat_multiple ?? 1) || 1;
             const start = rescaleCount(pattern.sts, knitter.sts, rawStart, multiple, section.name ?? "", "shaping-start");
             for (const by of [1, -1, 2, -2].filter(by => by % multiple === 0)) {
                 section.new_start_count = start + by;
                 fitted = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows, lcm(endMultiple, wanted));
                 if (fitted[fitted.length - 1]) {
-                    const at = ranges.get(index)?.start;
-                    if (at !== undefined && at >= 0) notes.push({ offset: at, needed: true, noRetry: true, text: startNote(start, by) });
+                    notes.push({ offset: noteAt, needed: true, noRetry: true, text: startNote(start, by) });
                     break;
                 }
                 delete section.new_start_count;
