@@ -3,6 +3,7 @@ import { numberAt, toNumberWordLike } from "./numberWords.js";
 import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "./rowRepeats.js";
 import { findYoke } from "./yoke.js";
 import { rescalePartCounts, settlePartTotals } from "./partCounts.js";
+import { alignUnderarms } from "./underarm.js";
 import { readToeUpSock } from "./toeUpSock.js";
 import { cuffPanelOffsets, findCuffPanel, keepPanelRoundsEven } from "./cuffPanel.js";
 import { findMissedNumbers, keepSuggestion, wordsAround, type MissedNumber } from "./missedNumbers.js";
@@ -1575,15 +1576,25 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
     const panelNames = new Map(panel.map(({ offset, castOn }) => [offset, castOnSection(castOn)?.name || "cuff"]));
     for (const offset of panelNames.keys()) context.taken!.add(offset);
     // How a total is split between the yoke's parts, and the parts' later mentions.
+    // The underarms where the sleeves are split off, and the sleeves' held
+    // count, which the part lists then split around.
+    const sleeveStart = (index: number) => {
+        const section = sectionList[index];
+        const phase = section?.shaping_phases?.[0];
+        if (!phase || !fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows)[0]) return undefined;
+        return section.new_start_count ?? rescaleCount(pattern.sts, knitter.sts, Number(phase.start_stitch_count), Number(section.repeat_multiple ?? 1) || 1, section.name ?? "", "shaping-start");
+    };
+    const underarms = alignUnderarms(context, sectionList, ranges, pattern, knitter, partRuns, sleeveStart, notParts);
     const parts = rescalePartCounts(context, sectionList, ranges, pattern, knitter, partRuns, notParts);
-    for (const { start, end } of parts.taken) {
+    for (const { start, end } of [...parts.taken, ...underarms.taken]) {
         for (const m of context.patternText.slice(start, end).matchAll(/\d+/g)) context.taken!.add(start + m.index);
     }
-    const placedTargets = [...(yoke?.placed ?? []), ...panel, ...parts.placed, ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
+    const partOffsets = new Set(parts.placed.map(({ offset }) => offset));
+    const placedTargets = [...(yoke?.placed ?? []), ...panel, ...parts.placed, ...underarms.placed.filter(({ offset }) => !partOffsets.has(offset)), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: panelNames.get(offset) ?? ((index !== undefined && sectionList[index]?.name) || "yoke"), sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
     });
-    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken], leftAsPrinted: yoke?.leftAsPrinted ?? [] };
+    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken, ...underarms.taken], leftAsPrinted: yoke?.leftAsPrinted ?? [] };
 }
 
 export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any) {
