@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { extractPatternText, stampPattern } from "../pipeline/extractStampText.js";
+import { extractPatternText } from "../pipeline/pdfText.js";
+import { stampPattern } from "../pipeline/extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 import type { Gauge } from "./placements.js";
 import { cuffMade, raglanCounts, rescaleShortRowRaglan, type RaglanShape, type ShortRowRaglan } from "./shortRowRaglan.js";

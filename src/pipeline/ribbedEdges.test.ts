@@ -1,7 +1,7 @@
 // Ribbed edges bound off a round, and the flat piece left. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alignRibbedEdges } from "./extractStampText.js";
+import { alignRibbedEdges } from "./ribbedEdges.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 
 // Edinburgh Seamless Dog Sweater, shortened.
