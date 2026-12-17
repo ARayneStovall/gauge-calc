@@ -1,4 +1,4 @@
-import type { MatchContext } from "./matchRules.js";
+import { isClaimed, type MatchContext } from "./matchRules.js";
 import type { Gauge, PlacedCount } from "../patterns/placements.js";
 import type { Range, SectionCounts as Section } from "../types.js";
 import { findPartLists, type Run } from "./partCounts.js";
@@ -171,7 +171,7 @@ function bodyTotals(context: MatchContext, round: Round, free: (n: Num) => boole
 // out: its numbers free, one underarm cast-on, and the body's total printed.
 export function underarmEndMultiples(context: MatchContext, sections: Section[], ranges: Map<number, Range>, exclude?: Set<number>): Map<number, number> {
     const multiples = new Map<number, number>();
-    const free = (n: Num) => !context.taken?.has(n.offset) && !exclude?.has(n.offset);
+    const free = (n: Num) => !isClaimed(context, n.offset) && !exclude?.has(n.offset);
     for (const round of findRounds(context, ranges)) {
         const held = new Set(round.held.map(n => n.value));
         const values = round.knits.map(n => n.value);
@@ -206,8 +206,8 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
     const ratio = knitter.sts / pattern.sts;
     // Numbers an earlier round here has stamped are used up too.
     const used = new Set<number>();
-    const free = (n: Num) => !context.taken?.has(n.offset) && !exclude?.has(n.offset) && !used.has(n.offset);
-    const freeRuns = runs.filter(run => ![...run.numbers.map(n => n.offset), ...run.total ? [run.total.offset] : []].some(offset => context.taken?.has(offset)));
+    const free = (n: Num) => !isClaimed(context, n.offset) && !exclude?.has(n.offset) && !used.has(n.offset);
+    const freeRuns = runs.filter(run => ![...run.numbers.map(n => n.offset), ...run.total ? [run.total.offset] : []].some(offset => isClaimed(context, offset)));
     const lists = findPartLists(context, sections, ranges, pattern, knitter, freeRuns);
     const multipleOf = (s: Section | undefined) => Number(s?.repeat_multiple ?? 1) || 1;
     const newCount = (s: Section, count: number) => s.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, count, multipleOf(s), s.name ?? "", "stitches");
