@@ -1549,13 +1549,11 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         }
         return { ...s, new_stitch_count: count };
     }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
-    const partRuns = settlePartTotals(context, sections, ranges, pattern, knitter, {
-        exclude: cuffPanelOffsets(context),
-        fits: section => {
-            const fitted = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows);
-            return !!fitted[fitted.length - 1];
-        },
-    });
+    // Lists of parts, without the numbers a cuff panel or a spelled repeat takes.
+    const partRuns = settlePartTotals(context, sections, ranges, pattern, knitter, new Set([
+        ...cuffPanelOffsets(context),
+        ...spelled.flatMap(({ word, total, mentions }) => [word.offset, total.offset, ...mentions]),
+    ]));
     const sock = keepPanelRoundsEven(alignSock(sections, ranges, context), context);
     const shaped = alignShapingEnds(alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context), pattern, knitter, ranges, context);
     const sectionList = shaped.sections;
