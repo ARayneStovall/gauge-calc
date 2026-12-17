@@ -43,7 +43,7 @@ const BACK_MATTER_HEADING_REGEXES = [
 // "(Abbreviations on p. 4)", "refer to the Finishing Instructions". Case can't
 // rule these out, since the word is capitalized exactly as a heading would be,
 // but a real heading follows the end of the previous block of text rather than
-// a word that needs an object. Every heading match across samplePatterns/ is
+// a word that needs an object. Every heading match across the sample patterns is
 // preceded by something else, so this only rejects actual mentions. "and" is
 // deliberately not listed: "STITCHES AND TECHNIQUES" is a real heading.
 const PASSING_MENTION_PREFIX_REGEX = /(?:\(\s*|\b(?:see|to|the|our|this|in|on|at|from|per|under|check|using|with)\s+)$/i;
@@ -136,7 +136,7 @@ function looseWordSource(word: string): string {
 
 // Finds a source_quote that isn't in the text character for character. The
 // model is asked for a verbatim quote but tends to tidy it, in three ways
-// seen across samplePatterns/: double spaces collapsed ("44, 52,  60"),
+// seen across the sample patterns: double spaces collapsed ("44, 52,  60"),
 // unreadable ligatures spelled out ("more �mes" as "more times"), and a size
 // list cut down to the chosen size ("cast on 36 (40, 44, 52, 60) sts" as
 // "cast on 60 sts"). Each is allowed for here; any other difference is still

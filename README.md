@@ -133,7 +133,7 @@ Builds, then runs every `*.test.ts` with Node's built-in test runner. These cove
 
 ## Testing against sample patterns
 
-The scripts below run real pattern PDFs through the pipeline outside the UI. The PDFs aren't in this repo: they're published by their designers (most are free to download), and the copyright is theirs. Keep your own copies in a folder beside the repo, `../gaugeCalcPatterns/`, or name another folder with `SAMPLE_PATTERNS_DIR=...` in `.env`. The scripts read it through `scripts/sampleDir.mjs`, and stop with a message if it's missing. Outputs go to `output/` and `diagnostics/` (both gitignored).
+The scripts below run real pattern PDFs through the pipeline outside the UI. The PDFs aren't in this repo: they're published by their designers (most are free to download), and the copyright is theirs. Keep your own copies in a folder named `gaugeCalcPatterns/` beside the main checkout (every worktree finds that one), or name another folder with `SAMPLE_PATTERNS_DIR=...` in `.env`: a full path, one starting with `~`, or one relative to the repo root. The scripts read it through `scripts/sampleDir.mjs`. If it's missing, the scripts that run every pattern (batch, validate, test:patterns, stamp-key, finetune:dataset) stop with a message; `npm run score` warns and scores the parses without the stamps, and `inspect_output.mjs` skips each PDF it can't find. Outputs go to `output/` and `diagnostics/` (both gitignored).
 
 ```
 npm run batch -- --sts 20 --row 28 --preferredSize 3 --stampDx 0
