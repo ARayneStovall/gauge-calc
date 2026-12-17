@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { allNumbers, readNumber } from '../numberWords.js';
+import { allNumbers, readNumber } from '../dist/rules/numberWords.js';
 
 const outputDir = path.join(process.cwd(), 'output');
 const sampleDir = path.join(process.cwd(), 'samplePatterns');
