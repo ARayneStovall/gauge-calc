@@ -141,6 +141,28 @@ const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
 const lcm = (a: number, b: number) => a / gcd(a, b) * b;
 const sectionAt = (ranges: Map<number, Range>, offset: number) => [...ranges].find(([, r]) => r.start >= 0 && offset >= r.start && offset < r.end)?.[0];
 
+// Shaped sections whose end a split round knits across in equal parts ("knit
+// 64 front stitches ... knit remaining 64 back stitches"), and how many parts:
+// their end has to divide the same way at the new gauge, so the shaping is
+// fitted to it. Only where the sleeves held don't change that (as many held
+// as parts, or a multiple).
+export function underarmEndMultiples(context: MatchContext, sections: Section[], ranges: Map<number, Range>): Map<number, number> {
+    const multiples = new Map<number, number>();
+    for (const round of findRounds(context, ranges)) {
+        const held = new Set(round.held.map(n => n.value));
+        const values = round.knits.map(n => n.value);
+        const parts = values.length;
+        if (held.size !== 1 || parts < 2 || new Set(values).size !== 1 || round.holds % parts !== 0) continue;
+        const P = sum(values), H = [...held][0]!;
+        const at = sectionAt(ranges, round.start);
+        for (const index of at === undefined ? [] : [at, at - 1]) {
+            const s = sections[index];
+            if (s?.shaping_phases?.length && Number(s.stitch_count) - round.holds * H === P) multiples.set(index, lcm(multiples.get(index) ?? 1, parts));
+        }
+    }
+    return multiples;
+}
+
 // `runs`: the part lists settlePartTotals() found. Where a list counts the
 // stitches before the split, its sleeve part is held to the count chosen here,
 // so rescalePartCounts() splits the rest of the list around it.
