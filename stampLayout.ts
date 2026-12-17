@@ -68,6 +68,9 @@ export function fallbackWidth(measure: (text: string) => number): (char: string)
 }
 
 const SYMBOLS = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+// Marks that take no room of their own: accents, emoji style marks, joiners
+// and zero-width spaces. A PDF can split one off from the symbol it belongs to.
+const INVISIBLE = /^[\p{M}\u200B-\u200D\u2060\uFE00-\uFE0F]$/u;
 
 // The x offset of every character boundary in a text run, from 0 to the run's
 // true width. Whatever the glyph widths leave over is spread across the
@@ -78,15 +81,19 @@ const SYMBOLS = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 export function characterEdges(str: string, runWidth: number, fontSize: number, glyphs: Map<string, number> | undefined, fallback: (char: string) => number, repeats: number[] = []): number[] {
     // Some symbols are several characters in the text: an emoji's two halves,
     // a heart with its emoji style mark, emoji joined into one, a letter and a
-    // separate accent. The first character takes the width of the symbol's
-    // first part (and its share of any letter spacing), the rest none.
+    // separate accent. The first character takes the whole symbol's width (and
+    // its share of any letter spacing), the rest none. The width adds up what
+    // the page's font gives for each part; the fallback only stands in for the
+    // first, as the parts it can't measure are mostly marks with no width.
     const chars = str.split("");
     const widths = Array<number>(chars.length).fill(0);
     const firsts = new Set<number>();
     for (const { segment, index } of SYMBOLS.segment(str)) {
-        const char = String.fromCodePoint(segment.codePointAt(0)!);
-        const width = glyphs?.get(char) ?? (char === " " ? glyphs?.get(" ") : undefined);
-        widths[index] = width !== undefined ? width * fontSize / 1000 : fallback(char);
+        widths[index] = [...segment].reduce((sum, char, part) => {
+            const own = glyphs?.get(char) ?? (char === " " ? glyphs?.get(" ") : undefined);
+            if (own !== undefined) return sum + own * fontSize / 1000;
+            return part === 0 && !INVISIBLE.test(char) ? sum + fallback(char) : sum;
+        }, 0);
         firsts.add(index);
     }
     const total = widths.reduce((sum, w) => sum + w, 0);

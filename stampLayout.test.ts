@@ -1,6 +1,7 @@
 // Placing a new number over an old one. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import { characterEdges, fallbackWidth, layoutStamp, placeInMargin, placeNote, spacesDrawn } from "./stampLayout.js";
 
 // A font whose digits are 600 wide, with narrow punctuation.
@@ -73,6 +74,24 @@ test("a symbol made of several characters takes the width of its first part", ()
     assert.deepEqual(asked, ["\u2665", "👩", "e"]);
 });
 
+test("a symbol the page's font draws in parts takes all their widths", () => {
+    const font = new Map([...FONT, ["👩", 1000], ["👧", 1000], ["\u200D", 0]]);
+    const fallback = () => { throw new Error("every part has a width"); };
+    // A joined emoji drawn as two glyphs, then "40": the 4 starts after both.
+    const edges = characterEdges("👩\u200D👧40", 32, 10, font, fallback);
+    assert.equal(edges[5], 20);
+    assert.equal(edges[6], 26);
+});
+
+test("a mark split off from its symbol takes no width", () => {
+    // pdfjs can start a text item with the heart's style mark.
+    const fallback = () => 8;
+    for (const mark of ["\uFE0F", "\u200D", "\u0301"]) {
+        const edges = characterEdges(`${mark} 40`, 14.5, 10, FONT, fallback);
+        assert.deepEqual(edges, [0, 0, 2.5, 8.5, 14.5], `${JSON.stringify(mark)} has no width`);
+    }
+});
+
 test("a symbol the drawing font can't measure counts as wide as an M", () => {
     const measure = (text: string) => {
         if (/[^\x20-\x7E]/.test(text)) throw new Error(`WinAnsi cannot encode "${text}"`);
@@ -85,6 +104,16 @@ test("a symbol the drawing font can't measure counts as wide as an M", () => {
     assert.equal(fallbackWidth(text => text === " " ? 3 : 5)("\uFFFD"), 3);
     // A run with a heart in it now gets its edges.
     assert.equal(characterEdges("40 sts ♥", 30, 10, FONT, fallbackWidth(measure)).length, 9);
+});
+
+test("pdf-lib's Helvetica still says it can't encode a heart, so it's measured as an M", async () => {
+    // fallbackWidth tells these apart by pdf-lib's wording, so this checks the
+    // real font in case an update changes it.
+    const font = await (await PDFDocument.create()).embedFont(StandardFonts.Helvetica);
+    const measure = fallbackWidth(text => font.widthOfTextAtSize(text, 10));
+    assert.equal(measure("♥"), font.widthOfTextAtSize("M", 10));
+    assert.equal(measure("🧶"), font.widthOfTextAtSize("M", 10));
+    assert.equal(measure("4"), font.widthOfTextAtSize("4", 10));
 });
 
 test("any other measuring error is passed on, not counted as an M", () => {
