@@ -1,5 +1,7 @@
 # gaugeCalc
 
+[![CI](https://github.com/ARayneStovall/gauge-calc/actions/workflows/ci.yml/badge.svg)](https://github.com/ARayneStovall/gauge-calc/actions/workflows/ci.yml)
+
 A tool for knitters and crocheters: upload a PDF pattern and your actual gauge, get back the same PDF with stitch and row counts recalculated for your gauge — stamped directly over the original numbers. The original number is painted over with a white rectangle and the recalculated one is drawn on top in red, so the original isn't recoverable from the output PDF.
 
 Try it at [gaugecalculator.vercel.app](https://gaugecalculator.vercel.app/). Made by [Abby Rayne Stovall](https://araynestovall.github.io/RaynesPortfolio/).
@@ -129,7 +131,7 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 ```
 npm test
 ```
-Builds, then runs every `*.test.ts` with Node's built-in test runner. These cover the deterministic code (rescaling, matching, sizes, layout) with no LLM calls.
+Builds, then runs every `*.test.ts` with Node's built-in test runner. These cover the deterministic code (rescaling, matching, sizes, layout) with no LLM calls. CI (`.github/workflows/ci.yml`) runs them on every pull request and push to main, along with the frontend's lint, tests and build.
 
 ## Testing against sample patterns
 

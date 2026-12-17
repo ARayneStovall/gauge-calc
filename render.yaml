@@ -12,6 +12,7 @@ services:
       ignoredPaths:
         - frontend/**
         - .claude/**
+        - .github/**
         - scripts/**
         - "*.md"
         - "**/*.test.ts"
