@@ -1,4 +1,7 @@
 import type { PlacedCount, Printed, YokeNote } from "./placements.js";
+import type { ParseInput, PlacedTarget, Range, SectionRanges, ShapingOffsets, Target, WorkingSection, WorkingShapingPhase } from "./types.js";
+import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { TextItem, TextMarkedContent } from "pdfjs-dist/types/src/display/api.js";
 import { numberAt, toNumberWordLike } from "./numberWords.js";
 import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "./rowRepeats.js";
 import { findYoke } from "./yoke.js";
@@ -17,7 +20,7 @@ import { extraTurnCenter, extraTurnHeel, flapRows, gussetFromHeel, rescaleHeelTu
 import { rescaleToeEnd, toeRounds } from "./toe.js";
 import { findAcceptableNumberIndex, findSizeListSlots, isAcceptableMatch, isMoreTimes, type MatchContext } from "./matchRules.js";
 import { resolveSizePosition, sizesToChooseFrom } from "./resolveSize.js";
-import { characterEdges, fallbackWidth, layoutStamp, placeInMargin, placeNote, readGlyphs, spacesDrawn } from "./stampLayout.js";
+import { characterEdges, fallbackWidth, layoutStamp, placeInMargin, placeNote, readGlyphs, spacesDrawn, type StampLayout } from "./stampLayout.js";
 const DEBUG = process.env.DEBUG === "1";
 
 // Thrown when a PDF yields too little (or no) extracted text to plausibly
@@ -288,10 +291,11 @@ function findHeadingAfter(patternText: string, name: string, from: number): { st
 // the checkpoint. When no heading is found before the quote, the quote is
 // the start, as before; with no usable quote, the first real heading after
 // the previous section is (see findHeadingAfter).
-export function computeSectionRanges(patternText: string, sections: any[]): Map<number, { start: number; end: number }> {
+export function computeSectionRanges(patternText: string, sections: WorkingSection[]): SectionRanges {
     let searchCursor = 0;
     const claimedStarts = new Set<number>();
-    const sectionBoundaries = sections.map((section: any, index: number) => {
+    const sectionBoundaries = sections.map((section: WorkingSection, index: number) => {
+        const name = section.name ?? "";
         const quote: string = section.source_quote || "";
         let start = -1;
         let anchorLength = 0;
@@ -308,7 +312,7 @@ export function computeSectionRanges(patternText: string, sections: any[]): Map<
         }
         const quoteFound = start !== -1;
         if (!quoteFound) {
-            const heading = findHeadingAfter(patternText, section.name ?? "", searchCursor) ?? findHeadingAfter(patternText, section.name ?? "", 0);
+            const heading = findHeadingAfter(patternText, name, searchCursor) ?? findHeadingAfter(patternText, name, 0);
             if (heading) {
                 start = heading.start;
                 anchorLength = heading.end - heading.start;
@@ -326,19 +330,19 @@ export function computeSectionRanges(patternText: string, sections: any[]): Map<
             // mention any part of the pattern.
             const outOfOrder = start < searchCursor;
             const from = outOfOrder ? Math.max(0, ...[...claimedStarts].filter(s => s < start).map(s => s + 1)) : searchCursor;
-            const heading = findHeadingBefore(patternText, section.name, from, start);
-            if (heading && (!outOfOrder || looksLikeHeading(patternText, section.name, heading.start, heading.end))) {
+            const heading = findHeadingBefore(patternText, name, from, start);
+            if (heading && (!outOfOrder || looksLikeHeading(patternText, name, heading.start, heading.end))) {
                 start = heading.start;
                 anchorLength = heading.end - heading.start;
             }
         }
         if (claimedStarts.has(start)) {
-            const headingStart = patternText.indexOf(section.name, searchCursor);
+            const headingStart = patternText.indexOf(name, searchCursor);
             const nextQuote = sections[index + 1]?.source_quote;
             const nextQuoteStart = nextQuote ? patternText.indexOf(nextQuote, searchCursor) : -1;
             if (headingStart !== -1 && (nextQuoteStart === -1 || headingStart < nextQuoteStart)) {
                 start = headingStart;
-                anchorLength = section.name.length;
+                anchorLength = name.length;
                 cursorAfter = start + anchorLength;
             }
         }
@@ -349,7 +353,7 @@ export function computeSectionRanges(patternText: string, sections: any[]): Map<
         return { index, start, anchorEnd: start === -1 ? -1 : start + anchorLength };
     });
     const sortedBoundaries = [...sectionBoundaries].sort((a, b) => a.start - b.start);
-    const rangeByIndex = new Map<number, { start: number; end: number }>();
+    const rangeByIndex: SectionRanges = new Map();
     sortedBoundaries.forEach((section, i) => {
         const nextSection = sortedBoundaries[i + 1];
         let end = nextSection !== undefined ? nextSection.start : patternText.length;
@@ -375,10 +379,10 @@ export function computeSectionRanges(patternText: string, sections: any[]): Map<
 // new neck, repeats and chest could miss each other by a round. Here the
 // repeats are counted from the new neck, and the count they end on moves to the
 // nearest one they can reach, in this section and the ones that stay on it.
-export function alignShaping(sections: any[], stsCnt: number, knitterGaugeSts: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext): any[] {
-    const aligned = sections.map((s: any) => ({ ...s }));
+export function alignShaping(sections: WorkingSection[], stsCnt: number, knitterGaugeSts: number, ranges: SectionRanges, context: MatchContext): WorkingSection[] {
+    const aligned = sections.map((s: WorkingSection) => ({ ...s }));
     if (!(stsCnt > 0 && knitterGaugeSts > 0)) return aligned;
-    const rescaled = (s: any) => s.new_stitch_count ?? rescaleCount(stsCnt, knitterGaugeSts, Number(s.stitch_count), multipleOf(s), s.name ?? "", "stitches");
+    const rescaled = (s: WorkingSection) => s.new_stitch_count ?? rescaleCount(stsCnt, knitterGaugeSts, Number(s.stitch_count), multipleOf(s), s.name ?? "", "stitches");
 
     const links: ShapingLink[] = [];
     for (let i = 1; i < aligned.length; i++) {
@@ -389,7 +393,7 @@ export function alignShaping(sections: any[], stsCnt: number, knitterGaugeSts: n
     // next can start from: a chest the waist decreases away from can't be odd
     // if a k1, p1 rib follows.
     for (const link of [...links].reverse()) {
-        const next = links.find(other => other.index > link.index && other.starting.includes(aligned[link.index]));
+        const next = links.find(other => other.index > link.index && other.starting.includes(aligned[link.index]!));
         const needs = link.ending.map(multipleOf);
         if (next) needs.push(...next.starting.map(multipleOf), gcd(Math.abs(next.change), next.endMultiple));
         link.endMultiple = needs.reduce(lcm, 1);
@@ -397,10 +401,11 @@ export function alignShaping(sections: any[], stsCnt: number, knitterGaugeSts: n
 
     for (const link of links) {
         const { index, before, end, change, starting, ending } = link;
-        const section = aligned[index];
-        const settled = aligned[index - 1].new_stitch_count !== undefined;
+        const section = aligned[index]!;
+        const prev = aligned[index - 1]!;
+        const settled = prev.new_stitch_count !== undefined;
         const startMultiple = starting.map(multipleOf).reduce(lcm, 1);
-        const idealBefore = rescaled(aligned[index - 1]);
+        const idealBefore = rescaled(prev);
         const idealEnd = rescaled(section);
         // Another part of the pattern can settle the start on a count that
         // never reaches one the end needs. The repeats still have to add up.
@@ -408,16 +413,17 @@ export function alignShaping(sections: any[], stsCnt: number, knitterGaugeSts: n
             ?? (settled ? linkCounts(link, idealBefore, idealEnd, 0, 1) : null);
         if (!counts) continue;
         const { newBefore, newEnd } = counts;
-        section.shaping_phases = [{ ...section.shaping_phases[0], start_stitch_count: before }];
+        const firstPhase = section.shaping_phases?.[0];
+        if (firstPhase) section.shaping_phases = [{ ...firstPhase, start_stitch_count: before }];
         section.new_start_count = newBefore;
         section.first_event_count = { from: before + change, to: newBefore + change };
-        starting.forEach((s: any) => { s.new_stitch_count = newBefore; });
-        ending.forEach((s: any) => { s.new_stitch_count = newEnd; });
+        starting.forEach((s: WorkingSection) => { s.new_stitch_count = newBefore; });
+        ending.forEach((s: WorkingSection) => { s.new_stitch_count = newEnd; });
     }
     return aligned;
 }
 
-const multipleOf = (section: any): number => Number(section.repeat_multiple ?? 1) || 1;
+const multipleOf = (section: WorkingSection): number => Number(section.repeat_multiple ?? 1) || 1;
 const gcd = (a: number, b: number): number => b === 0 ? a : gcd(b, a % b);
 const lcm = (a: number, b: number): number => a * b / gcd(a, b);
 
@@ -428,18 +434,19 @@ interface ShapingLink {
     // Stitches each shaping round adds, or takes away if negative.
     change: number;
     // Every section on the count this one starts from, and on the one it ends on.
-    starting: any[];
-    ending: any[];
+    starting: WorkingSection[];
+    ending: WorkingSection[];
     // The new end has to be a whole number of these away from the old one.
     endMultiple: number;
 }
 
 // A section's shaping, if it's counted from the section before it.
-function readShapingLink(sections: any[], index: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext): ShapingLink | null {
+function readShapingLink(sections: WorkingSection[], index: number, ranges: SectionRanges, context: MatchContext): ShapingLink | null {
     const section = sections[index];
-    if (section.shaping_phases?.length !== 1) return null;
+    if (!section || section.shaping_phases?.length !== 1) return null;
     const [phase] = section.shaping_phases;
-    const before = Number(sections[index - 1].stitch_count);
+    if (!phase) return null;
+    const before = Number(sections[index - 1]?.stitch_count);
     const end = Number(section.stitch_count);
     const change = Math.abs(Number(phase.stitches_per_event)) * Math.sign(end - before);
     if (!(before > 0 && end > 0) || !change) return null;
@@ -452,9 +459,9 @@ function readShapingLink(sections: any[], index: number, ranges: Map<number, { s
     if (!isPrintedInRange(before + change, "listed", ranges.get(index), context)) return null;
 
     let first = index - 1;
-    while (first > 0 && Number(sections[first - 1].stitch_count) === before) first--;
+    while (first > 0 && Number(sections[first - 1]?.stitch_count) === before) first--;
     let last = index;
-    while (last + 1 < sections.length && Number(sections[last + 1].stitch_count) === end) last++;
+    while (last + 1 < sections.length && Number(sections[last + 1]?.stitch_count) === end) last++;
     return { index, before, end, change, starting: sections.slice(first, index), ending: sections.slice(index, last + 1), endMultiple: 1 };
 }
 
@@ -509,7 +516,7 @@ export interface FittedPhase extends ShapingPhaseOut {
 // The longest rate a shape like a toe's is made of (Atherley's: 4, 3, 2, 2).
 const LONGEST_SHAPE_INTERVAL = 4;
 
-export function fitSectionShaping(section: any, stsCnt: number, knitterGaugeSts: number, rowCnt: number, knitterGaugeRow: number, endMultiple?: number): Array<FittedPhase | null> {
+export function fitSectionShaping(section: WorkingSection, stsCnt: number, knitterGaugeSts: number, rowCnt: number, knitterGaugeRow: number, endMultiple?: number): Array<FittedPhase | null> {
     const phases = Array.isArray(section.shaping_phases) ? section.shaping_phases : [];
     const multiple = Number(section.repeat_multiple ?? 1) || 1;
     const sectionName = section.name ?? "";
@@ -519,18 +526,18 @@ export function fitSectionShaping(section: any, stsCnt: number, knitterGaugeSts:
     // row (a toe's 3, then 2, then 1 even rounds) are the piece's shape, so
     // they stay, like every other row does. Others, like a sleeve's every 8th
     // then every 2nd, are spread over a length.
-    const intervals = phases.map((phase: any) => Number(phase.interval_rows ?? 0));
-    const isShape = phases.length > 1 && intervals.every((interval: number, i: number) => interval <= LONGEST_SHAPE_INTERVAL && (i === 0 || interval <= intervals[i - 1]))
-        && intervals[intervals.length - 1] <= LONGEST_KEPT_INTERVAL;
+    const intervals = phases.map((phase: WorkingShapingPhase) => Number(phase.interval_rows ?? 0));
+    const isShape = phases.length > 1 && intervals.every((interval: number, i: number) => interval <= LONGEST_SHAPE_INTERVAL && (i === 0 || interval <= (intervals[i - 1] ?? 0)))
+        && (intervals[intervals.length - 1] ?? Infinity) <= LONGEST_KEPT_INTERVAL;
     let previousEnd: number | undefined;
-    return phases.map((phase: any, phaseIndex: number): FittedPhase | null => {
+    return phases.map((phase: WorkingShapingPhase, phaseIndex: number): FittedPhase | null => {
         const continuing = previousEnd;
         previousEnd = undefined;
         // Sometimes parsed as -2. Which way the count goes is in its two ends.
         const perEvent = Math.abs(Number(phase.stitches_per_event ?? 0));
         const rawStart = Number(phase.start_stitch_count ?? 0);
         const isLast = phaseIndex === phases.length - 1;
-        const rawEnd = Number(isLast ? section.stitch_count ?? 0 : phases[phaseIndex + 1].start_stitch_count ?? 0);
+        const rawEnd = Number(isLast ? section.stitch_count ?? 0 : phases[phaseIndex + 1]?.start_stitch_count ?? 0);
         const printedCount = Number(phase.event_count ?? 0);
         const printedInterval = Number(phase.interval_rows ?? 0);
         if (!perEvent || !(rawStart > 0 && rawEnd > 0) || rawStart === rawEnd) return null;
@@ -559,9 +566,9 @@ export function fitSectionShaping(section: any, stsCnt: number, knitterGaugeSts:
 // many rows apart, worked out by fitSectionShaping(). A rescaled value of 0
 // is never stamped over a nonzero original: these numbers are matched
 // loosely, and stamping 0 turned "k2tog" into "k0tog".
-export function buildShapingTargets(section: any, index: number, stsCnt: number, knitterGaugeSts: number, rowCnt: number, knitterGaugeRow: number): Array<any> {
+export function buildShapingTargets(section: WorkingSection, index: number, stsCnt: number, knitterGaugeSts: number, rowCnt: number, knitterGaugeRow: number): Target[] {
     const sectionName = section.name ?? "";
-    const targets: Array<any> = [];
+    const targets: Target[] = [];
     if (section.first_event_count) {
         const { from, to } = section.first_event_count;
         targets.push({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName, sectionIndex: index, type: "listed", precomputedRescaled: to });
@@ -599,9 +606,9 @@ export function buildShapingTargets(section: any, index: number, stsCnt: number,
 // that are worked on the same count; starts a section's shaping from the
 // count the section before it settled on; and adds a note where two spacings
 // are needed. Run after anything else that settles counts.
-export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge, ranges: Map<number, { start: number; end: number }>, context: MatchContext): { sections: any[]; notes: YokeNote[] } {
+export function alignShapingEnds(sections: WorkingSection[], pattern: Gauge, knitter: Gauge, ranges: SectionRanges, context: MatchContext): { sections: WorkingSection[]; notes: YokeNote[] } {
     const notes: YokeNote[] = [];
-    sections.forEach((section: any, index: number) => {
+    sections.forEach((section: WorkingSection, index: number) => {
         const phases = Array.isArray(section.shaping_phases) ? section.shaping_phases : [];
         // A toe worked down from a round has its own module (see
         // buildToeTargets); a toe-up toe, cast on first, is fitted here.
@@ -609,29 +616,33 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
         // A toe-up toe starts from its cast-on, which nothing stamps (it and
         // its halves would need a toe module of their own), so its increases
         // start from the count as printed and the times and end agree with it.
-        if (section.new_start_count === undefined && /\btoe\b/i.test(section.name ?? "") && !sections.slice(0, index).some((s: any) => Number(s.stitch_count) > 0)) {
-            section.new_start_count = Number(phases[0].start_stitch_count);
+        if (section.new_start_count === undefined && /\btoe\b/i.test(section.name ?? "") && !sections.slice(0, index).some((s: WorkingSection) => Number(s.stitch_count) > 0)) {
+            section.new_start_count = Number(phases[0]?.start_stitch_count);
         }
         const previous = sections[index - 1];
-        if (section.new_start_count === undefined && previous?.new_stitch_count !== undefined && Number(previous.stitch_count) === Number(phases[0].start_stitch_count)) {
+        if (section.new_start_count === undefined && previous?.new_stitch_count !== undefined && Number(previous.stitch_count) === Number(phases[0]?.start_stitch_count)) {
             section.new_start_count = previous.new_stitch_count;
         }
         const rawEnd = Number(section.stitch_count);
         // Parts after it worked on its end count, not ones that shape to the
         // same count from somewhere else.
-        const following = (next: number) => next < sections.length && Number(sections[next].stitch_count) === rawEnd
-            && !(Array.isArray(sections[next].shaping_phases) && sections[next].shaping_phases.length);
+        const following = (next: number) => {
+            const candidate = sections[next];
+            return candidate !== undefined && Number(candidate.stitch_count) === rawEnd
+                && !(Array.isArray(candidate.shaping_phases) && candidate.shaping_phases.length);
+        };
         // A part worked on the count the shaping ends on, already settled (a
         // cuff's rib), is where the shaping has to land, if it can.
         // The parts after it that take its end, and their stitch patterns.
         let endMultiple = Number(section.repeat_multiple ?? 1) || 1;
         if (section.new_stitch_count === undefined) {
             for (let next = index + 1; following(next); next++) {
-                if (sections[next].new_stitch_count === undefined) {
-                    endMultiple = lcm(endMultiple, Number(sections[next].repeat_multiple ?? 1) || 1);
+                const nextSection = sections[next]!;
+                if (nextSection.new_stitch_count === undefined) {
+                    endMultiple = lcm(endMultiple, Number(nextSection.repeat_multiple ?? 1) || 1);
                     continue;
                 }
-                section.new_stitch_count = sections[next].new_stitch_count;
+                section.new_stitch_count = nextSection.new_stitch_count;
                 const settled = fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows);
                 if (!settled[settled.length - 1]) delete section.new_stitch_count;
                 break;
@@ -643,8 +654,8 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
         const last = fitted[fitted.length - 1];
         if (last && section.new_stitch_count === undefined) {
             section.new_stitch_count = last.newEnd;
-            for (let next = index + 1; following(next) && sections[next].new_stitch_count === undefined; next++) {
-                sections[next].new_stitch_count = last.newEnd;
+            for (let next = index + 1; following(next) && sections[next]!.new_stitch_count === undefined; next++) {
+                sections[next]!.new_stitch_count = last.newEnd;
             }
         }
         const range = ranges.get(index);
@@ -679,10 +690,11 @@ export function alignShapingEnds(sections: any[], pattern: Gauge, knitter: Gauge
             times ??= more;
             const at = every ?? plain;
             if (at !== undefined) from = at + 1;
-            return { every, plain, repeat, times, more, wording: every !== undefined ? "every" : plains.length ? "plain" : null };
+            const wording: "every" | "plain" | null = every !== undefined ? "every" : plains.length ? "plain" : null;
+            return { every, plain, repeat, times, more, wording };
         });
         section.shaping_wording = found.map(f => f?.wording ?? null);
-        section.shaping_offsets = found.map(f => ({ plain: f?.plain, repeat: f?.repeat, more: f?.more }));
+        section.shaping_offsets = found.map((f): ShapingOffsets => ({ plain: f?.plain, repeat: f?.repeat, more: f?.more }));
         fitted.forEach((phase, phaseIndex) => {
             const f = found[phaseIndex];
             if (!phase || !f || !hasSpacingNote(phase, f.wording, f.plain !== undefined)) return;
@@ -756,11 +768,11 @@ const plural = (count: number, unit: string) => `${count} ${unit}${count === 1 ?
 
 // Where a number is first printed in a section's range, in a spot the stamper
 // would accept for that type.
-function findPrintedOffset(value: number, type: string, range: { start: number; end: number } | undefined, context: MatchContext, from = range?.start ?? 0): number | undefined {
+function findPrintedOffset(value: number, type: string, range: Range | undefined, context: MatchContext, from = range?.start ?? 0): number | undefined {
     return findPrintedOffsets(value, type, range, context, from)[0];
 }
 
-function findPrintedOffsets(value: number, type: string, range: { start: number; end: number } | undefined, context: MatchContext, from = range?.start ?? 0): number[] {
+function findPrintedOffsets(value: number, type: string, range: Range | undefined, context: MatchContext, from = range?.start ?? 0): number[] {
     if (!range || !Number.isFinite(value) || value <= 1) return [];
     const { patternText } = context;
     const numberText = String(value);
@@ -776,7 +788,7 @@ const REPEAT_REACH = 120;
 
 // Whether a number is printed somewhere in a section's range, in a spot the
 // stamper would accept for that type.
-function isPrintedInRange(value: number, type: string, range: { start: number; end: number } | undefined, context: MatchContext): boolean {
+function isPrintedInRange(value: number, type: string, range: Range | undefined, context: MatchContext): boolean {
     if (!range || !Number.isFinite(value) || value <= 1) return false;
     const { patternText } = context;
     const numberText = String(value);
@@ -787,13 +799,13 @@ function isPrintedInRange(value: number, type: string, range: { start: number; e
 }
 
 // A target whose new value is already worked out.
-function fixedTarget(sections: any[], sectionIndex: number, original: number, value: number, type: string) {
+function fixedTarget(sections: WorkingSection[], sectionIndex: number, original: number, value: number, type: string) {
     return {
         ptrnCnt: 0,
         knitterCnt: 0,
         numStsPtrn: original,
         repeatMultiple: 1,
-        sectionName: sections[sectionIndex].name ?? "",
+        sectionName: sections[sectionIndex]?.name ?? "",
         sectionIndex,
         type,
         precomputedRescaled: value
@@ -801,7 +813,7 @@ function fixedTarget(sections: any[], sectionIndex: number, original: number, va
 }
 
 // Every number in a section's range that the stamper would accept for a type.
-function printedNumbers(type: string, range: { start: number; end: number } | undefined, context: MatchContext): number[] {
+function printedNumbers(type: string, range: Range | undefined, context: MatchContext): number[] {
     if (!range) return [];
     return [...context.patternText.slice(range.start, range.end).matchAll(/\d+/g)]
         .filter(m => isAcceptableMatch(context, range.start + m.index, m[0], type))
@@ -812,7 +824,7 @@ function printedNumbers(type: string, range: { start: number; end: number } | un
 // right but often leaves out the flap's, which have a fixed form: a repeat
 // count and the total rows it makes ("Repeat 14 more times for a total of 30
 // rows"). Anything not printed that way stays as parsed.
-function readFlap(heel: HeelTurn, range: { start: number; end: number } | undefined, context: MatchContext): HeelTurn {
+function readFlap(heel: HeelTurn, range: Range | undefined, context: MatchContext): HeelTurn {
     const read = { ...heel };
     if (!printedNumbers("heel_stitches", range, context).includes(heel.heel_stitches - 1)) read.flap_row_stitches = 0;
     else read.flap_row_stitches = heel.heel_stitches - 1;
@@ -828,13 +840,13 @@ function readFlap(heel: HeelTurn, range: { start: number; end: number } | undefi
 }
 
 // The flap's own section, when the heel turn's section follows one.
-function flapSectionIndex(sections: any[], index: number, heel: HeelTurn): number {
-    return index > 0 && Number(sections[index - 1].stitch_count) === heel.heel_stitches ? index - 1 : index;
+function flapSectionIndex(sections: WorkingSection[], index: number, heel: HeelTurn): number {
+    return index > 0 && Number(sections[index - 1]?.stitch_count) === heel.heel_stitches ? index - 1 : index;
 }
 
 // The instep is whatever the heel leaves of the round worked before it.
-function setHeld(heel: HeelTurn, sections: any[], index: number): void {
-    const round = sections.slice(0, index).map((s: any) => Number(s.stitch_count)).reverse().find(count => count > heel.heel_stitches);
+function setHeld(heel: HeelTurn, sections: WorkingSection[], index: number): void {
+    const round = sections.slice(0, index).map((s: WorkingSection) => Number(s.stitch_count)).reverse().find(count => count > heel.heel_stitches);
     if (round) heel.held_stitches = round - heel.heel_stitches;
 }
 
@@ -843,10 +855,11 @@ function setHeld(heel: HeelTurn, sections: any[], index: number): void {
 // section worked on the full round one shared multiple. The round has the same
 // count in the cuff, leg, foot and at the end of the gusset, but the parser can
 // give each a different multiple, which rescaled one round to both 36 and 35.
-export function alignSock(sections: any[], ranges: Map<number, { start: number; end: number }>, context: MatchContext): any[] {
-    const index = sections.findIndex((s: any) => s.heel_turns?.length);
+export function alignSock(sections: WorkingSection[], ranges: SectionRanges, context: MatchContext): WorkingSection[] {
+    const index = sections.findIndex((s: WorkingSection) => s.heel_turns?.length);
     if (index === -1) return sections;
-    const parsed: HeelTurn = sections[index].heel_turns[0];
+    const parsed = sections[index]?.heel_turns?.[0];
+    if (!parsed) return sections;
     let aligned = sections;
     let heel = readFlap(parsed, ranges.get(flapSectionIndex(sections, index, parsed)), context);
     setHeld(heel, aligned, index);
@@ -861,28 +874,28 @@ export function alignSock(sections: any[], ranges: Map<number, { start: number; 
         const stitchesPrinted = stitches !== null && flapRanges.some(range => isPrintedInRange(stitches, "heel_stitches", range, context));
         if (centerPrinted && !stitchesPrinted) heel.turn_center_stitches = center;
         else if (stitchesPrinted && !centerPrinted) {
-            aligned = sections.map((s: any, i: number) => i === index - 1 && Number(s.stitch_count) === parsed.heel_stitches ? { ...s, stitch_count: stitches } : s);
+            aligned = sections.map((s: WorkingSection, i: number) => i === index - 1 && Number(s.stitch_count) === parsed.heel_stitches ? { ...s, stitch_count: stitches } : s);
             const corrected = { ...parsed, heel_stitches: stitches };
             heel = readFlap(corrected, ranges.get(flapSectionIndex(aligned, index, corrected)), context);
             setHeld(heel, aligned, index);
         }
     }
-    const filled = aligned.map((s: any, i: number) => i === index ? { ...s, heel_turns: [heel] } : s);
+    const filled = aligned.map((s: WorkingSection, i: number) => i === index ? { ...s, heel_turns: [heel] } : s);
     if (!turnStyle(heel)) return filled;
 
     const roundCount = heel.heel_stitches + heel.held_stitches;
-    const atRound = (s: any) => Number(s.stitch_count) === roundCount;
-    let multiple = Math.max(1, ...filled.slice(0, index).filter(atRound).map((s: any) => Number(s.repeat_multiple) || 1));
+    const atRound = (s: WorkingSection) => Number(s.stitch_count) === roundCount;
+    let multiple = Math.max(1, ...filled.slice(0, index).filter(atRound).map((s: WorkingSection) => Number(s.repeat_multiple) || 1));
     // When the instep's half is written out as its own repeat ("k2, *p1, k3;
     // repeat from * to last 2 sts"), the half has to fit whole repeats, so the
     // round needs twice as many. "Work the instep in pattern" doesn't.
-    const gussetEnd = filled.findIndex((s: any, i: number) => i > index && atRound(s));
-    const instepWrittenOut = filled.some((_: any, i: number) => {
+    const gussetEnd = filled.findIndex((s: WorkingSection, i: number) => i > index && atRound(s));
+    const instepWrittenOut = filled.some((_: WorkingSection, i: number) => {
         const range = i > index && i <= gussetEnd ? ranges.get(i) : undefined;
         return range !== undefined && /\brepeat\s+from\s+\*/i.test(context.patternText.slice(range.start, range.end));
     });
     if (instepWrittenOut && heel.held_stitches === heel.heel_stitches && heel.held_stitches % multiple === 0) multiple *= 2;
-    return filled.map((s: any) => atRound(s) ? { ...s, repeat_multiple: multiple } : s);
+    return filled.map((s: WorkingSection) => atRound(s) ? { ...s, repeat_multiple: multiple } : s);
 }
 
 // "Repeat rounds 1-4 an additional 15 times": the rounds in the block, and how
@@ -896,14 +909,14 @@ const MAX_EXTRA_PICKUP = 4;
 // its own section, the gusset sections after it, and round repeats in the cuff
 // and leg (see heelTurn.ts). Empty if the heel can't be worked out, which
 // leaves it as printed: one new number among the old ones is worse than none.
-export function buildHeelTargets(sections: any[], index: number, pattern: Gauge, knitter: Gauge, ranges: Map<number, { start: number; end: number }>, context: MatchContext): Array<any> {
+export function buildHeelTargets(sections: WorkingSection[], index: number, pattern: Gauge, knitter: Gauge, ranges: SectionRanges, context: MatchContext): Target[] {
     const heel: HeelTurn | undefined = sections[index]?.heel_turns?.[0];
-    if (!heel || sections.findIndex((s: any) => s.heel_turns?.length && turnStyle(s.heel_turns[0])) !== index) return [];
+    if (!heel || sections.findIndex((s: WorkingSection) => s.heel_turns?.length && turnStyle(s.heel_turns[0]!)) !== index) return [];
 
     // The round the flap is split from, so the heel agrees with the count
     // stamped there.
     const roundCount = heel.heel_stitches + heel.held_stitches;
-    const round = sections.slice(0, index).reverse().find((s: any) => Number(s.stitch_count) === roundCount);
+    const round = sections.slice(0, index).reverse().find((s: WorkingSection) => Number(s.stitch_count) === roundCount);
     if (!round) return [];
     const multiple = Number(round.repeat_multiple ?? 1) || 1;
     const newRound = round.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, roundCount, multiple, round.name ?? "", "stitches");
@@ -918,7 +931,7 @@ export function buildHeelTargets(sections: any[], index: number, pattern: Gauge,
     ]);
     if (!heelPairs) return [];
 
-    const targets: Array<any> = [];
+    const targets: Target[] = [];
     for (const i of new Set([flapSectionIndex(sections, index, heel), index])) {
         targets.push(
             ...heelPairs.map(([from, to]) => fixedTarget(sections, i, from, to, "heel_stitches")),
@@ -938,7 +951,7 @@ export function buildHeelTargets(sections: any[], index: number, pattern: Gauge,
         }
     }
 
-    sections.slice(0, index).forEach((section: any, i: number) => {
+    sections.slice(0, index).forEach((section: WorkingSection, i: number) => {
         const range = ranges.get(i);
         if (!range || Number(section.stitch_count) !== roundCount || section.shaping_phases?.length) return;
         for (const m of context.patternText.slice(range.start, range.end).matchAll(ROUND_REPEAT_REGEX)) {
@@ -960,7 +973,7 @@ export function buildHeelTargets(sections: any[], index: number, pattern: Gauge,
 
     // The gusset runs from the section after the heel through the one whose
     // decreases bring the round back to its original count.
-    const gussetEnd = sections.findIndex((s: any, i: number) => i > index && Number(s.stitch_count) === roundCount);
+    const gussetEnd = sections.findIndex((s: WorkingSection, i: number) => i > index && Number(s.stitch_count) === roundCount);
     const gussetStart = index + 1;
     if (gussetEnd === -1) return targets;
     const isPrinted = (value: number, type: string) => {
@@ -969,7 +982,7 @@ export function buildHeelTargets(sections: any[], index: number, pattern: Gauge,
         }
         return false;
     };
-    const printedTotal = Number(sections[gussetStart].stitch_count);
+    const printedTotal = Number(sections[gussetStart]?.stitch_count);
     for (let extra = 0; extra <= MAX_EXTRA_PICKUP; extra++) {
         const original = gussetFromHeel(heel, extra);
         const replacement = gussetFromHeel(rescaled, extra);
@@ -1020,10 +1033,10 @@ const CENTER_HOLE_REGEX = new RegExp(String.raw`\b(?:knit|k)\s*${SIZE_LIST},?\s*
 
 // The stamp targets for a section's arm holes (see armHoles.ts). Empty for any
 // other section, or if the printed numbers don't add up to its round.
-export function buildArmHoleTargets(sections: any[], index: number, patternSts: number, knitterSts: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext): Array<any> {
+export function buildArmHoleTargets(sections: WorkingSection[], index: number, patternSts: number, knitterSts: number, ranges: SectionRanges, context: MatchContext): Target[] {
     const section = sections[index];
     const range = ranges.get(index);
-    if (!range) return [];
+    if (!section || !range) return [];
     const text = context.patternText.slice(range.start, range.end);
     // The knitter's size in each of a match's size lists.
     const read = (match: RegExpExecArray, group: number): number => {
@@ -1069,10 +1082,10 @@ const ROUND_TOTAL_REGEX = /\bwork\s+round\s+(\d+)\s+a\s+total\s+of\s+([\dX\s,()]
 //   an odd one odd. Otherwise two knit stitches end up side by side.
 // - The flat piece loses two stitches a row, so it ends on a count two at a
 //   time can reach, and the sections that share that count share the new one.
-export function alignRibbedEdges(sections: any[], pattern: Gauge, knitter: Gauge, ranges: Map<number, { start: number; end: number }>, context: MatchContext): any[] {
-    const aligned = sections.map((s: any) => ({ ...s }));
+export function alignRibbedEdges(sections: WorkingSection[], pattern: Gauge, knitter: Gauge, ranges: SectionRanges, context: MatchContext): WorkingSection[] {
+    const aligned = sections.map((s: WorkingSection) => ({ ...s }));
     if (!(pattern.sts > 0 && knitter.sts > 0)) return aligned;
-    const rescaled = (s: any, multiple = Number(s.repeat_multiple ?? 1) || 1) => rescaleCount(pattern.sts, knitter.sts, Number(s.stitch_count), multiple, s.name ?? "", "stitches");
+    const rescaled = (s: WorkingSection, multiple = Number(s.repeat_multiple ?? 1) || 1) => rescaleCount(pattern.sts, knitter.sts, Number(s.stitch_count), multiple, s.name ?? "", "stitches");
 
     for (let i = 1; i < aligned.length; i++) {
         const range = ranges.get(i);
@@ -1082,31 +1095,34 @@ export function alignRibbedEdges(sections: any[], pattern: Gauge, knitter: Gauge
         if (!match || !/\brib/i.test(text)) continue;
         const readList = ([start, end]: [number, number]) => printedNumbers("listed", { start: range.start + start, end: range.start + end }, context)[0] ?? 0;
 
-        const round = Number(aligned[i - 1].stitch_count);
+        const prev = aligned[i - 1]!;
+        const curr = aligned[i]!;
+        const round = Number(prev.stitch_count);
         const edge = readList(match.indices![1]!);
         const left = round - 2 * edge;
-        if (!(edge > 1 && left > 0) || Number(aligned[i].stitch_count) !== left) continue;
-        const newRound = aligned[i - 1].new_stitch_count ?? rescaled(aligned[i - 1]);
-        const newEdge = rescaleCount(pattern.sts, knitter.sts, edge, 2, aligned[i].name ?? "", "edge");
+        if (!(edge > 1 && left > 0) || Number(curr.stitch_count) !== left) continue;
+        const newRound = prev.new_stitch_count ?? rescaled(prev);
+        const newEdge = rescaleCount(pattern.sts, knitter.sts, edge, 2, curr.name ?? "", "edge");
         const newLeft = newRound - 2 * newEdge;
         if (newLeft < 1) continue;
 
-        aligned[i].new_stitch_count = newLeft;
+        curr.new_stitch_count = newLeft;
         // The bind-off starts one stitch sooner, for the increase beside it.
-        aligned[i].fixed_counts = [[edge, newEdge, "listed"], [edge + 1, newEdge + 1, "listed"]];
+        const fixedCounts: Array<[number, number, string]> = [[edge, newEdge, "listed"], [edge + 1, newEdge + 1, "listed"]];
         for (const total of text.matchAll(ROUND_TOTAL_REGEX)) {
             const times = readList(total.indices![2]!);
             const roundsBefore = Number(total[1]) - 1;
             if (!times || !(pattern.rows > 0 && knitter.rows > 0)) continue;
             const newTimes = Math.max(1, Math.round((times + roundsBefore) * knitter.rows / pattern.rows) - roundsBefore);
-            aligned[i].fixed_counts.push([times, newTimes, "heel_repeat"]);
+            fixedCounts.push([times, newTimes, "heel_repeat"]);
         }
+        curr.fixed_counts = fixedCounts;
 
         const next = aligned[i + 1];
         const nextRange = ranges.get(i + 1);
         if (!next || !nextRange || !/\bssk\b[\s\S]*\bk2tog\b/i.test(context.patternText.slice(nextRange.start, nextRange.end))) continue;
-        const flat: any[] = [];
-        for (let j = i + 1; j < aligned.length && Number(aligned[j].stitch_count) === Number(next.stitch_count); j++) flat.push(aligned[j]);
+        const flat: WorkingSection[] = [];
+        for (let j = i + 1; j < aligned.length && Number(aligned[j]!.stitch_count) === Number(next.stitch_count); j++) flat.push(aligned[j]!);
         const largest = Math.max(...flat.map(s => Number(s.repeat_multiple) || 1));
         const newFlat = rescaled(next, largest % 2 === 0 ? largest : largest * 2);
         if (newFlat < newLeft && (newLeft - newFlat) % 2 === 0) flat.forEach(s => { s.new_stitch_count = newFlat; });
@@ -1118,7 +1134,7 @@ export function alignRibbedEdges(sections: any[], pattern: Gauge, knitter: Gauge
 // split into sole and instep, the count it ends on, whole and per needle, and
 // how many more times its decrease round is repeated. Empty for any other
 // section, or a toe that can't be worked out.
-export function buildToeTargets(sections: any[], index: number, pattern: Gauge, knitter: Gauge, ranges: Map<number, { start: number; end: number }>, context: MatchContext): Array<any> {
+export function buildToeTargets(sections: WorkingSection[], index: number, pattern: Gauge, knitter: Gauge, ranges: SectionRanges, context: MatchContext): Target[] {
     const ends = toeEnds(sections, index, pattern, knitter);
     if (!ends) return [];
     const { start, end, newStart, newEnd } = ends;
@@ -1148,10 +1164,10 @@ export function buildToeTargets(sections: any[], index: number, pattern: Gauge, 
 // Where a toe worked down from the round before it starts and ends, before
 // and after; null for any other section, a toe-up toe (nothing before it to
 // start from) or a toe that can't be worked out.
-function toeEnds(sections: any[], index: number, pattern: Gauge, knitter: Gauge): { start: number; end: number; newStart: number; newEnd: number } | null {
+function toeEnds(sections: WorkingSection[], index: number, pattern: Gauge, knitter: Gauge): { start: number; end: number; newStart: number; newEnd: number } | null {
     const section = sections[index];
-    if (!/\btoe\b/i.test(section?.name ?? "")) return null;
-    const round = sections.slice(0, index).reverse().find((s: any) => Number(s.stitch_count) > 0);
+    if (!section || !/\btoe\b/i.test(section.name ?? "")) return null;
+    const round = sections.slice(0, index).reverse().find((s: WorkingSection) => Number(s.stitch_count) > 0);
     if (!round) return null;
     const start = Number(round.stitch_count);
     const end = Number(section.stitch_count);
@@ -1179,7 +1195,7 @@ function uniquePairs(pairs: Array<[number, number]>): Array<[number, number]> | 
 // sections and text items are tracked completely separately. Shared by
 // stampPattern and the fine-tuning dataset builder
 // (scripts/build_finetune_dataset.mjs), which doesn't stamp anything.
-export async function extractPatternText(pdfBuffer: Buffer): Promise<{ patternText: string; pageTextInfoArrays: TextItemInfo[][]; pdf: any }> {
+export async function extractPatternText(pdfBuffer: Buffer): Promise<{ patternText: string; pageTextInfoArrays: TextItemInfo[][]; pdf: PDFDocumentProxy }> {
     const require = createRequire(import.meta.url);
     const pdfjsDistPath = require.resolve("pdfjs-dist");
     const fontDataPath = path.join(path.resolve(pdfjsDistPath, "../../standard_fonts"), "/");
@@ -1203,7 +1219,7 @@ export async function extractPatternText(pdfBuffer: Buffer): Promise<{ patternTe
         let prevEnd: number | null = null;
         let prevY: number | null = null;
 
-        textContent.items.forEach((item: any) => {
+        textContent.items.forEach((item: TextItem | TextMarkedContent) => {
             // pageItemInfos is later indexed positionally by idx against a
             // *second*, independently-fetched textContent.items array (the
             // stamping pass in stampPattern
@@ -1376,11 +1392,15 @@ export interface MissedOnPage extends MissedNumber {
 // and extractStampDiagnostics, from parsePattern() — which lets the test
 // runner stamp a PDF from the exact parse its diagnostics describe, instead
 // of a second LLM call that may disagree with the first.
-function checkParse(patternResults: any) {
-    if (!patternResults || !patternResults.sections || !Array.isArray(patternResults.sections.sections)) {
+function checkParse(patternResults: unknown): ParseInput {
+    if (!patternResults || typeof patternResults !== "object" || !("sections" in patternResults)) {
         throw new Error("Invalid parser output: missing sections");
     }
-    return patternResults;
+    const candidate = patternResults as { sections?: { sections?: unknown } };
+    if (!candidate.sections || !Array.isArray(candidate.sections.sections)) {
+        throw new Error("Invalid parser output: missing sections");
+    }
+    return patternResults as ParseInput;
 }
 
 // The row_count rule: a section's row_count is a row/round number printed in
@@ -1395,7 +1415,7 @@ function checkParse(patternResults: any) {
 // doesn't change; the parse just stops recording numbers that do nothing,
 // so saved parses, the accuracy score and the fine-tuning data all follow
 // the rule. Safe to apply more than once.
-export function keepOnlyPrintedRowCounts(parsed: any, patternText: string, preferredSize: string = "3") {
+export function keepOnlyPrintedRowCounts<T extends ParseInput>(parsed: T, patternText: string, preferredSize: string = "3"): T {
     const sections = parsed.sections.sections;
     const ranges = computeSectionRanges(patternText, sections);
     const context = buildMatchContext(patternText, preferredSize);
@@ -1403,12 +1423,12 @@ export function keepOnlyPrintedRowCounts(parsed: any, patternText: string, prefe
         ...parsed,
         sections: {
             ...parsed.sections,
-            sections: sections.map((s: any, i: number) => isPrintedInRange(Number(s.row_count), "rows", ranges.get(i), context) ? s : { ...s, row_count: 0 }),
+            sections: sections.map((s: WorkingSection, i: number) => isPrintedInRange(Number(s.row_count), "rows", ranges.get(i), context) ? s : { ...s, row_count: 0 }),
         },
     };
 }
 
-function prepareParse(parsed: any, patternText: string, preferredSize: string) {
+function prepareParse(parsed: unknown, patternText: string, preferredSize: string) {
     return keepOnlyPrintedRowCounts(checkParse(parsed), patternText, preferredSize);
 }
 
@@ -1438,7 +1458,7 @@ export async function checkPreferredSize(pdfBuffer: Buffer, preferredSize: strin
 
 // Where a target's number is in a text item, or -1. One with a known offset is
 // only ever there; the rest are searched for within their section.
-function findTargetIndex(target: any, str: string, itemOffset: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext): number {
+function findTargetIndex(target: Target, str: string, itemOffset: number, ranges: SectionRanges, context: MatchContext): number {
     const numberText = String(target.numStsPtrn);
     if (target.offset !== undefined) {
         const index = target.offset - itemOffset;
@@ -1452,7 +1472,7 @@ function findTargetIndex(target: any, str: string, itemOffset: number, ranges: M
 }
 
 interface ItemStamp {
-    target: any;
+    target: Target;
     index: number;
     rescaled: number;
 }
@@ -1460,8 +1480,8 @@ interface ItemStamp {
 // The new numbers for one text item, at most one per place. A section's plain
 // stitch and row counts are only a guess at which number is meant, so anything
 // worked out for that number in particular (arm holes, shaping, a yoke) wins.
-export function findItemStamps(targets: any[], str: string, itemOffset: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext): ItemStamp[] {
-    const isPlainCount = (target: any) => target.type === "stitches" || target.type === "rows";
+export function findItemStamps(targets: Target[], str: string, itemOffset: number, ranges: SectionRanges, context: MatchContext): ItemStamp[] {
+    const isPlainCount = (target: Target) => target.type === "stitches" || target.type === "rows";
     const stamps = new Map<number, ItemStamp>();
     for (const target of [...targets.filter(t => !isPlainCount(t)), ...targets.filter(isPlainCount)]) {
         const index = findTargetIndex(target, str, itemOffset, ranges, context);
@@ -1506,11 +1526,11 @@ export function findWordItems(items: TextItemInfo[], offset: number, length: num
 
 // Every adjustment that makes one section's numbers agree with another's. Later
 // ones build on the counts earlier ones settle.
-function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaugeRow: number, ranges: Map<number, { start: number; end: number }>, context: MatchContext, textItems: TextItemInfo[][]): { sectionList: any[]; placedTargets: any[]; extraLetters: number[]; notes: YokeNote[]; settled: Array<{ start: number; end: number }>; leftAsPrinted: number[] } {
+function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knitterGaugeRow: number, ranges: SectionRanges, context: MatchContext, textItems: TextItemInfo[][]): { sectionList: WorkingSection[]; placedTargets: PlacedTarget[]; extraLetters: number[]; notes: YokeNote[]; settled: Range[]; leftAsPrinted: number[] } {
     const pattern = { sts: Number(patternResults.stitches_per_4in || 0), rows: Number(patternResults.rows_per_4in || 0) };
     const knitter = { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) };
     // A toe-up sock is read here rather than in findYoke(): it isn't a yoke.
-    const yoke = findYoke(context, patternResults.sections.sections.map((s: any) => Number(s.stitch_count)), pattern, knitter) ?? readToeUpSock(context, pattern, knitter);
+    const yoke = findYoke(context, patternResults.sections.sections.map((s: WorkingSection) => Number(s.stitch_count)), pattern, knitter) ?? readToeUpSock(context, pattern, knitter);
     // The whole size list goes with each number: in "2 (3, 3, 4)" the other 3 is
     // another size's.
     const takenLists = new Set(yoke?.placed.map(count => context.slots.get(count.offset)?.listStart));
@@ -1538,7 +1558,7 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         for (const at of [total.offset, ...mentions]) context.taken!.add(at);
         return false;
     });
-    const sections = patternResults.sections.sections.map((s: any, i: number) => {
+    const sections = patternResults.sections.sections.map((s: WorkingSection, i: number) => {
         const count = yoke?.counts.get(Number(s.stitch_count));
         const within = yoke?.countsWithin;
         const range = ranges.get(i);
@@ -1549,7 +1569,7 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
             ranges.set(i, { ...range, end: Math.min(range.end, within.end) });
         }
         return { ...s, new_stitch_count: count };
-    }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
+    }).map((s: WorkingSection, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
     // Lists of parts and their mentions, without the numbers the yoke, a cuff
     // panel or a spelled repeat takes.
     const notParts = new Set([
@@ -1568,7 +1588,7 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
     };
     const panel = findCuffPanel(context, castOn => {
         // Or if the parse has that wrong, another that's worked on the same round.
-        const round = castOnSection(castOn) ?? sectionList.find((s: any) => Number(s?.stitch_count) === castOn.value);
+        const round = castOnSection(castOn) ?? sectionList.find((s: WorkingSection) => Number(s?.stitch_count) === castOn.value);
         return round && (round.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, castOn.value, Number(round.repeat_multiple ?? 1) || 1, round.name ?? "", "stitches"));
     });
     // The heel can have the same numbers, and a range that covers the cuff, so
@@ -1595,26 +1615,32 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
     const parts = rescalePartCounts(context, sectionList, ranges, pattern, knitter, partRuns, notParts);
     takeRanges([...parts.taken, ...underarms.shared]);
     const partOffsets = new Set(parts.placed.map(({ offset }) => offset));
-    const placedTargets = [...(yoke?.placed ?? []), ...panel, ...parts.placed, ...underarms.placed.filter(({ offset }) => !partOffsets.has(offset)), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
+    const placedTargets: PlacedTarget[] = [...(yoke?.placed ?? []), ...panel, ...parts.placed, ...underarms.placed.filter(({ offset }) => !partOffsets.has(offset)), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: panelNames.get(offset) ?? ((index !== undefined && sectionList[index]?.name) || "yoke"), sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
     });
     return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken, ...underarms.taken, ...underarms.shared], leftAsPrinted: yoke?.leftAsPrinted ?? [] };
 }
 
-export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any) {
+export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput) {
     return (await stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parsed)).pdfBytes;
 }
 
 // The numbers extractAndStamp draws, without the PDF.
-export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any) {
+export async function extractStampDiagnostics(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput) {
     return (await stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parsed)).stamps;
+}
+
+interface Candidate {
+    layout: StampLayout;
+    baselineY: number;
+    stsRescaled: string;
 }
 
 // The stamped PDF, with a list of everything drawn on it for the scripts that
 // check the stamps. `keepAllRows` is for a page with no room for a note that
 // says to leave some out.
-export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any, keepAllRows: boolean = false): Promise<StampedPattern> {
+export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput, keepAllRows: boolean = false): Promise<StampedPattern> {
     const pdfDoc = await PDFDocument.load(pdfBuffer);
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const measureChar = (fontSize: number) => fallbackWidth(text => font.widthOfTextAtSize(text, fontSize));
@@ -1649,7 +1675,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const rowCnt = patternResults.rows_per_4in;
         if (stsCnt === 0 && rowCnt === 0) continue;
 
-        const gaugeInfoSts = sectionList.map((s: any, index: number) => ({
+        const gaugeInfoSts = sectionList.map((s: WorkingSection, index: number) => ({
             ptrnCnt: Number(stsCnt || 0),
             knitterCnt: Number(knitterGaugeSts || 0),
             numStsPtrn: Number(s.stitch_count ?? 0),
@@ -1660,7 +1686,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             precomputedRescaled: s.new_stitch_count
         }));
 
-        const gaugeInfoRows = sectionList.map((s: any, index: number) => ({
+        const gaugeInfoRows = sectionList.map((s: WorkingSection, index: number) => ({
             ptrnCnt: Number(rowCnt || 0),
             knitterCnt: Number(knitterGaugeRow || 0),
             numStsPtrn: Number(s.row_count ?? 0),
@@ -1670,28 +1696,28 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             type: "rows"
         }));
 
-        const gaugeInfoShaping = sectionList.flatMap((s: any, index: number) =>
+        const gaugeInfoShaping = sectionList.flatMap((s: WorkingSection, index: number) =>
             buildShapingTargets(s, index, Number(stsCnt || 0), Number(knitterGaugeSts || 0), Number(rowCnt || 0), Number(knitterGaugeRow || 0))
         );
 
         // A heel and gusset's own targets replace those sections' other ones.
-        const gaugeInfoHeel = sectionList.flatMap((_: any, index: number) =>
+        const gaugeInfoHeel = sectionList.flatMap((_: WorkingSection, index: number) =>
             buildHeelTargets(sectionList, index, { sts: Number(stsCnt || 0), rows: Number(rowCnt || 0) }, { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) }, rangeByIndex, matchContext)
         );
-        const gaugeInfoToe = sectionList.flatMap((_: any, index: number) =>
+        const gaugeInfoToe = sectionList.flatMap((_: WorkingSection, index: number) =>
             buildToeTargets(sectionList, index, { sts: Number(stsCnt || 0), rows: Number(rowCnt || 0) }, { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) }, rangeByIndex, matchContext)
         );
-        const gaugeInfoArmHoles = sectionList.flatMap((_: any, index: number) =>
+        const gaugeInfoArmHoles = sectionList.flatMap((_: WorkingSection, index: number) =>
             buildArmHoleTargets(sectionList, index, Number(stsCnt || 0), Number(knitterGaugeSts || 0), rangeByIndex, matchContext)
         );
-        const gaugeInfoFixed = sectionList.flatMap((s: any, index: number) =>
+        const gaugeInfoFixed = sectionList.flatMap((s: WorkingSection, index: number) =>
             (s.fixed_counts ?? []).map(([from, to, type]: [number, number, string]) => fixedTarget(sectionList, index, from, to, type))
         );
         const gaugeInfoArray = [...gaugeInfoSts, ...gaugeInfoRows, ...gaugeInfoShaping]
-            .filter((entry: any) => !sectionList[entry.sectionIndex]?.heel_turns?.length && !gaugeInfoHeel.some((heel: any) => heel.sectionIndex === entry.sectionIndex && heel.type.startsWith("heel_")))
+            .filter((entry: Target) => !sectionList[entry.sectionIndex]?.heel_turns?.length && !gaugeInfoHeel.some((heel: Target) => heel.sectionIndex === entry.sectionIndex && heel.type.startsWith("heel_")))
             // A toe replaces its section's stitch count, and its shaping if the
             // toe's repeats were worked out.
-            .filter((entry: any) => entry.type === "rows" || !gaugeInfoToe.some((toe: any) => toe.sectionIndex === entry.sectionIndex && (entry.type === "stitches" || toe.type === "heel_repeat")))
+            .filter((entry: Target) => entry.type === "rows" || !gaugeInfoToe.some((toe: Target) => toe.sectionIndex === entry.sectionIndex && (entry.type === "stitches" || toe.type === "heel_repeat")))
             .concat(gaugeInfoHeel, gaugeInfoToe, gaugeInfoArmHoles, gaugeInfoFixed, placedTargets);
 
         // Drop targets that can't be searched for reliably: a repeat
@@ -1703,7 +1729,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         // This also naturally drops shaping targets for sections with no
         // periodic shaping (buildShapingTargets() returns [] for an empty
         // shaping_phases array).
-        const filteredGaugeInfo = gaugeInfoArray.filter((entry: any) =>
+        const filteredGaugeInfo = gaugeInfoArray.filter((entry: Target) =>
             entry.repeatMultiple !== 0 &&
             (Math.abs(entry.numStsPtrn) > 1 || entry.offset !== undefined) &&
             !Number.isNaN(entry.numStsPtrn) &&
@@ -1718,11 +1744,11 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         // one of our target numbers as a whole number and falls within that
         // number's own section's character range, and work out where its
         // replacement goes. Drawing happens in a second pass.
-        const candidates: Array<any> = [];
+        const candidates: Candidate[] = [];
         const { widths: glyphWidths, drawn } = await readGlyphs(page);
-        const repeats = new Map(spacesDrawn(textContent.items.map((item: any) => item.str ?? ""), drawn).map((spaces, i) => [textContent.items[i], spaces]));
+        const repeats = new Map(spacesDrawn(textContent.items.map(item => "str" in item ? item.str : ""), drawn).map((spaces, i) => [textContent.items[i], spaces]));
 
-        textContent.items.forEach((item: any, idx: number) => {
+        textContent.items.forEach((item: TextItem | TextMarkedContent, idx: number) => {
             const itemInfo = pageItemInfos[idx];
             if (!itemInfo) return;
             if (!("str" in item)) return;
@@ -1776,12 +1802,12 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         // Numbers placed by offset can be split over two text items ("nine" +
         // "teen", or "7" + "6, 81)"), so they're laid out across both.
         const measureWord = (offset: number, length: number) => {
-            const parts = (findWordItems(pageItemInfos, offset, length) ?? []).map(idx => ({ item: textContent.items[idx] as any, start: pageItemInfos[idx]!.offset }));
+            const parts = (findWordItems(pageItemInfos, offset, length) ?? []).map(idx => ({ item: textContent.items[idx] as TextItem, start: pageItemInfos[idx]!.offset }));
             const first = parts[0];
             if (!first) return null;
             const fontSize = Math.hypot(first.item.transform[0], first.item.transform[1]) || 10;
-            const str = parts.map((p: any) => p.item.str).join("");
-            const edges = parts.flatMap(({ item }: any, i: number) => {
+            const str = parts.map(p => p.item.str).join("");
+            const edges = parts.flatMap(({ item }, i) => {
                 const own = characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), measureChar(fontSize), repeats.get(item));
                 return (i === parts.length - 1 ? own : own.slice(0, -1)).map(x => x + item.transform[4] - first.item.transform[4]);
             });
@@ -1838,16 +1864,19 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             currentPage.drawText(String(stsRescaled), { x: layout.textX + (stampDx || 0), y: baselineY, size: layout.fontSize, font, color: rgb(1, 0, 0) });
         }
 
-        const textBoxes = textContent.items.map((item: any) => ({
-            x: item.transform?.[4] ?? 0,
-            y: item.transform?.[5] ?? 0,
-            width: item.str?.trim() ? item.width : 0,
-            size: Math.hypot(item.transform?.[0] ?? 0, item.transform?.[1] ?? 0) || 10
-        }));
+        const textBoxes = textContent.items.map(item => {
+            const hasStr = "str" in item;
+            return {
+                x: hasStr ? item.transform?.[4] ?? 0 : 0,
+                y: hasStr ? item.transform?.[5] ?? 0 : 0,
+                width: hasStr && item.str.trim() ? item.width : 0,
+                size: hasStr ? Math.hypot(item.transform?.[0] ?? 0, item.transform?.[1] ?? 0) || 10 : 10
+            };
+        });
         for (const note of notes) {
-            const index = textContent.items.findIndex((item: any, i: number) => {
+            const index = textContent.items.findIndex((item, i) => {
                 const start = pageItemInfos[i]?.offset ?? -1;
-                return start >= 0 && note.offset >= start && note.offset < start + (item.str?.length ?? 0);
+                return "str" in item && start >= 0 && note.offset >= start && note.offset < start + item.str.length;
             });
             const anchor = textBoxes[index];
             if (!anchor) continue;
@@ -1865,11 +1894,11 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     }
 
     const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
-    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse, true);
+    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, patternResults, true);
     // In a stretch that was worked out as a whole, a number that isn't placed was
     // left alone on purpose, unless it didn't add up. One that was placed should
     // have been stamped.
-    const placedOffsets = new Set(placedTargets.map((target: any) => target.offset));
+    const placedOffsets = new Set(placedTargets.map((target: Target) => target.offset));
     const isKept = (offset: number) => !placedOffsets.has(offset) && !leftAsPrinted.includes(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
     const patternGauge = { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) };
     const knitterGauge = { sts: knitterGaugeSts, rows: knitterGaugeRow };

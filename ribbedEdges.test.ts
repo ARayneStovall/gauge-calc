@@ -19,8 +19,8 @@ function align(size: number, sts: number, rows: number, left: number = SIZES[siz
     const section = (stitch_count: number, repeat_multiple: number) => ({ name: "x", stitch_count, repeat_multiple });
     const ranges = new Map([[1, { start: 0, end: RIBBING.length }], [2, { start: RIBBING.length, end: TEXT.length }]]);
     const s = alignRibbedEdges([section(round, 1), section(left, 2), section(back, 1), section(back, 2)], { sts: 18, rows: 24 }, { sts, rows }, ranges, context);
-    const counts = (s[1].fixed_counts ?? []).map((c: any[]) => c[1]);
-    return { edge: counts[0], last: counts[1], times: counts[2], left: s[1].new_stitch_count, back: s[2].new_stitch_count, backRib: s[3].new_stitch_count };
+    const counts = (s[1]!.fixed_counts ?? []).map(c => c[1]);
+    return { edge: counts[0], last: counts[1], times: counts[2], left: s[1]!.new_stitch_count, back: s[2]!.new_stitch_count, backRib: s[3]!.new_stitch_count };
 }
 
 test("size S matches the approved table", () => {
@@ -39,8 +39,8 @@ test("edges keep the rib going and the back can be reached two stitches at a tim
     SIZES.forEach(([, edge], size) => {
         for (let sts = 12; sts <= 30; sts++) {
             const r = align(size, sts, 24);
-            assert.equal(r.edge % 2, edge % 2, `size ${size} at ${sts}`);
-            if (r.back !== undefined) assert.equal((r.left - r.back) % 2, 0, `size ${size} at ${sts}`);
+            assert.equal(r.edge! % 2, edge % 2, `size ${size} at ${sts}`);
+            if (r.back !== undefined) assert.equal((r.left! - r.back) % 2, 0, `size ${size} at ${sts}`);
             assert.equal(r.back, r.backRib);
         }
     });

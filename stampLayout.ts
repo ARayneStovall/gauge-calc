@@ -1,6 +1,7 @@
 // Works out where on the page a number sits and how its replacement fits in
 // the same space. Everything is in PDF points along the text's baseline.
 import { OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { PDFPageProxy } from "pdfjs-dist";
 
 // Width of each character in each of a page's fonts, in thousandths of the
 // font size. Read from the glyphs the page draws, so it's the PDF's own font
@@ -9,7 +10,7 @@ import { OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 export type GlyphWidths = Map<string, Map<string, number>>;
 
 // `drawn` is everything the page draws, in order, with any double spaces.
-export async function readGlyphs(page: any): Promise<{ widths: GlyphWidths; drawn: string }> {
+export async function readGlyphs(page: PDFPageProxy): Promise<{ widths: GlyphWidths; drawn: string }> {
     const widths: GlyphWidths = new Map();
     let drawn = "";
     const operators = await page.getOperatorList();
