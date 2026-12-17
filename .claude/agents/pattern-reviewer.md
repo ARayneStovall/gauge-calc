@@ -52,7 +52,7 @@ There's no PDF-to-image tool on this Mac besides `sips`, which only converts a f
 
 ### Comparing worked out with drawn
 
-- Worked out: call `findYoke(context, [], patternGauge, knitterGauge)` from `yoke.js`, with gauges as `{ sts, rows }`. The context is `{ patternText, slots: findSizeListSlots(patternText), resolved: resolveSizePosition(patternText, size) }`, from `matchRules.js` and `resolveSize.js`. It returns `placed` (each with `offset`, `from` and `to`) and `notes` (each with `offset` and `text`). If it returns nothing, no module took the pattern at that gauge, so say so and skip it.
+- Worked out: call `findYoke(context, [], patternGauge, knitterGauge)` from `dist/patterns/yoke.js`, with gauges as `{ sts, rows }`. The context is `{ patternText, slots: findSizeListSlots(patternText), resolved: resolveSizePosition(patternText, size) }`, from `dist/rules/matchRules.js` and `dist/rules/resolveSize.js`. It returns `placed` (each with `offset`, `from` and `to`) and `notes` (each with `offset` and `text`). If it returns nothing, no module took the pattern at that gauge, so say so and skip it.
 - Drawn: call `stampPattern` as in "Making page images", with a fresh `structuredClone` of the parse each time. One saved parse of the pattern will do for every size here.
 - Numbers: wherever `to` differs from `from`, there should be a stamp whose `numberOffset` equals the `offset` and whose `rescaledNumber` equals `to`.
 - Notes: each one should be in the drawn `notes`, with the same `offset` and `text`.
