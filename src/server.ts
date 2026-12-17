@@ -1,7 +1,7 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { checkPreferredSize, describeResults, InsufficientPatternTextError, stampPattern, readPatternSizes, UnknownSizeError } from "./pipeline/extractStampText.js";
-import { checkKnittingPattern, CrochetPatternError } from "./pipeline/patternCheck.js";
+import { CrochetPatternError } from "./pipeline/patternCheck.js";
 import cors from "cors";
 import multer from "multer";
 // Uploaded files are buffered fully into memory (see extractAndStamp), so an
@@ -57,7 +57,6 @@ app.post("/api/sizes", upload.single("pdf"), async function (req, res) {
         return;
     }
     try {
-        await checkKnittingPattern(req.file.buffer);
         res.json({ sizes: await readPatternSizes(req.file.buffer) });
     } catch (error) {
         const message = isRefusal(error) ? error.message : UNREADABLE_PDF[(error as Error)?.name];
@@ -118,7 +117,6 @@ app.post("/api/rescale", upload.single("pdf"), async function (req, res) {
             sendProblem(req, res, 422, { message: "Enter your stitches and rows per 4 inches. Both need to be more than 0." });
             return;
         }
-        await checkKnittingPattern(req.file.buffer);
         await checkPreferredSize(req.file.buffer, preferredSize);
         // Only a pattern without a size list gets this far with no size.
         const stamped = await stampPattern(req.file.buffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize || "3");
@@ -129,15 +127,12 @@ app.post("/api/rescale", upload.single("pdf"), async function (req, res) {
         res.set("Content-Type", "application/pdf");
         res.send(stamped.pdfBytes);
     } catch (error) {
-        if (error instanceof UnknownSizeError) {
+        // Expected answers, not failures, so they aren't logged as errors.
+        if (error instanceof UnknownSizeError || isRefusal(error)) {
             sendProblem(req, res, 422, error);
             return;
         }
         console.error("Error processing pattern:", error);
-        if (isRefusal(error)) {
-            sendProblem(req, res, 422, error);
-            return;
-        }
         // The LLM provider being overloaded (503) or rate-limited (429) is
         // temporary and not the user's fault, but it used to surface as the
         // same generic 500 as a real bug. These have already been retried

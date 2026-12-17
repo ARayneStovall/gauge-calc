@@ -35,7 +35,7 @@ The 486 unit tests run on every pull request. For a change that shouldn't move a
 - **The missed-number check only covers size lists.** A number printed once for every size ("work 20 rounds") isn't checked. Its suggestions scale one number at a time, so they may not add up with the numbers around them.
 - **Rare stamping slips.** A count repeated in the designer's own worked-out math can be stamped twice, the white box can clip a bracket pressed against a number, and italic text can leave a sliver of the old number.
 - **Parsing isn't deterministic.** Gemini (`gemini-3.5-flash-lite`, temperature 0) can return different values, or drop a section, between identical calls. `npm run test:patterns -- --repeat N` shows how consistent one pattern is.
-- **Knitting only, and only PDFs with text.** The site refuses a crochet pattern (`patternCheck.ts`: crochet stitches like sc and dc outnumber knitting words; a knitting pattern with a crochet edging still goes through) and a scanned PDF with no text to read, with a message saying why. A toe-up sock's cast-on is only rescaled in its own module.
+- **Knitting only, and only PDFs with text.** The site refuses a crochet pattern (`patternCheck.ts`: crochet stitches like sc and dc outnumber knitting words, or it's Tunisian crochet; a knitting pattern with a crochet edging still goes through) and a scanned PDF with no text to read, with a message saying why. A toe-up sock's cast-on is only rescaled in its own module.
 
 ## Stack
 

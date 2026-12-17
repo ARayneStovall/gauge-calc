@@ -4,6 +4,7 @@ import { resolveSizePosition, sizesToChooseFrom } from "../rules/resolveSize.js"
 import { extractPatternText } from "./pdfText.js";
 import { isPrintedInRange } from "./printedNumbers.js";
 import { computeSectionRanges } from "./sectionRanges.js";
+import { refuseCrochet } from "./patternCheck.js";
 
 // Thrown when a PDF yields too little (or no) extracted text to plausibly
 // contain real pattern instructions — most commonly a scanned/image-only PDF
@@ -122,17 +123,22 @@ export async function parsePattern(pdfBuffer: Buffer, preferredSize: string = "3
 }
 
 // The pattern's sizes, for the website to offer, or null if it has no size list
-// that can be read. Doesn't call the LLM.
+// that can be read. Doesn't call the LLM. Refuses a PDF with no text or a
+// crochet pattern, so the website can say so as soon as a file is chosen.
 export async function readPatternSizes(pdfBuffer: Buffer): Promise<string[] | null> {
     const { patternText } = await extractPatternText(pdfBuffer);
     if (patternText.trim().length < MIN_PATTERN_TEXT_LENGTH) throw new InsufficientPatternTextError(NO_TEXT_MESSAGE);
+    refuseCrochet(patternText);
     return sizesToChooseFrom(patternText, "");
 }
 
 // Checks the size before the pattern is sent to the LLM, so a wrong one is
 // quick to fix. Passes when the pattern has no size list to check against.
+// Refuses a PDF with no text or a crochet pattern first, like readPatternSizes.
 export async function checkPreferredSize(pdfBuffer: Buffer, preferredSize: string): Promise<void> {
     const { patternText } = await extractPatternText(pdfBuffer);
+    if (patternText.trim().length < MIN_PATTERN_TEXT_LENGTH) throw new InsufficientPatternTextError(NO_TEXT_MESSAGE);
+    refuseCrochet(patternText);
     const sizes = sizesToChooseFrom(patternText, preferredSize);
     if (sizes) throw new UnknownSizeError(sizes);
 }

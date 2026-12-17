@@ -2,8 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { InsufficientPatternTextError } from "./parse.js";
-import { checkKnittingPattern, CrochetPatternError, isCrochetPattern } from "./patternCheck.js";
+import { checkPreferredSize, InsufficientPatternTextError, readPatternSizes } from "./parse.js";
+import { CrochetPatternError, isCrochetPattern } from "./patternCheck.js";
 
 const CROCHET_ROUNDS = Array.from({ length: 6 }, (_, i) =>
     `Rnd ${i + 2}: ch 1, sc in first st, *dc in next 2 sts, hdc in next st, sc in next st; rep from * around, sl st to first sc.`).join(" ");
@@ -58,16 +58,59 @@ async function pdfWith(text: string): Promise<Buffer> {
     return Buffer.from(await doc.save());
 }
 
-test("checkKnittingPattern refuses a crochet PDF", async () => {
-    await assert.rejects(checkKnittingPattern(await pdfWith(CROCHET_ROUNDS)), CrochetPatternError);
+test("crochet written with counts, endings and post stitches is refused", () => {
+    const rounds = Array.from({ length: 5 }, (_, i) =>
+        `Rnd ${i + 2}: ch3, *sc2tog, FPdc around next st, BLsc in next 2 sts, dc3tog; rep from * around, SLST to top of ch3.`).join(" ");
+    assert.equal(isCrochetPattern(rounds), true);
 });
 
-test("checkKnittingPattern refuses a PDF with no text, like a scan", async () => {
+test("crochet in UK terms is refused", () => {
+    const rounds = Array.from({ length: 5 }, (_, i) =>
+        `Round ${i + 2}: ch3 (counts as first tr), 2 tr in next st, *htr in next 2 sts, dtr in next st; rep from * to end, slst to join.`).join(" ");
+    assert.equal(isCrochetPattern(rounds), true);
+});
+
+test("a knitting pattern written in k, kfb, m1 and yo keeps its crochet finish", () => {
+    const rows = Array.from({ length: 4 }, (_, i) =>
+        `Row ${i + 1}: K to end. Inc row: kfb, m1l, k to last st, m1r, yo, k1tbl. Next row: P to end.`).join(" ");
+    const finish = "Finishing: with a crochet hook, work around the neck: ch 1, sc in each st around, sl st to first sc. " +
+        "Picot rnd: ch 1, *sc in next 2 sts, ch 3, sl st in first ch; rep from * around, sl st to first sc. " +
+        "Ties (make 2): ch 50, sc in 2nd ch from hook and in each ch to end. Fasten off. Sew one tie to each side, dc to join. " +
+        "Armholes: ch 1, sc in each st around, sl st to first sc; ch 1, sc in each sc around, sl st to join.";
+    assert.ok((finish.match(/\b(?:sc|dc|ch|sl st)\b/gi)?.length ?? 0) >= 20, "the finish has enough crochet words to count");
+    assert.equal(isCrochetPattern(rows + " " + finish), false);
+});
+
+test("Tunisian crochet is refused", () => {
+    const rows = "Ch 30. Row 1: Tunisian simple stitch (Tss) in each st, return pass. Row 2: Tunisian knit stitch (Tks) in each st. " +
+        "Row 3: Tks in each st, return pass. Rows 4-40: work in Tunisian knit stitch. Bind off in Tunisian knit stitch.";
+    assert.equal(isCrochetPattern(rows), true);
+});
+
+test("a colorwork pattern with DC for dark color is kept", () => {
+    const rounds = "Abbreviations: DC = dark color, LC = light color. " + Array.from({ length: 25 }, (_, i) =>
+        `Rnd ${i + 1}: *k2 DC, k1 LC; rep from * around.`).join(" ");
+    assert.equal(isCrochetPattern(rounds), false);
+});
+
+// The website reads sizes as soon as a file is chosen, then checks the size
+// before recalculating. Both refuse, from text they've already read.
+test("reading sizes and checking the size refuse a crochet PDF", async () => {
+    const pdf = await pdfWith(CROCHET_ROUNDS);
+    await assert.rejects(readPatternSizes(pdf), CrochetPatternError);
+    await assert.rejects(checkPreferredSize(pdf, "M"), CrochetPatternError);
+});
+
+test("reading sizes and checking the size refuse a PDF with no text, like a scan", async () => {
     const doc = await PDFDocument.create();
     doc.addPage([612, 792]);
-    await assert.rejects(checkKnittingPattern(Buffer.from(await doc.save())), InsufficientPatternTextError);
+    const pdf = Buffer.from(await doc.save());
+    await assert.rejects(readPatternSizes(pdf), InsufficientPatternTextError);
+    await assert.rejects(checkPreferredSize(pdf, "M"), InsufficientPatternTextError);
 });
 
-test("checkKnittingPattern passes a knitting PDF with a crochet edging", async () => {
-    await checkKnittingPattern(await pdfWith(KNITTING_ROWS + " " + EDGING));
+test("a knitting PDF with a crochet edging gets through both", async () => {
+    const pdf = await pdfWith(KNITTING_ROWS + " " + EDGING);
+    assert.equal(await readPatternSizes(pdf), null);
+    await checkPreferredSize(pdf, "");
 });
