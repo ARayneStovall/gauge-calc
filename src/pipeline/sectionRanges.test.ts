@@ -1,9 +1,9 @@
 // Where each section's text starts and ends (computeSectionRanges in
-// extractStampText.ts). Cases are taken from real sample-pattern text. Run
+// sectionRanges.ts). Cases are taken from real sample-pattern text. Run
 // with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeSectionRanges } from "./extractStampText.js";
+import { computeSectionRanges } from "./sectionRanges.js";
 
 function section(name: string, source_quote: string) {
     return { name, source_quote, stitch_count: 0, repeat_multiple: 1, row_count: 0, row_repeat_multiple: 1, shaping_phases: [] };

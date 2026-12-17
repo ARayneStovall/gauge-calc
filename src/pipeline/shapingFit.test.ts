@@ -4,7 +4,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fitShaping, ordinal, type ShapingPhaseIn } from "../rules/rescale.js";
-import { alignShapingEnds, buildShapingTargets, findItemStamps, fitSectionShaping, spacingNote as mixNoteFor, stampedText } from "./extractStampText.js";
+import { alignShapingEnds, buildShapingTargets, fitSectionShaping, spacingNote as mixNoteFor } from "./shaping.js";
+import { findItemStamps, stampedText } from "./itemStamps.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 
 const phase = (over: Partial<ShapingPhaseIn>): ShapingPhaseIn => ({

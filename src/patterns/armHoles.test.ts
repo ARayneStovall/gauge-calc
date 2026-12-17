@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { addsUp, rescaleArmHoles } from "./armHoles.js";
-import { buildArmHoleTargets } from "../pipeline/extractStampText.js";
+import { buildArmHoleTargets } from "./armHoles.js";
 import { findSizeListSlots, isAcceptableMatch, type MatchContext } from "../rules/matchRules.js";
 
 // Edinburgh Seamless Dog Sweater.

@@ -1,7 +1,7 @@
 // Shaping that starts from the section before it. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alignShaping, buildShapingTargets } from "./extractStampText.js";
+import { alignShaping, buildShapingTargets } from "./shaping.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 import type { WorkingSection } from "../types.js";
 

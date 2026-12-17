@@ -5,7 +5,7 @@ import { resolveSizePosition, findSizeSubsetClauses, type ResolvedSize } from ".
 // providers can never drift apart on schema or prompt wording — every
 // extraction-quality fix (size resolution, swatch exclusion,
 // checkpoint-selection, etc.) lives in exactly one place and benefits
-// whichever provider is actually wired up in extractStampText.ts.
+// whichever provider is actually wired up in pipeline/parse.ts.
 export const GaugeSchema = z.object({
     stitches_per_4in: z.number(),
     rows_per_4in: z.number(),
