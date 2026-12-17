@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { findWordItems } from "./extractStampText.js";
+import { findWordItems } from "./pdfText.js";
 
 const item = (text: string, offset: number, y = 100) => ({ text, offset, y });
 
