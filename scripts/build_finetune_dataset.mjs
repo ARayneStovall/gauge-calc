@@ -1,7 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
-import { sampleDir } from "./sampleDir.mjs";
+import { requireSampleDir, sampleDir } from "./sampleDir.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
@@ -111,7 +111,7 @@ async function run() {
   const opts = parseArgs();
   const config = await loadConfig(opts.configPath);
 
-  const allFiles = (await fs.readdir(sampleDir)).filter(f => f.toLowerCase().endsWith(".pdf"));
+  const allFiles = (await fs.readdir(requireSampleDir())).filter(f => f.toLowerCase().endsWith(".pdf"));
   // Defaults to every sample PDF, not test.config.json's "files" list — that
   // config is scoped to whatever run_test.mjs is currently focused on
   // testing, which is often a single pattern, not the full dataset corpus.

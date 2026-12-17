@@ -3,7 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { runsAtSize, savedSizes } from "../dist/scoring/savedParses.js";
 import { differencesFrom, draftStampKey, followMovedEntries, parseStampKey, shortError } from "../dist/scoring/stampScore.js";
-import { sampleDir } from "./sampleDir.mjs";
+import { requireSampleDir, sampleDir } from "./sampleDir.mjs";
 
 // Drafts a stamp key: every number that gets changed on one pattern's PDF, for
 // one size and gauge, for you to check. npm run score compares stamps with it.
@@ -42,7 +42,7 @@ function parseArgs() {
 async function main() {
   const opts = parseArgs();
   const wanted = opts.file.toLowerCase();
-  const pdfs = (await fs.readdir(sampleDir)).filter(n => n.endsWith(".pdf"));
+  const pdfs = (await fs.readdir(requireSampleDir())).filter(n => n.endsWith(".pdf"));
   // A whole name wins, since it can be part of another one.
   const exact = pdfs.filter(n => [n, n.replace(/\.pdf$/, "")].some(name => name.toLowerCase() === wanted));
   const matches = exact.length ? exact : pdfs.filter(n => n.toLowerCase().includes(wanted));

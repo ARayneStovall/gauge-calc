@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import path from "path";
 import { fileURLToPath } from "url";
 import { extractStampDiagnostics, extractAndStamp, parsePattern } from "../dist/pipeline/extractStampText.js";
-import { sampleDir } from "./sampleDir.mjs";
+import { requireSampleDir, sampleDir } from "./sampleDir.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
@@ -214,6 +214,7 @@ async function run() {
   // Each invocation gets its own dated folder (every file tested in this
   // run shares it), so successive test runs build up a history in
   // testRuns/ instead of overwriting each other.
+  requireSampleDir();
   const runName = await nextRunFolderName(testRunsDir);
   const runDir = path.join(testRunsDir, runName);
   await fs.mkdir(runDir, { recursive: true });
