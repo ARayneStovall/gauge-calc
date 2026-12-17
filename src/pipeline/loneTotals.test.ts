@@ -41,6 +41,15 @@ test("repeats that are the same in every size leave the total a fixed distance f
     assert.equal(relation?.repeats, null);
 });
 
+test("a repeat count that's the same in every size isn't taken as repeats", () => {
+    // "2 (2, 2, 2, 2) times" fits with any number of stitches per repeat, so
+    // the total is the start and a fixed number more, not 40 fewer a repeat.
+    const relation = findRelation(list([120, 124, 128, 132, 136]), [[list([88, 92, 96, 100, 104])]], [[list([2, 2, 2, 2, 2])]]);
+    assert.ok(relation?.start);
+    assert.equal(relation?.repeats, null);
+    assert.equal(relation?.perRepeat, 0);
+});
+
 test("no relation where two different starts would do, or with too few sizes", () => {
     assert.equal(findRelation(list([20, 30, 40, 50]), [[list([10, 20, 30, 40])], [list([12, 22, 32, 42])]], []), null);
     assert.equal(findRelation(list([20, 30, 40]), [[list([10, 20, 30])]], [[list([1, 2, 3])]]), null);
@@ -93,4 +102,24 @@ test("a section that casts on its own stitches starts from them", () => {
     // 7 + 2 x 28 = 63, the nearest to 59 at 26 for 24 (63.9) it can reach.
     assert.deepEqual(result.placed.at(-1), { offset: at("26)"), from: 26, to: 28, canBeZero: true });
     assert.equal(sections[1]!.new_stitch_count, 63);
+});
+
+test("a list an earlier section left as printed doesn't start a later one", () => {
+    // The back's total doesn't add up, so it stays 118. The front adds to it,
+    // but can't be rescaled from a 118 the page keeps, or settle the back's count.
+    const text = BACK.replace("78 (86, 94, 110, 118)", "79 (86, 94, 110, 118)") + " FRONT Work as for Back. Next row (RS): K2, m1R, k until 2 sts remain, m1L, k2. 2 sts inc’d. Repeat this row another 3 (4, 5, 6, 7) times. 85 (94, 104, 122, 132) sts.";
+    const sections = [{ name: "Back", stitch_count: 118, row_count: 0, shaping_phases: [] }, { name: "Front", stitch_count: 132, row_count: 0, shaping_phases: [] }] as WorkingSection[];
+    const { result, at } = run(text, sections);
+    assert.equal(sections[0]!.new_stitch_count, undefined);
+    assert.equal(sections[1]!.new_stitch_count, undefined);
+    assert.deepEqual(result.leftAsPrinted, [at("118)"), at("132)")]);
+    assert.deepEqual(result.placed, []);
+});
+
+test("the stitch pattern's repeat is kept only where that keeps the total near the gauge's", () => {
+    // A repeat of 7: totals that keep it are 111 and 139, 17 and 11 from
+    // 127.8, so the nearest, 127, is taken.
+    const sections = [{ name: "Back", stitch_count: 118, row_count: 0, shaping_phases: [], repeat_multiple: 7 }] as WorkingSection[];
+    run(BACK, sections);
+    assert.equal(sections[0]!.new_stitch_count, 127);
 });
