@@ -6,10 +6,10 @@ import { formatStampMistakes, formatStampReport, parseStampKey, scoreStampRuns, 
 import { hasSampleDir, missingMessage, sampleDir } from "./sampleDir.mjs";
 
 // Scores the parser against the hand-reviewed answer key in
-// finetuneData/raw/ (every file with "reviewed": true). Unlike
+// evalData/raw/ (every file with "reviewed": true). Unlike
 // test:patterns, which only checks whether repeat runs agree with each
 // other, this checks whether a parse is actually *right*, so prompt,
-// model, fine-tuning or retrieval changes can be compared by one number.
+// model or retrieval changes can be compared by one number.
 //
 //   npm run score                         parse every reviewed pattern once and score it
 //   npm run score -- --repeat 3           parse each 3 times (the LLM isn't deterministic)
@@ -18,14 +18,14 @@ import { hasSampleDir, missingMessage, sampleDir } from "./sampleDir.mjs";
 //                                         re-score saved parses without calling the LLM
 //                                         (a testRuns/ folder works too)
 //
-// It also stamps each pattern that has a stamp key in finetuneData/stamps/ (see
+// It also stamps each pattern that has a stamp key in evalData/stamps/ (see
 // build_stamp_key.mjs) and scores the numbers on the PDF. That's reported
 // separately: a parse can be mostly right and still leave numbers unstamped.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
-const answerKeyDir = path.join(repoRoot, "finetuneData", "raw");
-const stampKeyDir = path.join(repoRoot, "finetuneData", "stamps");
+const answerKeyDir = path.join(repoRoot, "evalData", "raw");
+const stampKeyDir = path.join(repoRoot, "evalData", "stamps");
 const scoreRunsDir = path.join(repoRoot, "scoreRuns");
 
 // What gets compared. Shaping phases aren't scored: the answer key was
@@ -54,7 +54,7 @@ function parseArgs() {
 
 // promptingGemini.js builds its client when it's first imported, so the key
 // has to be in process.env before then (same approach as
-// build_finetune_dataset.mjs).
+// build_eval_dataset.mjs).
 async function loadDotEnv() {
   let raw;
   try {

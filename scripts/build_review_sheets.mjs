@@ -4,8 +4,8 @@ import { fileURLToPath } from "url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
-const rawDir = path.join(repoRoot, "finetuneData", "raw");
-const reviewDir = path.join(repoRoot, "finetuneData", "review");
+const rawDir = path.join(repoRoot, "evalData", "raw");
+const reviewDir = path.join(repoRoot, "evalData", "review");
 
 function parseArgs() {
   const argv = process.argv.slice(2);
@@ -48,7 +48,7 @@ function renderSheet(record) {
   lines.push("");
   lines.push(`Overall gauge: ${output.stitches_per_4in} sts / ${output.rows_per_4in} rows per 4in. Top-level stitch_count: ${output.stitch_count}.`);
   lines.push("");
-  lines.push("Review checklist (fix directly in the matching .json in finetuneData/raw/, then set \"reviewed\": true there):");
+  lines.push("Review checklist (fix directly in the matching .json in evalData/raw/, then set \"reviewed\": true there):");
   lines.push("- [ ] Every section heading below is a real heading in the PDF, copied verbatim (not paraphrased)");
   lines.push("- [ ] No real heading from the PDF is missing from this list");
   lines.push("- [ ] No section here is hallucinated / doesn't correspond to a real heading");
@@ -109,13 +109,13 @@ async function run() {
     console.log(`Wrote ${path.relative(repoRoot, path.join(reviewDir, outName))}${ungroundedCount > 0 ? ` (${ungroundedCount} quote(s) not found verbatim — check first)` : ""}`);
   }
 
-  const indexLines = ["# Fine-tune dataset review status", ""];
+  const indexLines = ["# Answer key review status", ""];
   for (const row of indexRows) {
     indexLines.push(`- [${row.reviewed ? "x" : " "}] ${row.file} (size ${row.sizeLabel}, ${row.sectionCount} sections${row.ungroundedCount > 0 ? `, ⚠️ ${row.ungroundedCount} ungrounded quote(s)` : ""}) — see ${row.sheet}`);
   }
   await fs.writeFile(path.join(reviewDir, "index.md"), indexLines.join("\n") + "\n");
 
-  console.log(`\n${targets.length} sheet(s) written to finetuneData/review/. ${flaggedCount} file(s) have at least one quote that wasn't found verbatim in the extracted text — start with those. See finetuneData/review/index.md for overall status.`);
+  console.log(`\n${targets.length} sheet(s) written to evalData/review/. ${flaggedCount} file(s) have at least one quote that wasn't found verbatim in the extracted text — start with those. See evalData/review/index.md for overall status.`);
 }
 
 run().catch(err => {

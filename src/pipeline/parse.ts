@@ -94,7 +94,7 @@ function checkParse(patternResults: unknown): ParseInput {
 // range, printed only in another size's slot, or 1 or less (too common a
 // token to search for; see the filter in stampPattern). The stamped PDF
 // doesn't change; the parse just stops recording numbers that do nothing,
-// so saved parses, the accuracy score and the fine-tuning data all follow
+// so saved parses, the accuracy score and the answer keys all follow
 // the rule. Safe to apply more than once.
 export function keepOnlyPrintedRowCounts<T extends ParseInput>(parsed: T, patternText: string, preferredSize: string = "3"): T {
     const sections = parsed.sections.sections;

@@ -13,13 +13,13 @@ import { requireSampleDir, sampleDir } from "./sampleDir.mjs";
 // It stamps from a saved parse made at that size, so there are no LLM calls.
 // Nothing counts until its "approved" is set to true. Running it again only adds
 // to the key: entries already there are never changed or removed, and the old
-// file is copied to finetuneData/stamps/backups/ first. If the pattern's text has
+// file is copied to evalData/stamps/backups/ first. If the pattern's text has
 // shifted since, entries follow their numbers, and any that can't be found go in
 // the key's "lost" list to check again.
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
-const keyDir = path.join(repoRoot, "finetuneData", "stamps");
+const keyDir = path.join(repoRoot, "evalData", "stamps");
 
 function parseArgs() {
   const argv = process.argv.slice(2);

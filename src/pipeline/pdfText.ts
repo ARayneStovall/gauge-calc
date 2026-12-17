@@ -9,8 +9,8 @@ import path from "path";
 // flattened string (pageTextInfoArrays). The offsets are what let a later
 // matching pass scope a number match to the correct section, even though
 // sections and text items are tracked completely separately. Shared by
-// stampPattern and the fine-tuning dataset builder
-// (scripts/build_finetune_dataset.mjs), which doesn't stamp anything.
+// stampPattern and the answer key builder
+// (scripts/build_eval_dataset.mjs), which doesn't stamp anything.
 export async function extractPatternText(pdfBuffer: Buffer): Promise<{ patternText: string; pageTextInfoArrays: TextItemInfo[][]; pdf: PDFDocumentProxy }> {
     const require = createRequire(import.meta.url);
     const pdfjsDistPath = require.resolve("pdfjs-dist");

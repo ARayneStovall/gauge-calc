@@ -12,10 +12,8 @@
     "test:patterns": "node scripts/run_test.mjs",
     "score": "node scripts/score_accuracy.mjs",
     "stamp-key": "node scripts/build_stamp_key.mjs",
-    "finetune:dataset": "node scripts/build_finetune_dataset.mjs",
-    "finetune:review": "node scripts/build_review_sheets.mjs",
-    "finetune:build-tuning-file": "node scripts/build_gemini_tuning_file.mjs",
-    "finetune:submit": "node scripts/submit_gemini_tuning.mjs"
+    "eval:dataset": "node scripts/build_eval_dataset.mjs",
+    "eval:review": "node scripts/build_review_sheets.mjs"
   },
   "keywords": [],
   "author": "",

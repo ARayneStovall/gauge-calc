@@ -5,7 +5,7 @@ import { requireSampleDir, sampleDir } from "./sampleDir.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.join(__dirname, "..");
-const datasetDir = path.join(repoRoot, "finetuneData", "raw");
+const datasetDir = path.join(repoRoot, "evalData", "raw");
 const defaultConfigPath = path.join(repoRoot, "test.config.json");
 
 // promptingGemini.js constructs its GoogleGenAI client at module-load time,
@@ -138,7 +138,7 @@ async function run() {
   const skipped = results.filter(r => r.status === "skipped").length;
   const failed = results.filter(r => r.status === "error").length;
   console.log(`\nDone: ${ok} written, ${skipped} skipped, ${failed} failed. Raw examples in ${path.relative(repoRoot, datasetDir)}/`);
-  console.log(`Each file has "reviewed": false — go through them against the source PDF and flip to true (correcting "output" as needed) before using them for fine-tuning.`);
+  console.log(`Each file has "reviewed": false — go through them against the source PDF and flip to true (correcting "output" as needed) before scoring with them.`);
 }
 
 run().catch(err => {
