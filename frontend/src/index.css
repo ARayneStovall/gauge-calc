@@ -144,6 +144,18 @@ section.about {
   color: var(--text-muted);
 }
 
+/* Focused by the header's How it works link: a ring for the keyboard, none
+   after a mouse click. */
+#how-heading:focus {
+  outline: none;
+}
+
+#how-heading:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
 section.about h2 {
   margin: 0 0 18px;
   font-family: var(--serif);
