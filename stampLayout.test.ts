@@ -1,7 +1,7 @@
 // Placing a new number over an old one. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { characterEdges, layoutStamp, placeInMargin, placeNote, spacesDrawn } from "./stampLayout.js";
+import { characterEdges, fallbackWidth, layoutStamp, placeInMargin, placeNote, spacesDrawn } from "./stampLayout.js";
 
 // A font whose digits are 600 wide, with narrow punctuation.
 const FONT = new Map<string, number>([..."0123456789"].map(d => [d, 600] as [string, number]));
@@ -47,6 +47,28 @@ test("text that's on the page twice gets the spaces of its own line", () => {
 
 test("a character the font has no width for uses the fallback", () => {
     assert.deepEqual(characterEdges("1x", 10, 10, FONT, () => 4), [0, 6, 10]);
+});
+
+test("an emoji is measured once, and its second half takes no width", () => {
+    const asked: string[] = [];
+    const edges = characterEdges("1🧶1", 20, 10, FONT, char => { asked.push(char); return 8; });
+    // "🧶" is two characters in the text, so there are 5 edges for 4.
+    assert.deepEqual(edges, [0, 6, 14, 14, 20]);
+    assert.deepEqual(asked, ["🧶"]);
+});
+
+test("a symbol the drawing font can't measure counts as wide as an M", () => {
+    const measure = (text: string) => {
+        if (/[^\x20-\x7E]/.test(text)) throw new Error(`WinAnsi cannot encode "${text}"`);
+        return text === "M" ? 8 : 5;
+    };
+    assert.equal(fallbackWidth(measure)("♥"), 8);
+    assert.equal(fallbackWidth(measure)("🧶"), 8);
+    assert.equal(fallbackWidth(measure)("x"), 5);
+    // A glyph the PDF couldn't decode is measured as a space.
+    assert.equal(fallbackWidth(text => text === " " ? 3 : 5)("\uFFFD"), 3);
+    // A run with a heart in it now gets its edges.
+    assert.equal(characterEdges("40 sts ♥", 30, 10, FONT, fallbackWidth(measure)).length, 9);
 });
 
 test("the box covers the old number and nothing beside it", () => {

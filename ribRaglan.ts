@@ -1,5 +1,6 @@
 import type { MatchContext } from "./matchRules.js";
 import { Placements, result, type Gauge, type Printed, type YokeNote, type YokeResult } from "./placements.js";
+import { ordinal } from "./rescale.js";
 
 // Sweaters knit top down in k2, p2 rib throughout, like Copper Crest. Each
 // section has to start and end on the right stitch for the rib to run on into
@@ -235,8 +236,6 @@ function readSize(context: MatchContext, position: number): ReadSize | null {
     rest.fill(" ", collarOffset - start, collarOffset - start + String(collarRounds).length);
     return /\d/.test(rest.join("").replace(SAME_AT_ANY_GAUGE, " ")) ? null : { old, lines, everyOffset: everyOffset!, start, end };
 }
-
-const ordinal = (n: number) => `${n}${n % 100 > 10 && n % 100 < 14 ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
 
 export function readRibRaglan(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     const { position, totalSizes } = context.resolved!;
