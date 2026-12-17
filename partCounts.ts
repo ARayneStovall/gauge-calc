@@ -78,7 +78,7 @@ const MOST_TRIES = 20000;
 function partNumbers(context: MatchContext, exclude?: Set<number>): Array<{ offset: number; value: number; listStart: number; listEnd: number }> {
     const { patternText, slots, resolved } = context;
     const found = [];
-    for (const m of patternText.matchAll(/(?<![\d.])\d+(?![\d.])/g)) {
+    for (const m of patternText.matchAll(/(?<![\d.])\d+(?!\d|\.\d)/g)) {
         if (context.taken?.has(m.index) || exclude?.has(m.index)) continue;
         const slot = slots.get(m.index);
         if (slot && !(resolved && slot.length === resolved.totalSizes && slot.slot === resolved.position)) continue;
@@ -251,32 +251,25 @@ function nearestReachable(run: Run, target: number, multiple: number): number | 
     return null;
 }
 
-export interface SettleOptions {
-    // Numbers something else will take (a sock's cuff panel).
-    exclude?: Set<number>;
-    // Whether a section's shaping still reaches its new count.
-    fits?: (section: Section) => boolean;
-}
-
 // Before the shaping is worked out: a section whose count is split into parts
 // starts from a count the parts can make, so the shaping after it adds up too.
+// Not one with shaping of its own: its shaping might not land on that count,
+// and it's split however the shaping ends.
 // A later section worked on one part's stitches ("knit the 72 held sleeve
 // sts") starts from that part's new count, not one rounded on its own. The
 // lists found are the ones rescalePartCounts() then stamps.
-export function settlePartTotals(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, options: SettleOptions = {}): Run[] {
+// `exclude`: numbers something else will take (a sock's cuff panel).
+export function settlePartTotals(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, exclude?: Set<number>): Run[] {
     if (!(pattern.sts > 0 && knitter.sts > 0)) return [];
-    const runs = findRuns(context, sections, ranges, options.exclude);
+    const runs = findRuns(context, sections, ranges, exclude);
     const shaped = (section: Section) => !!section.shaping_phases?.length;
     for (const run of runs) {
         const section = run.section === undefined ? undefined : sections[run.section];
-        if (!section || section.new_stitch_count !== undefined) continue;
+        if (!section || shaped(section) || section.new_stitch_count !== undefined) continue;
         const multiple = Number(section.repeat_multiple ?? 1) || 1;
         const plain = newCount(section, run.sum, pattern, knitter);
         const reachable = plain > 0 ? nearestReachable(run, plain, multiple) : null;
-        if (reachable === null || reachable === plain) continue;
-        section.new_stitch_count = reachable;
-        // Shaping that can't land on it would lose its stamps.
-        if (shaped(section) && !options.fits?.(section)) delete section.new_stitch_count;
+        if (reachable !== null && reachable !== plain) section.new_stitch_count = reachable;
     }
 
     const lists = findPartLists(context, sections, ranges, pattern, knitter, runs);
@@ -291,6 +284,8 @@ export function settlePartTotals(context: MatchContext, sections: Section[], ran
                 const range = ranges.get(index);
                 if (!range || range.start < list.end || range.start >= until || index === list.run.section) return;
                 if (!new RegExp(String.raw`\b${part}`, "i").test(section.name ?? "")) return;
+                // Only a count that keeps its stitch pattern's repeat.
+                if ((to - value) % (Number(section.repeat_multiple ?? 1) || 1) !== 0) return;
                 if (!shaped(section) && Number(section.stitch_count) === value && section.new_stitch_count === undefined) section.new_stitch_count = to;
                 else if (shaped(section) && Number(section.shaping_phases![0]!.start_stitch_count) === value && section.new_start_count === undefined) section.new_start_count = to;
                 else return;
@@ -319,7 +314,16 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
             ? (n: PartNumber) => before.newValues.get(earlier(n)!.offset)! + (n.value - earlier(n)!.value) * (newTotal - before.newTotal) / (sum - before.total)
             : undefined;
         const scaled = scaledTo(numbers, sum, newTotal);
-        const newValues = split(numbers, carried ?? scaled, newTotal) ?? (carried ? split(numbers, scaled, newTotal) : null);
+        let newValues = split(numbers, carried ?? scaled, newTotal) ?? (carried ? split(numbers, scaled, newTotal) : null);
+        // A part a later section was given before the shaping moved the total
+        // keeps that count, and the others take the change; if they can't,
+        // the list stays as printed rather than disagree with that section.
+        const keeps = (n: PartNumber) => !n.fixed && n.parts.length === 1 ? run.given.get(n.parts[0]!) : undefined;
+        if (newValues && numbers.some(n => keeps(n) !== undefined && newValues!.get(n.offset) !== keeps(n))) {
+            const pinned = numbers.map(n => keeps(n) === undefined ? n : { ...n, value: keeps(n)!, fixed: true });
+            const ideal = scaledTo(numbers, sum, newTotal);
+            newValues = split(pinned, n => ideal(numbers.find(o => o.offset === n.offset)!), newTotal);
+        }
         if (!newValues) continue;
         lists.push({
             numbers, total: sum, newTotal, start: total ? Math.min(start, total.listStart) : start, end: total ? Math.max(end, total.listEnd) : end,
@@ -332,7 +336,9 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
 // Later steps that name one of a list's parts with its count: "Place 41 held
 // sleeve stitches", "Place 62 sts of one Sleeve", "knit 64 front stitches",
 // and for the sleeves, "place next 72 sts on hold".
-function findMentions(context: MatchContext, lists: PartList[], taken: Set<number>): PlacedCount[] {
+// Not one inside a section that works those stitches to a count of its own
+// ("knit the 72 held sleeve sts" in an "Arms" section rescaled on its own).
+function findMentions(context: MatchContext, lists: PartList[], taken: Set<number>, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge): PlacedCount[] {
     const text = context.patternText;
     const numbers = partNumbers(context);
     const placed: PlacedCount[] = [];
@@ -354,6 +360,10 @@ function findMentions(context: MatchContext, lists: PartList[], taken: Set<numbe
             // total: the stitches it's worked on are as that section has them.
             const given = list.run.given.get(part);
             if (given !== undefined && given !== to) continue;
+            const within = sections[sectionAt(ranges, n.offset) ?? -1];
+            if (within && Number(within.stitch_count) === n.value && newCount(within, n.value, pattern, knitter) !== to) continue;
+            const start = within?.shaping_phases?.length ? Number(within.shaping_phases[0]!.start_stitch_count) : undefined;
+            if (within && start === n.value && (within.new_start_count ?? rescaleCount(pattern.sts, knitter.sts, start, Number(within.repeat_multiple ?? 1) || 1, within.name ?? "", "shaping-start")) !== to) continue;
             if (to !== n.value) placed.push({ offset: n.offset, from: n.value, to });
         }
     });
@@ -386,7 +396,7 @@ export function rescalePartCounts(context: MatchContext, sections: Section[], ra
         }
     }
     const takenOffsets = new Set(placed.map(p => p.offset));
-    const mentions = findMentions(context, lists, takenOffsets);
+    const mentions = findMentions(context, lists, takenOffsets, sections, ranges, pattern, knitter);
     placed.push(...mentions);
     for (const m of mentions) {
         const slot = context.slots.get(m.offset);

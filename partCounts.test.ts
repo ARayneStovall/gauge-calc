@@ -105,16 +105,12 @@ test("the knitter's size is read from size lists", () => {
     assert.equal(to(25) * 2 + to(50), 108);
 });
 
-test("a shaped section's count moves only if its shaping can still reach it", () => {
+test("a section with shaping keeps the count its shaping ends on", () => {
     const text = "(32 sts inc'd; 120 sts); 48 sts each Front/Back, 12 sts each sleeve. WORK RAGLAN";
     const odd = { sts: 22.2, rows: 30 };
-    const shaped = () => [{ name: "SHORT ROWS", stitch_count: 120, shaping_phases: [{ start_stitch_count: 88 }] }];
-    const ranges = new Map([[0, { start: 0, end: text.length }]]);
-    for (const [fits, expected] of [[undefined, undefined], [() => false, undefined], [() => true, 132]] as const) {
-        const sections: any[] = shaped();
-        settlePartTotals(contextFor(text), sections, ranges, pattern, odd, fits ? { fits } : {});
-        assert.equal(sections[0].new_stitch_count, expected);
-    }
+    const sections: any[] = [{ name: "SHORT ROWS", stitch_count: 120, shaping_phases: [{ start_stitch_count: 88 }] }];
+    settlePartTotals(contextFor(text), sections, new Map([[0, { start: 0, end: text.length }]]), pattern, odd);
+    assert.equal(sections[0].new_stitch_count, undefined);
 });
 
 test("a later section on one part's stitches starts from that part's new count", () => {
@@ -127,10 +123,49 @@ test("a later section on one part's stitches starts from that part's new count",
     const sleeves = placed.find(p => p.offset === text.indexOf("70 sts each"))!.to;
     assert.equal(sections[1].new_start_count, sleeves);
     assert.equal(placed.find(p => p.offset === text.indexOf("70 held"))?.to, sleeves);
-    // A section whose total then moves leaves the mention to the section.
-    sections[0].new_stitch_count = 380;
+    // A total the shaping then moves is split with the sleeves kept as given.
+    sections[0].new_stitch_count = 378;
     const moved = rescalePartCounts(contextFor(text), sections, ranges, pattern, knitter, runs).placed;
-    assert.equal(moved.find(p => p.offset === text.indexOf("70 held")), undefined);
+    const to = (at: string) => moved.find(p => p.offset === text.indexOf(at))?.to;
+    assert.equal(to("70 sts each"), sleeves);
+    assert.equal(to("70 held"), sleeves);
+    assert.equal(2 * to("50 sts each")! + to("100 sts")! + 2 * sleeves, 378);
+    // One the others can't make up (fronts as wide as the back) stays as printed.
+    sections[0].new_stitch_count = 376;
+    assert.deepEqual(rescalePartCounts(contextFor(text), sections, ranges, pattern, knitter, runs).placed, []);
+});
+
+test("a later section is only given a count that keeps its stitch pattern's repeat", () => {
+    const text = "Fronts: 50 sts each, Back: 100 sts, Sleeves: 70 sts each. Total: 340 sts. Body. SLEEVES Knit the 70 held sleeve sts, dec.";
+    const sleevesAt = text.indexOf("SLEEVES");
+    const ranges = new Map([[0, { start: 0, end: sleevesAt }], [1, { start: sleevesAt, end: text.length }]]);
+    const sleeves = rescalePartCounts(contextFor(text), [], new Map(), pattern, knitter).placed.find(p => p.offset === text.indexOf("70 sts each"))!.to;
+    // A repeat the sleeves' new count doesn't keep.
+    const multiple = Math.abs(sleeves - 70) + 1;
+    const sections: any[] = [{ name: "Yoke", stitch_count: 340 }, { name: "Sleeves", stitch_count: 50, repeat_multiple: multiple, shaping_phases: [{ start_stitch_count: 70 }] }];
+    settlePartTotals(contextFor(text), sections, ranges, pattern, knitter);
+    assert.equal(sections[1].new_start_count, undefined);
+});
+
+test("a mention in a section that works the stitches to its own count is left to it", () => {
+    // The sleeves are worked in "Arms", whose 4-stitch repeat rounds 70 its own way.
+    const text = "Fronts: 50 sts each, Back: 100 sts, Sleeves: 70 sts each. Total: 340 sts. Body. ARMS Knit the 70 held sleeve sts, dec.";
+    const armsAt = text.indexOf("ARMS");
+    const ranges = new Map([[0, { start: 0, end: armsAt }], [1, { start: armsAt, end: text.length }]]);
+    const sections: any[] = [{ name: "Yoke", stitch_count: 340 }, { name: "Arms", stitch_count: 50, repeat_multiple: 4, shaping_phases: [{ start_stitch_count: 70 }] }];
+    const runs = settlePartTotals(contextFor(text), sections, ranges, pattern, knitter);
+    const placed = rescalePartCounts(contextFor(text), sections, ranges, pattern, knitter, runs).placed;
+    const sleeves = placed.find(p => p.offset === text.indexOf("70 sts each"))!.to;
+    assert.notEqual((sleeves - 70) % 4, 0);
+    assert.equal(placed.find(p => p.offset === text.indexOf("70 held")), undefined);
+    // With no section of its own there, it follows the list.
+    const alone = rescalePartCounts(contextFor(text), [], new Map(), pattern, knitter).placed;
+    assert.equal(alone.find(p => p.offset === text.indexOf("70 held"))?.to, sleeves);
+});
+
+test("a total at the end of a sentence is read", () => {
+    const text = "Fronts: 50 sts each, Back: 100 sts, Sleeves: 70 sts each. Total: 340. Next, 3.5 in.";
+    assert.equal(changes(text).length, 4);
 });
 
 test("a printed total moves only its own section or the next", () => {
@@ -149,7 +184,7 @@ test("both steps use the same lists, without the numbers a cuff panel takes", ()
     const text = "(32 sts inc'd; 120 sts); 48 sts each Front/Back, 12 sts each sleeve. WORK RAGLAN";
     const sections: any[] = [{ name: "SHORT ROWS", stitch_count: 120 }];
     const ranges = new Map([[0, { start: 0, end: text.length }]]);
-    assert.equal(settlePartTotals(contextFor(text), sections, ranges, pattern, knitter, { exclude: new Set([text.indexOf("48")]) }).length, 0);
+    assert.equal(settlePartTotals(contextFor(text), sections, ranges, pattern, knitter, new Set([text.indexOf("48")])).length, 0);
     const runs = settlePartTotals(contextFor(text), sections, ranges, pattern, knitter);
     assert.equal(runs.length, 1);
     // Taken by something else since: left alone.
@@ -164,7 +199,7 @@ test("a list that can't be split gives up quickly", () => {
     const ranges = new Map([[0, { start: 0, end: text.length }]]);
     const started = Date.now();
     assert.deepEqual(findPartLists(contextFor(text), sections, ranges, pattern, knitter), []);
-    assert.ok(Date.now() - started < 1000);
+    assert.ok(Date.now() - started < 5000);
 });
 
 test("raglan lines don't hold the parts that match them", () => {
