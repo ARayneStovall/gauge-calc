@@ -307,3 +307,53 @@ test("the yoke's shaping is fitted to an even end, its start moved a stitch if n
     assert.equal(to("back stitches. "), front + back + 2 * underarm);
     assert.notEqual(to("back stitches. "), 136);
 });
+
+test("a yoke start moved a stitch comes with a note to make it", () => {
+    const pattern = { sts: 12, rows: 15 }, knitter = { sts: 13, rows: 17 };
+    const { sections, notes } = alignShapingEnds(metropolisSections(), pattern, knitter, metropolisRanges(), metropolisContext(), underarmEndMultiples(metropolisContext(), metropolisSections(), metropolisRanges()));
+    const start = sections[0]!.new_start_count!;
+    const note = notes.find(n => n.offset === metropolisRanges().get(0)!.start);
+    assert.ok(note, "no note at the yoke's start");
+    assert.equal(note.text, `${start > 219 ? "Increase" : "Decrease"} ${Math.abs(start - 219)} st${Math.abs(start - 219) === 1 ? "" : "s"} before you begin this section, from 219 to ${start} sts.`);
+    assert.equal(note.needed, true);
+});
+
+test("a yoke start isn't moved off its stitch pattern", () => {
+    // At 10 sts, 202 in 3s is 169, which 4 at a time never ends even, and
+    // no start 1 or 2 away keeps the 3s.
+    const pattern = { sts: 12, rows: 15 }, knitter = { sts: 10, rows: 17 };
+    const threes = metropolisSections();
+    threes[0].repeat_multiple = 3;
+    const { sections, notes } = alignShapingEnds(threes, pattern, knitter, metropolisRanges(), metropolisContext(), underarmEndMultiples(metropolisContext(), threes, metropolisRanges()));
+    assert.equal(sections[0]!.new_start_count, undefined);
+    assert.ok(!notes.some(n => /before you begin this section/.test(n.text)));
+});
+
+test("a yoke start isn't moved where an earlier section has that count", () => {
+    const text = "Work Round A until there are 202 stitches. " + metropolis;
+    const headings = ["Work Round A", "Work Increase", "Place 41", "BODY Knit"];
+    const starts = headings.map(h => text.indexOf(h));
+    const ranges = new Map(starts.map((start, i) => [i, { start, end: starts[i + 1] ?? text.length }]));
+    const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null, taken: new Set() };
+    const withA = [{ name: "Round A", stitch_count: 202, repeat_multiple: 1, shaping_phases: [] }, ...metropolisSections()];
+    const multiples = underarmEndMultiples(context, withA, ranges);
+    assert.deepEqual([...multiples], [[1, 2]]);
+    const { sections, notes } = alignShapingEnds(withA, { sts: 12, rows: 15 }, { sts: 13, rows: 17 }, ranges, context, multiples);
+    assert.equal(sections[1]!.new_start_count, undefined);
+    assert.ok(!notes.some(n => /before you begin this section/.test(n.text)));
+});
+
+test("a round the underarms can't work out sets no end multiple", () => {
+    const multiplesOf = (text: string, taken: number[] = []) => {
+        const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null, taken: new Set(taken) };
+        const starts = ["Work Increase", "Place 41", "BODY Knit"].map(h => text.indexOf(h));
+        return underarmEndMultiples(context, metropolisSections(), new Map(starts.map((start, i) => [i, { start, end: starts[i + 1] ?? text.length }]))).size;
+    };
+    assert.equal(multiplesOf(metropolis), 1);
+    // Its numbers already stamped by something else.
+    assert.equal(multiplesOf(metropolis, [metropolis.indexOf("41 sleeve")]), 0);
+    // No one underarm cast-on.
+    assert.equal(multiplesOf(metropolis.replace("cast on 4 stitches for underarm, knit remaining", "cast on 5 stitches for underarm, knit remaining")), 0);
+    // No body total printed.
+    assert.equal(multiplesOf(metropolis.replace("136 stitches on needle.", "Join to work in the round.")), 0);
+});
