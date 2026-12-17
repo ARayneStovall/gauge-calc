@@ -412,13 +412,14 @@ function App() {
   // the form from the top; Safari may run that after scrolling, undoing it.
   function showHowItWorks(event: React.MouseEvent<HTMLAnchorElement>) {
     // Cmd-, Ctrl- or Shift-click still opens it in a new tab or window.
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
     const how = document.getElementById('how');
     if (!how) return;
     event.preventDefault();
     how.scrollIntoView();
-    // Where the keyboard goes next, as following the link would.
-    how.focus({ preventScroll: true });
+    // The heading, so a screen reader names where it went and the keyboard
+    // carries on from there, as following the link would.
+    document.getElementById('how-heading')?.focus({ preventScroll: true });
   }
 
   const leaving: Leaving = { onChange: changeSizeOrGauge, onStartAgain: chooseAnotherPattern };
