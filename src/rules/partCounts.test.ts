@@ -262,3 +262,77 @@ test("mentions leave out the numbers something else takes, and unchanged list nu
     assert.ok(!counts.placed.some(p => p.offset === raglan));
     assert.ok(counts.taken.some(r => raglan >= r.start && raglan < r.end));
 });
+
+test("a total a sentence or two before its list counts when it's worded as one", () => {
+    const list = "Distribution of stitches: 30 sts (left front), 1 raglan st, 40 sts (left sleeve), 1 raglan st, 60 sts (back), 1 raglan st, 40 sts (right sleeve), 1 raglan st, 30 sts (right front). Next row:";
+    const text = `Work 20 rows with raglan increases. There are now 204 sts on the needle. The next row is a RS row. ${list}`;
+    assert.deepEqual(changes(text), ["30>33", "40>44", "60>66", "40>44", "30>33", "204>224"]);
+    // Not a count that isn't worded as a total, nor one further back.
+    assert.deepEqual(changes(`Cast on 204 sts. The next row is a RS row. ${list}`), []);
+    assert.deepEqual(changes(`There are now 204 sts on the needle. ${"Knit 1 row. ".repeat(30)}${list}`), []);
+});
+
+test("parts can be for the back, and one raglan stitch between all parts", () => {
+    const each = "Work rounds 1-2 a total of 6 times = 208 sts. The stitch distribution is now: 60 sts for the back/front, 42 sts for each sleeve and 1 raglan-st between all parts. Round 1:";
+    assert.deepEqual(changes(each), ["60>66", "42>46", "208>228"]);
+    const named = "Knit to the end. A total of 160 sts. From here on this is the beginning of the round. The stitch distribution is now 50 sts for the back, 30 sts for the right sleeve, 50 sts for the front and 30 sts for the left sleeve. Knit 1 round.";
+    assert.deepEqual(changes(named), ["50>55", "30>33", "50>55", "30>33", "160>176"]);
+});
+
+test("parts can add up to the count their section's shaping starts from", () => {
+    const text = "The stitch distribution is now 50 sts for the back, 30 sts for the right sleeve, 50 sts for the front and 30 sts for the left sleeve. Knit 1 round.";
+    const sections = [{ name: "Yoke", stitch_count: 304, repeat_multiple: 1, shaping_phases: [{ start_stitch_count: 160, stitches_per_event: 8, event_count: 18, interval_rows: 2 }] }];
+    const ranges = new Map([[0, { start: 0, end: text.length }]]);
+    const context = contextFor(text);
+    const runs = settlePartTotals(context, sections, ranges, pattern, knitter);
+    // The section's own count isn't set from it: its shaping decides that.
+    assert.equal((sections[0] as any).new_stitch_count, undefined);
+    assert.deepEqual(rescalePartCounts(context, sections, ranges, pattern, knitter, runs).placed.map(p => `${p.from}>${p.to}`), ["50>55", "30>33", "50>55", "30>33"]);
+});
+
+test("a list whose total is kept as printed is kept too", () => {
+    const text = "Knit to the end. A total of 160 sts. The stitch distribution is now 50 sts for the back, 30 sts for the right sleeve, 50 sts for the front and 30 sts for the left sleeve.";
+    const context = contextFor(text);
+    const kept = new Set([text.indexOf("160")]);
+    const runs = settlePartTotals(context, [], new Map(), pattern, knitter, undefined, kept);
+    assert.deepEqual(rescalePartCounts(context, [], new Map(), pattern, knitter, runs).placed, []);
+    // Without it, the list changes.
+    assert.equal(rescalePartCounts(context, [], new Map(), pattern, knitter, settlePartTotals(contextFor(text), [], new Map(), pattern, knitter)).placed.length, 5);
+});
+
+// Each change, as "offset:printed>new", from the lists settlePartTotals() finds.
+function placedWith(text: string, sections: any[] = [], ranges = new Map<number, { start: number; end: number }>(), kept?: Set<number>) {
+    const context = contextFor(text);
+    const runs = settlePartTotals(context, sections, ranges, pattern, knitter, undefined, kept);
+    return rescalePartCounts(context, sections, ranges, pattern, knitter, runs).placed.map(p => `${p.offset}:${p.from}>${p.to}`);
+}
+
+const RAGLAN_LIST = "Distribution of stitches: 30 sts (left front), 1 raglan st, 40 sts (left sleeve), 1 raglan st, 60 sts (back), 1 raglan st, 40 sts (right sleeve), 1 raglan st, 30 sts (right front).";
+
+test("a far total belongs to the first list after it, not the next one too", () => {
+    const text = `There are now 204 sts on the needle. ${RAGLAN_LIST} Slip 40 sleeve sts to holder. Then: ${RAGLAN_LIST}`;
+    const placed = placedWith(text);
+    assert.equal(placed.filter(p => p.endsWith(":204>224")).length, 1);
+    // The mention between the lists follows the first list's sleeve.
+    assert.ok(placed.includes(`${text.indexOf("40 sleeve")}:40>44`));
+});
+
+test("a far total has to be in the list's own section", () => {
+    const list = RAGLAN_LIST.replace("Distribution of stitches:", "Parts:").replace("60 sts (back)", "46 sts (back)");
+    // Further back than a total right before its list, which can be the step before's.
+    const text = `Knit to end. = 190 sts. BACK Cast on with the long-tail method and knit 2 rows. ${list}`;
+    const ranges = new Map([[0, { start: 0, end: text.indexOf("BACK") }], [1, { start: text.indexOf("BACK"), end: text.length }]]);
+    assert.deepEqual(placedWith(text, [{ name: "A", stitch_count: 190, repeat_multiple: 4 }, { name: "BACK", stitch_count: 150 }], ranges), []);
+    // In one section, it's the list's total.
+    assert.equal(placedWith(text, [{ name: "A", stitch_count: 190, repeat_multiple: 4 }], new Map([[0, { start: 0, end: text.length }]])).length, 6);
+});
+
+test("only a total kept in the list's own section keeps the list", () => {
+    const text = "YOKE Back: 60 sts, Front: 60 sts, Sleeves: 40 sts each. BODY Join and knit 200 sts.";
+    const ranges = new Map([[0, { start: 0, end: text.indexOf("BODY") }], [1, { start: text.indexOf("BODY"), end: text.length }]]);
+    const sections = () => [{ name: "YOKE", stitch_count: 200 }, { name: "BODY", stitch_count: 200 }];
+    const expected = ["11:60>66", "26:60>66", "43:40>44"];
+    assert.deepEqual(placedWith(text, sections(), ranges, new Set([text.indexOf("200")])), expected);
+    // Kept in the list's own section, it keeps the list.
+    assert.deepEqual(placedWith(text, sections(), new Map([[0, { start: 0, end: text.length }]]), new Set([text.indexOf("200")])), []);
+});
