@@ -5,7 +5,7 @@ import { numberAt, toNumberWordLike } from "../rules/numberWords.js";
 import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "../rules/rowRepeats.js";
 import { findYoke } from "../patterns/yoke.js";
 import { rescalePartCounts, settlePartTotals } from "../rules/partCounts.js";
-import { alignUnderarms } from "../rules/underarm.js";
+import { alignUnderarms, underarmEndMultiples } from "../rules/underarm.js";
 import { readToeUpSock } from "../patterns/toeUpSock.js";
 import { cuffPanelOffsets, findCuffPanel, keepPanelRoundsEven } from "../patterns/cuffPanel.js";
 import { findMissedNumbers, keepSuggestion, wordsAround } from "../rules/missedNumbers.js";
@@ -84,7 +84,8 @@ function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knit
     ]);
     const partRuns = settlePartTotals(context, sections, ranges, pattern, knitter, notParts);
     const sock = keepPanelRoundsEven(alignSock(sections, ranges, context), context);
-    const shaped = alignShapingEnds(alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context), pattern, knitter, ranges, context);
+    // A yoke the underarms split in equal parts ends on a count that splits so.
+    const shaped = alignShapingEnds(alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context), pattern, knitter, ranges, context, underarmEndMultiples(context, sock, ranges, notParts));
     const sectionList = shaped.sections;
     // The cast-on's own section, if the parse has it on the right round.
     const castOnSection = (castOn: Printed) => {

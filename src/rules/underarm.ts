@@ -141,6 +141,59 @@ const gcd = (a: number, b: number): number => b ? gcd(b, a % b) : a;
 const lcm = (a: number, b: number) => a / gcd(a, b) * b;
 const sectionAt = (ranges: Map<number, Range>, offset: number) => [...ranges].find(([, r]) => r.start >= 0 && offset >= r.start && offset < r.end)?.[0];
 
+// The underarm: the cast-on made more than once (any other, a neck closed
+// at the same time, is rescaled on its own), with each group's total and all
+// cast on. None where no one total is made most often.
+function underarmOf(round: Round): { U: number; totals: number[]; CO: number } | undefined {
+    const totals = round.castOns.map(g => sum(g.map(n => n.value)));
+    const counts = new Map<number, number>();
+    totals.forEach(t => counts.set(t, (counts.get(t) ?? 0) + 1));
+    const most = Math.max(...counts.values());
+    const commons = [...counts].filter(([, c]) => c === most);
+    return commons.length === 1 ? { U: commons[0]![0], totals, CO: sum(totals) } : undefined;
+}
+
+// Counts after the round's last cast-on that could be the body's total, each
+// with the round's parts knitted across before it.
+function bodyTotals(context: MatchContext, round: Round, free: (n: Num) => boolean): Array<{ n: Num; knits: Num[] }> {
+    const lastCastOn = round.castOns.at(-1)?.at(-1);
+    if (!lastCastOn) return [];
+    return numbersIn(context, lastCastOn.listEnd, lastCastOn.listEnd + AFTER_REACH)
+        .filter(n => free(n) && !round.knits.some(k => k.offset < n.offset && !free(k)) && STS_AFTER.test(after(context.patternText, n, 20)))
+        .map(n => ({ n, knits: round.knits.filter(k => k.offset < n.offset) }));
+}
+
+// Shaped sections whose end a split round knits across in equal parts ("knit
+// 64 front stitches ... knit remaining 64 back stitches"), and how many parts:
+// their end has to divide the same way at the new gauge, so the shaping is
+// fitted to it. Only where the sleeves held don't change that (as many held
+// as parts, or a multiple), and only for a round alignUnderarms() can work
+// out: its numbers free, one underarm cast-on, and the body's total printed.
+export function underarmEndMultiples(context: MatchContext, sections: Section[], ranges: Map<number, Range>, exclude?: Set<number>): Map<number, number> {
+    const multiples = new Map<number, number>();
+    const free = (n: Num) => !context.taken?.has(n.offset) && !exclude?.has(n.offset);
+    for (const round of findRounds(context, ranges)) {
+        const held = new Set(round.held.map(n => n.value));
+        const values = round.knits.map(n => n.value);
+        const parts = values.length;
+        if (held.size !== 1 || parts < 2 || new Set(values).size !== 1 || round.holds % parts !== 0) continue;
+        if (![...round.held, ...round.castOns.flat()].every(free)) continue;
+        const underarm = underarmOf(round);
+        if (!underarm) continue;
+        const P = sum(values), H = [...held][0]!, nH = round.holds;
+        const totals = bodyTotals(context, round, free);
+        const at = sectionAt(ranges, round.start);
+        for (const index of at === undefined ? [] : [at, at - 1]) {
+            const s = sections[index];
+            const T = Number(s?.stitch_count);
+            if (!s?.shaping_phases?.length || T - nH * H !== P) continue;
+            if (!totals.some(({ n, knits }) => n.value === T - nH * H + underarm.CO && sum(knits.map(k => k.value)) <= T - nH * H)) continue;
+            multiples.set(index, lcm(multiples.get(index) ?? 1, parts));
+        }
+    }
+    return multiples;
+}
+
 // `runs`: the part lists settlePartTotals() found. Where a list counts the
 // stitches before the split, its sleeve part is held to the count chosen here,
 // so rescalePartCounts() splits the rest of the list around it.
@@ -183,24 +236,16 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
         if (H === undefined) continue;
         const nH = round.holds;
 
-        // The underarm is the cast-on made more than once; any other (a neck
-        // closed at the same time) is rescaled on its own.
-        const totals = round.castOns.map(g => sum(g.map(n => n.value)));
-        const counts = new Map<number, number>();
-        totals.forEach(t => counts.set(t, (counts.get(t) ?? 0) + 1));
-        const most = Math.max(...counts.values());
-        const commons = [...counts].filter(([, c]) => c === most);
-        if (commons.length !== 1) continue;
-        const U = commons[0]![0];
+        const underarm = underarmOf(round);
+        if (!underarm) continue;
+        const { U, totals, CO } = underarm;
         const underarms = round.castOns.filter((_, k) => totals[k] === U);
         const others = round.castOns.filter((_, k) => totals[k] !== U);
         // In its pieces, or each piece on its own if too few to go round.
         const otherShares = others.map(g => shareLike(g.map(n => n.value), own(sum(g.map(n => n.value)))) ?? g.map(n => own(n.value)));
         const otherNew = otherShares.map(sum);
-        const CO = sum(totals);
 
         // The body: what was on the needles, less the sleeves, plus the cast-ons.
-        const lastCastOn = round.castOns.at(-1)!.at(-1)!;
         // A yoke with no shaping of its own can move with the rest, as far as
         // its stitch pattern allows.
         type Before = { T: number; newT: number; list?: typeof list; index?: number };
@@ -213,9 +258,7 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
         }
         // The body's parts knitted across on the way, up to its total.
         let body: { before: Before; B: Num; knits: Num[] } | undefined;
-        for (const n of numbersIn(context, lastCastOn.listEnd, lastCastOn.listEnd + AFTER_REACH)) {
-            if (!free(n) || round.knits.some(k => k.offset < n.offset && !free(k)) || !STS_AFTER.test(after(text, n, 20))) continue;
-            const knits = round.knits.filter(k => k.offset < n.offset);
+        for (const { n, knits } of bodyTotals(context, round, free)) {
             const before = befores.find(b => b.T - nH * H + CO === n.value && sum(knits.map(k => k.value)) <= b.T - nH * H);
             if (before) { body = { before, B: n, knits }; break; }
         }
