@@ -2,7 +2,7 @@
 // and gauge filled in.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feedbackLink, type FeedbackForm } from '../src/feedback.ts';
+import { FEEDBACK_FORM, feedbackLink, type FeedbackForm } from '../src/feedback.ts';
 
 const form: FeedbackForm = {
   url: 'https://docs.google.com/forms/d/e/FORM_ID/viewform',
@@ -29,6 +29,20 @@ test('the link opens the form with the pattern, size and gauge filled in', () =>
     'entry.222': 'S',
     'entry.333': '20 sts × 28 rows per 4 in',
   });
+});
+
+test('the real form setting gives a working Google Forms link', () => {
+  // The link is built while the results screen draws, so a broken address
+  // here would blank the knitter's results. Fail here first instead.
+  // (When the form is switched off, there's nothing to check.)
+  if (!FEEDBACK_FORM) return;
+  const link = new URL(feedbackLink(FEEDBACK_FORM, harvest)!);
+  assert.equal(link.origin, 'https://docs.google.com');
+  assert.match(link.pathname, /^\/forms\/d\/e\/[\w-]+\/viewform$/);
+  const { pattern, size, gauge } = FEEDBACK_FORM.fields;
+  for (const id of [pattern, size, gauge]) assert.match(id, /^\d+$/);
+  assert.equal(new Set([pattern, size, gauge]).size, 3);
+  assert.equal(link.searchParams.get(`entry.${pattern}`), 'HARVEST tincanknits');
 });
 
 test('a pattern with no size list leaves the size question empty', () => {
