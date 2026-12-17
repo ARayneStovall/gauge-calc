@@ -2,8 +2,9 @@ import type { PlacedCount, Printed, YokeNote } from "./placements.js";
 import { numberAt, toNumberWordLike } from "./numberWords.js";
 import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "./rowRepeats.js";
 import { findYoke } from "./yoke.js";
+import { rescalePartCounts, settlePartTotals } from "./partCounts.js";
 import { readToeUpSock } from "./toeUpSock.js";
-import { findCuffPanel, keepPanelRoundsEven } from "./cuffPanel.js";
+import { cuffPanelOffsets, findCuffPanel, keepPanelRoundsEven } from "./cuffPanel.js";
 import { findMissedNumbers, keepSuggestion, wordsAround, type MissedNumber } from "./missedNumbers.js";
 import { addsUp, knitBeforeFirstHole, knitToCenterHole, lastStitchesBeforeSecondHole, rescaleArmHoles } from "./armHoles.js";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
@@ -1548,6 +1549,14 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
         }
         return { ...s, new_stitch_count: count };
     }).map((s: any, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
+    // Lists of parts and their mentions, without the numbers the yoke, a cuff
+    // panel or a spelled repeat takes.
+    const notParts = new Set([
+        ...(yoke?.placed ?? []).map(({ offset }) => offset),
+        ...cuffPanelOffsets(context),
+        ...spelled.flatMap(({ word, total, mentions }) => [word.offset, total.offset, ...mentions]),
+    ]);
+    const partRuns = settlePartTotals(context, sections, ranges, pattern, knitter, notParts);
     const sock = keepPanelRoundsEven(alignSock(sections, ranges, context), context);
     const shaped = alignShapingEnds(alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context), pattern, knitter, ranges, context);
     const sectionList = shaped.sections;
@@ -1565,11 +1574,16 @@ function alignSections(patternResults: any, knitterGaugeSts: number, knitterGaug
     // the panel's are taken and named after the cuff, not whatever range they're in.
     const panelNames = new Map(panel.map(({ offset, castOn }) => [offset, castOnSection(castOn)?.name || "cuff"]));
     for (const offset of panelNames.keys()) context.taken!.add(offset);
-    const placedTargets = [...(yoke?.placed ?? []), ...panel, ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
+    // How a total is split between the yoke's parts, and the parts' later mentions.
+    const parts = rescalePartCounts(context, sectionList, ranges, pattern, knitter, partRuns, notParts);
+    for (const { start, end } of parts.taken) {
+        for (const m of context.patternText.slice(start, end).matchAll(/\d+/g)) context.taken!.add(start + m.index);
+    }
+    const placedTargets = [...(yoke?.placed ?? []), ...panel, ...parts.placed, ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: panelNames.get(offset) ?? ((index !== undefined && sectionList[index]?.name) || "yoke"), sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
     });
-    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: yoke?.settled ?? [], leftAsPrinted: yoke?.leftAsPrinted ?? [] };
+    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken], leftAsPrinted: yoke?.leftAsPrinted ?? [] };
 }
 
 export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: any) {
