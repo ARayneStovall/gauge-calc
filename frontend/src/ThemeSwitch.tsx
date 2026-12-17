@@ -4,6 +4,11 @@ type Theme = 'light' | 'dark';
 
 const deviceDark = window.matchMedia('(prefers-color-scheme: dark)');
 
+// The page's background in each mode, for the phone's browser bar. The same
+// two colors are --bg in index.css, and the theme-color tags and the script
+// in index.html: change all four together.
+const BAR_COLORS: Record<Theme, string> = { light: '#f6efe4', dark: '#1a1416' };
+
 // The choice is kept on <html> as data-theme, where index.html puts it back
 // before the page draws. No choice means the device's setting decides.
 function savedChoice(): Theme | null {
@@ -14,6 +19,11 @@ function savedChoice(): Theme | null {
 function save(choice: Theme | null) {
   if (choice) document.documentElement.dataset.theme = choice;
   else delete document.documentElement.dataset.theme;
+  // Each bar color in index.html is for one device setting. A choice
+  // overrides both; no choice puts each back to its own.
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    meta.content = BAR_COLORS[choice ?? (meta.media.includes('dark') ? 'dark' : 'light')];
+  }
   try {
     if (choice) localStorage.setItem('theme', choice);
     else localStorage.removeItem('theme');

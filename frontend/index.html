@@ -5,14 +5,24 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="light dark" />
+    <!-- The page's background in each mode, for the phone's browser bar. The
+         same two colors are --bg in src/index.css, BAR_COLORS in
+         src/ThemeSwitch.tsx and the script below: change all four together. -->
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6efe4" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1a1416" />
     <!-- Light or dark as the knitter last chose with the switch, before the page
-         draws so it doesn't flash. With no choice saved, the device decides. -->
+         draws so it doesn't flash. With no choice saved, the device decides.
+         The phone's browser bar takes the chosen page color too
+         (ThemeSwitch.tsx does the same when the switch is used). -->
     <script>
       try {
         var theme = localStorage.getItem('theme');
-        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+        if (theme === 'light' || theme === 'dark') {
+          document.documentElement.dataset.theme = theme;
+          // Same colors as the theme-color tags above.
+          var bars = document.querySelectorAll('meta[name="theme-color"]');
+          for (var i = 0; i < bars.length; i++) bars[i].content = theme === 'dark' ? '#1a1416' : '#f6efe4';
+        }
       } catch (e) {}
     </script>
     <title>gaugeCalc: Knitting Pattern Gauge Calculator</title>
@@ -56,7 +66,8 @@
     <!-- Plain HTML rather than React, so it's readable before the app loads. -->
     <section class="about" id="how">
       <h2>How to adjust a knitting pattern for your gauge</h2>
-      <ol class="how-steps">
+      <!-- role="list": Safari stops calling it a list once its numbers are styled. -->
+      <ol class="how-steps" role="list">
         <li><strong>Upload your pattern.</strong> It needs to be a PDF with text you can select, not a scan, and no bigger than 20MB.</li>
         <li><strong>Enter your gauge.</strong> Knit a swatch and count your stitches and rows over 4 inches (10 cm). If the pattern comes in more than one size, pick the one you're making.</li>
         <li><strong>Download the new version.</strong> You get the same PDF back, with the new numbers in red over the old ones.</li>
