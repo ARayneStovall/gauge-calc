@@ -33,6 +33,31 @@ export interface MatchContext {
     keepAllRows?: boolean;
 }
 
+// Claiming numbers for one stage, so the stages after it and the general rules
+// leave them alone. alignSections lists who claims what, in order.
+export function claim(context: MatchContext, offsets: Iterable<number>): void {
+    context.taken ??= new Set();
+    for (const offset of offsets) context.taken.add(offset);
+}
+
+// Every number in each stretch of text.
+export function claimRanges(context: MatchContext, ranges: Iterable<{ start: number; end: number }>): void {
+    for (const { start, end } of ranges) {
+        claim(context, [...context.patternText.slice(start, end).matchAll(/\d+/g)].map(m => start + m.index));
+    }
+}
+
+// The whole size list each number is in: in "2 (3, 3, 4)" the other 3 is
+// another size's.
+export function claimSizeLists(context: MatchContext, offsets: Iterable<number>): void {
+    const lists = new Set([...offsets].map(offset => context.slots.get(offset)?.listStart));
+    claim(context, [...context.slots].filter(([, slot]) => lists.has(slot.listStart)).map(([offset]) => offset));
+}
+
+export function isClaimed(context: MatchContext, offset: number): boolean {
+    return context.taken?.has(offset) ?? false;
+}
+
 // A number, a decimal, or an ordinal ("4th" in "every 4th (4th, 6th) round").
 const NUMBER_TOKEN = /\d+(?:\.\d+)?(?:st|nd|rd|th)?/y;
 // Placeholders some patterns use for sizes a value doesn't apply to:
@@ -316,7 +341,7 @@ function isOrdinal(text: string, end: number, numberText: string): boolean {
 
 export function isAcceptableMatch(context: MatchContext, offset: number, numberText: string, type: string): boolean {
     const { patternText, slots, resolved } = context;
-    if (context.taken?.has(offset)) return false;
+    if (isClaimed(context, offset)) return false;
     if (offset < 0 || !isWholeNumberAt(patternText, offset, numberText)) return false;
 
     const slot = slots.get(offset);
