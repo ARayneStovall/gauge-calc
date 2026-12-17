@@ -1,7 +1,8 @@
 // Which new number goes on each number in a run of text. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildShapingTargets, buildToeTargets, computeSectionRanges, findItemStamps } from "./extractStampText.js";
+import { buildShapingTargets, buildToeTargets, findItemStamps } from "./extractStampText.js";
+import { computeSectionRanges } from "./sectionRanges.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 
 const contextFor = (patternText: string, position: number, totalSizes: number): MatchContext =>

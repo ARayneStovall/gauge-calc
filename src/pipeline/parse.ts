@@ -1,8 +1,9 @@
 import type { ParseInput, WorkingSection } from "../types.js";
 import { type MatchContext, findSizeListSlots } from "../rules/matchRules.js";
 import { resolveSizePosition, sizesToChooseFrom } from "../rules/resolveSize.js";
-import { computeSectionRanges, isPrintedInRange } from "./extractStampText.js";
+import { isPrintedInRange } from "./extractStampText.js";
 import { extractPatternText } from "./pdfText.js";
+import { computeSectionRanges } from "./sectionRanges.js";
 
 // Thrown when a PDF yields too little (or no) extracted text to plausibly
 // contain real pattern instructions — most commonly a scanned/image-only PDF
