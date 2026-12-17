@@ -3,7 +3,7 @@
 // own text. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keepOnlyPrintedRowCounts } from "./extractStampText.js";
+import { keepOnlyPrintedRowCounts } from "./parse.js";
 
 function section(name: string, row_count: number, source_quote = "") {
     return { name, stitch_count: 40, repeat_multiple: 1, row_count, row_repeat_multiple: 1, shaping_phases: [], source_quote };
