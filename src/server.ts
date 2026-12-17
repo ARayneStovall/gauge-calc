@@ -1,6 +1,7 @@
 import express from "express";
 import { randomUUID } from "node:crypto";
 import { checkPreferredSize, describeResults, InsufficientPatternTextError, stampPattern, readPatternSizes, UnknownSizeError } from "./pipeline/extractStampText.js";
+import { checkKnittingPattern, CrochetPatternError } from "./pipeline/patternCheck.js";
 import cors from "cors";
 import multer from "multer";
 // Uploaded files are buffered fully into memory (see extractAndStamp), so an
@@ -56,9 +57,10 @@ app.post("/api/sizes", upload.single("pdf"), async function (req, res) {
         return;
     }
     try {
+        await checkKnittingPattern(req.file.buffer);
         res.json({ sizes: await readPatternSizes(req.file.buffer) });
     } catch (error) {
-        const message = error instanceof InsufficientPatternTextError ? error.message : UNREADABLE_PDF[(error as Error)?.name];
+        const message = isRefusal(error) ? error.message : UNREADABLE_PDF[(error as Error)?.name];
         if (message) {
             res.status(422).send(message);
             return;
@@ -90,6 +92,12 @@ function sendWithResults(res: express.Response, pdfBytes: Uint8Array, results: u
     ]));
 }
 
+// A pattern the site won't recalculate (no text to read, or crochet), with a
+// message saying why.
+function isRefusal(error: unknown): error is Error {
+    return error instanceof InsufficientPatternTextError || error instanceof CrochetPatternError;
+}
+
 // A message for the knitter: plain text, or JSON for a page that asks for results.
 function sendProblem(req: express.Request, res: express.Response, status: number, error: { message: string }) {
     if (req.body?.withResults === "1") res.status(status).json({ message: error.message });
@@ -110,6 +118,7 @@ app.post("/api/rescale", upload.single("pdf"), async function (req, res) {
             sendProblem(req, res, 422, { message: "Enter your stitches and rows per 4 inches. Both need to be more than 0." });
             return;
         }
+        await checkKnittingPattern(req.file.buffer);
         await checkPreferredSize(req.file.buffer, preferredSize);
         // Only a pattern without a size list gets this far with no size.
         const stamped = await stampPattern(req.file.buffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize || "3");
@@ -125,7 +134,7 @@ app.post("/api/rescale", upload.single("pdf"), async function (req, res) {
             return;
         }
         console.error("Error processing pattern:", error);
-        if (error instanceof InsufficientPatternTextError) {
+        if (isRefusal(error)) {
             sendProblem(req, res, 422, error);
             return;
         }

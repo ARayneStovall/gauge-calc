@@ -35,7 +35,7 @@ The 486 unit tests run on every pull request. For a change that shouldn't move a
 - **The missed-number check only covers size lists.** A number printed once for every size ("work 20 rounds") isn't checked. Its suggestions scale one number at a time, so they may not add up with the numbers around them.
 - **Rare stamping slips.** A count repeated in the designer's own worked-out math can be stamped twice, the white box can clip a bracket pressed against a number, and italic text can leave a sliver of the old number.
 - **Parsing isn't deterministic.** Gemini (`gemini-3.5-flash-lite`, temperature 0) can return different values, or drop a section, between identical calls. `npm run test:patterns -- --repeat N` shows how consistent one pattern is.
-- **Not supported yet:** crochet patterns, scanned PDFs (no text to read), and rescaling a toe-up sock's cast-on outside its own module.
+- **Knitting only, and only PDFs with text.** The site refuses a crochet pattern (`patternCheck.ts`: crochet stitches like sc and dc outnumber knitting words; a knitting pattern with a crochet edging still goes through) and a scanned PDF with no text to read, with a message saying why. A toe-up sock's cast-on is only rescaled in its own module.
 
 ## Stack
 
@@ -91,6 +91,7 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `extractStampText.ts`: the core pipeline, in order. `alignSections` runs each stage below on the parse, and `stampPattern` draws the new numbers onto the PDF and returns it with a list of every number and note drawn on it. `extractAndStamp` returns just the PDF, and `extractStampDiagnostics` just the numbers. The server and scripts import from here.
 - `pdfText.ts`: reads the PDF's text and where each piece sits on the page.
 - `parse.ts`: sends the text to the LLM, checks the parse, and keeps only row counts the pattern prints. Also reads the pattern's sizes.
+- `patternCheck.ts`: refuses a PDF the site can't recalculate: no text to read (usually a scan), or a crochet pattern.
 - `sectionRanges.ts`: where each section's text starts and ends.
 - `shaping.ts`: periodic shaping in each section, fitted to the new gauge, with its end carried into the sections worked on the same count.
 - `sockTargets.ts`: heel flaps, heel turns, gussets and toes.
