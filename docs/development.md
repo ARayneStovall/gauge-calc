@@ -75,6 +75,10 @@ npm test
 ```
 Builds, then runs every `*.test.ts` with Node's built-in test runner. These cover the deterministic code (rescaling, matching, sizes, layout) with no LLM calls. CI (`.github/workflows/ci.yml`) runs them on every pull request and push to main, along with the frontend's lint, tests and build.
 
+## AI review of pull requests
+
+[PR-Agent](https://github.com/The-PR-Agent/pr-agent) posts a Gemini review on pull requests (`.github/workflows/pr-review.yml`). A PR from a branch of this repo gets one when it's opened. A PR from a fork gets one when the owner or a collaborator comments `/review`, because GitHub doesn't give secrets to fork PRs. Collaborators can also comment `/ask "..."` with a question about the PR. The review rules are in `.pr_agent.toml`, which PR-Agent reads from main only. The key is the `REVIEW_GEMINI_API_KEY` repo secret: a free Google AI Studio key from its own Google project, so reviews never use up the app's quota.
+
 ## Testing against sample patterns
 
 The scripts below run real pattern PDFs through the pipeline outside the UI. The PDFs aren't in this repo: they're published by their designers (most are free to download), and the copyright is theirs. Keep your own copies in a folder named `gaugeCalcPatterns/` beside the main checkout (every worktree finds that one), or name another folder with `SAMPLE_PATTERNS_DIR=...` in `.env`: a full path, one starting with `~`, or one relative to the repo root. The scripts read it through `scripts/sampleDir.mjs`. If it's missing, the scripts that run every pattern (batch, validate, test:patterns, stamp-key, eval:dataset) stop with a message; `npm run score` warns and scores the parses without the stamps, and `inspect_output.mjs` skips each PDF it can't find. The scripts that run every pattern use only the PDFs at the top of the folder (the patterns with a module); `npm run score` also finds an answer key's PDF in a subfolder, such as `unbuilt/`. Outputs go to `output/` and `diagnostics/` (both gitignored).
