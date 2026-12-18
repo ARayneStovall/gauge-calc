@@ -117,3 +117,5 @@ It applies each file in `db/migrations/` once, in name order, and records them i
 The backend is in `src/` and the React page in `frontend/`. `npm test` builds and runs the unit tests with no LLM calls, and CI runs them on every pull request and push to main, along with the frontend's lint, tests and build.
 
 [docs/development.md](docs/development.md) has the rest: what each file in `src/` does, how to run the scripts against sample patterns, and how the accuracy scores are made. To check the accuracy figures above on patterns of your own, see [docs/checking-accuracy.md](docs/checking-accuracy.md).
+
+To help out, see [CONTRIBUTING.md](CONTRIBUTING.md).
