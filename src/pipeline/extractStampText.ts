@@ -178,7 +178,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const patternResults = prepareParse(structuredClone(parse), patternText, preferredSize);
 
     const rangeByIndex = computeSectionRanges(patternText, patternResults.sections.sections);
-    const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows };
+    const sectionStarts = [...rangeByIndex.values()].map(range => range.start).filter(start => start >= 0);
+    const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows, sectionStarts };
     // alignSections cuts some ranges short, and a missed number still needs its section.
     const fullRanges = [...rangeByIndex];
     const { sectionList, placedTargets, extraLetters, notes, settled, leftAsPrinted } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);

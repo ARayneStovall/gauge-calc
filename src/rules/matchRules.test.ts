@@ -125,6 +125,16 @@ test("a shorter list after a heading for some sizes counts at the knitter's plac
     assert.equal(at("16", 7), true);
 });
 
+test("a heading for some sizes ends with its section", () => {
+    const text = "Sizes 1 (2) 3 (4) 5 (6) 7 (8). Body: Sizes - (-) - (-) 5 (6) 7 (8) only Knit 28 (30) 32 (34) sts. Sleeves: Knit 40 (41) 42 (43) 44 (45) 46 (47) sts. For the smallest sizes, knit 50 (52) 54 (56) sts.";
+    const resolved = sizes(7, 8);
+    const ctx = { ...context(text, resolved), partHeadings: findPartHeadings(text, resolved), sectionStarts: [text.indexOf("Body"), text.indexOf("Sleeves")] };
+    assert.equal(isAcceptableMatch(ctx, text.indexOf("32"), "32", "stitches"), true);
+    // 54 is size 3's: the sizes 5-8 part ended with the body.
+    assert.equal(isAcceptableMatch(ctx, text.indexOf("54"), "54", "stitches"), false);
+    assert.equal(isAcceptableMatch({ ...ctx, sectionStarts: [] }, text.indexOf("54"), "54", "stitches"), true);
+});
+
 test("without a resolved size, list slots aren't checked", () => {
     assert.deepEqual(accepted("Cast on 56 (64, 72) stitches.", "64", "stitches", null), [12]);
 });
