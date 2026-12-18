@@ -75,7 +75,7 @@ const OPENING = 150;
 
 // Every size list of counts with a place for every size, in text order. Not
 // lengths ("10.5 (12)"), or a list with a placeholder in the knitter's place.
-function fullSizeLists(context: MatchContext): SizeList[] {
+export function fullSizeLists(context: MatchContext): SizeList[] {
     const { resolved, patternText } = context;
     if (!resolved) return [];
     const lists = new Map<number, SizeList>();

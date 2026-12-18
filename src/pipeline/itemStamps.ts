@@ -40,7 +40,7 @@ interface ItemStamp {
 export function findItemStamps(targets: Target[], str: string, itemOffset: number, ranges: SectionRanges, context: MatchContext): ItemStamp[] {
     const isPlainCount = (target: Target) => target.type === "stitches" || target.type === "rows";
     const stamps = new Map<number, ItemStamp>();
-    for (const target of [...targets.filter(t => !isPlainCount(t)), ...targets.filter(isPlainCount)]) {
+    for (const target of [...targets.filter(t => t.first), ...targets.filter(t => !t.first && !isPlainCount(t)), ...targets.filter(t => !t.first && isPlainCount(t))]) {
         const index = findTargetIndex(target, str, itemOffset, ranges, context);
         if (index === -1 || stamps.has(index)) continue;
         // Shaping targets carry a precomputed value from fitSectionShaping() (it

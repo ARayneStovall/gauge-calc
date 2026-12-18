@@ -278,6 +278,11 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
 const fixedSum = (run: PartNumber[]) => run.filter(n => n.fixed).reduce((s, n) => s + n.weight * n.value, 0);
 const scaledTo = (run: PartNumber[], sum: number, total: number) => (n: PartNumber) => n.value * (total - fixedSum(run)) / (sum - fixedSum(run));
 
+// Whether a list's parts can add up to this total (see repeatSteps.ts).
+export function canSplitTo(run: Run, total: number): boolean {
+    return split(run.numbers, scaledTo(run.numbers, run.sum, total), total) !== null;
+}
+
 // Parts that come in pairs can only add up to an even total, so the total
 // nearest the gauge's that they can make, keeping to the stitch pattern's
 // multiple.
@@ -350,11 +355,11 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
     const lists: PartList[] = [];
     for (const run of runs ?? findRuns(context, sections, ranges)) {
         const { numbers, sum, start, end, total } = run;
-        const newTotal = run.atShapingStart
+        const newTotal = (total && context.stepFixes?.get(total.offset)) || (run.atShapingStart
             ? newStart(sections[run.section!]!, sum, pattern, knitter)
             : run.section !== undefined
             ? newCount(sections[run.section]!, sum, pattern, knitter)
-            : nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches") + shiftAt(context, start), 1);
+            : nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches") + shiftAt(context, start), 1));
         if (!newTotal || !(newTotal > 0)) continue;
         const key = [...new Set(numbers.flatMap(n => n.parts))].sort().join("+");
 

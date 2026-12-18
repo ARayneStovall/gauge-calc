@@ -92,6 +92,8 @@ export interface Target {
     precomputedRescaled?: number | undefined;
     canBeZero?: boolean | undefined;
     offset?: number | undefined;
+    // Wins over every other target at its place (see repeatSteps.ts).
+    first?: boolean | undefined;
 }
 
 // A target placed at an exact offset on the page with a precomputed count.
