@@ -3,7 +3,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { runsAtSize, savedSizes } from "../dist/scoring/savedParses.js";
 import { differencesFrom, draftStampKey, followMovedEntries, parseStampKey, shortError } from "../dist/scoring/stampScore.js";
-import { requireSampleDir, sampleDir } from "./sampleDir.mjs";
+import { listSamplePdfs, sampleDir } from "./sampleDir.mjs";
 
 // Drafts a stamp key: every number that gets changed on one pattern's PDF, for
 // one size and gauge, for you to check. npm run score compares stamps with it.
@@ -42,19 +42,23 @@ function parseArgs() {
 async function main() {
   const opts = parseArgs();
   const wanted = opts.file.toLowerCase();
-  const pdfs = (await fs.readdir(requireSampleDir())).filter(n => n.endsWith(".pdf"));
+  const pdfs = await listSamplePdfs();
   // A whole name wins, since it can be part of another one.
-  const exact = pdfs.filter(n => [n, n.replace(/\.pdf$/, "")].some(name => name.toLowerCase() === wanted));
-  const matches = exact.length ? exact : pdfs.filter(n => n.toLowerCase().includes(wanted));
+  const exact = pdfs.filter(p => {
+    const n = path.basename(p).toLowerCase();
+    return n === wanted || n.replace(/\.pdf$/, "") === wanted;
+  });
+  const matches = exact.length ? exact : pdfs.filter(p => path.basename(p).toLowerCase().includes(wanted));
   if (matches.length !== 1) {
     console.error(matches.length ? `--file matches more than one pattern: ${matches.join(", ")}` : `No pattern in ${sampleDir} matches "${opts.file}".`);
     process.exit(1);
   }
-  const [file] = matches;
+  const [relativePdf] = matches;
+  const file = path.basename(relativePdf);
   const base = file.replace(/\.pdf$/i, "");
   const { checkPreferredSize, extractPatternText, stampPattern } = await import("../dist/pipeline/extractStampText.js");
 
-  const pdf = await fs.readFile(path.join(sampleDir, file));
+  const pdf = await fs.readFile(path.join(sampleDir, relativePdf));
   await checkPreferredSize(pdf, opts.size);
   const from = path.resolve(opts.from);
   const runs = await runsAtSize(from, file, opts.size, await savedSizes(from));

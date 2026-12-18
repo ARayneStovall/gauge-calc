@@ -55,6 +55,30 @@ export async function findSamplePdf(name) {
   return null;
 }
 
+// For interactive name/substring matching, keep subfolder paths so names that
+// occur in multiple locations can be reported rather than silently picked.
+export async function listSamplePdfs() {
+  const dir = requireSampleDir();
+  const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+  const paths = [];
+  const addPdfs = async (items, prefix = "") => {
+    for (const item of items) {
+      if (!/\.pdf$/i.test(item.name)) continue;
+      const relative = path.join(prefix, item.name);
+      if (item.isFile() || (item.isSymbolicLink() && (await fs.promises.stat(path.join(dir, relative)).catch(() => null))?.isFile())) {
+        paths.push(relative);
+      }
+    }
+  };
+  await addPdfs(entries);
+  for (const entry of entries) {
+    if (entry.isDirectory()) {
+      await addPdfs(await fs.promises.readdir(path.join(dir, entry.name), { withFileTypes: true }), entry.name);
+    }
+  }
+  return paths.sort();
+}
+
 export const missingMessage = `No sample pattern folder at ${sampleDir}. Put the pattern PDFs there, or set SAMPLE_PATTERNS_DIR to their folder.`;
 
 // For scripts that list the folder and can't do anything without it. Scripts
