@@ -40,7 +40,7 @@ jobs:
           && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
       )
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
       issues: write
@@ -60,3 +60,7 @@ jobs:
           github_action_config.auto_review: "true"
           github_action_config.auto_describe: "false"
           github_action_config.auto_improve: "false"
+          # Larger models can take over PR-Agent's default 2 minutes to answer.
+          # A timed-out try is retried once, so 10 minutes at most, inside the
+          # job's 15.
+          config.ai_timeout: "300"
