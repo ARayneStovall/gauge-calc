@@ -74,7 +74,7 @@ The frontend (static) and backend (needs a running Node process + your Gemini AP
 
 **Backend — [Render](https://render.com):**
 1. New → Blueprint, connect this repo. Render will read `render.yaml` and set up the build (`npm install --include=dev && npm run build`) and start (`node dist/server.js`) commands automatically.
-2. When prompted for env vars, set `GEMINI_API_KEY` (required) and `FRONTEND_ORIGIN` (optional — the deployed frontend's URL, once you have it, to restrict CORS instead of allowing any origin). When set, CORS also automatically allows any Vercel preview URL for this same project (matched by a `gaugecalculator-*.vercel.app` pattern in `server.ts`) so preview deployments can hit the same shared backend — update that pattern if you rename the Vercel project.
+2. When prompted for env vars, set `GEMINI_API_KEY` (required), `DATABASE_URL` (optional, see "Recording runs") and `FRONTEND_ORIGIN` (optional — the deployed frontend's URL, once you have it, to restrict CORS instead of allowing any origin). When set, CORS also automatically allows any Vercel preview URL for this same project (matched by a `gaugecalculator-*.vercel.app` pattern in `server.ts`) so preview deployments can hit the same shared backend — update that pattern if you rename the Vercel project.
 3. Note the resulting service URL (`https://<name>.onrender.com`) — the frontend needs it.
 
 Free tier caveats: the service spins down after inactivity, so the first request after idle time takes 10–30s to wake up before PDF processing even starts; uploads are also capped at 20MB (`server.ts`), since the whole file is buffered into memory before processing.
@@ -83,6 +83,24 @@ Free tier caveats: the service spins down after inactivity, so the first request
 1. New Project, import this repo, set **Root Directory** to `frontend`. Vercel auto-detects the Vite build.
 2. Add env var `VITE_API_URL` set to the Render backend URL from above.
 3. Deploy. Vite only bakes in vars prefixed `VITE_` at build time, so if you change `VITE_API_URL` later you'll need to redeploy the frontend, not just the backend.
+
+## Recording runs
+
+To find and fix mistakes on real patterns, each recalculation is recorded in Postgres (Neon), one row per upload in the `runs` table (`db/migrations/001_runs.sql`, written by `src/db/runs.ts`). It is optional: without `DATABASE_URL` nothing is recorded, which is how local runs and the unit tests behave.
+
+- **Kept:** the outcome (done, refused, bad gauge, unknown size, overloaded, failed), how long it took, the knitter's gauge and size, a fingerprint of the PDF (its SHA-256 and size, so repeat uploads group together), the LLM used, the counts of changes, missed numbers and notes, and the numbers themselves.
+- **Never kept:** the PDF. A failed run keeps the error's name only, since its message could quote the pattern.
+- **Cleared after 90 days:** the results exactly as the results page got them, which include the pattern's own sentences around each number. `purgeOldText` in `runs.ts` sets that column to null, once on start-up and then daily. The numbers stay.
+
+The site's privacy note says all this too (`frontend/index.html`). Change one, change the other.
+
+To use it, create a Neon project and put its pooled connection string in `.env` as `DATABASE_URL`. Use a development branch, not production. Put the direct (unpooled) one as `DATABASE_URL_UNPOOLED`, then run:
+
+```
+npm run db:migrate
+```
+
+It applies each file in `db/migrations/` once, in name order, and records them in `schema_migrations`. On Render, set `DATABASE_URL` to the production branch's pooled string. CI tests the record against a throwaway Postgres.
 
 ## Project structure
 
@@ -101,6 +119,8 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `sockTargets.ts`: heel flaps, heel turns, gussets and toes.
 - `ribbedEdges.ts`: ribbing worked over the first and last stitches of a round and bound off, and the flat piece decreased from what's left (Edinburgh).
 - `printedNumbers.ts`: small helpers the stages share for finding a number where the pattern prints it.
+- `loneTotals.ts`: a total built from a start and some repeats, when nothing else works it out. The pattern's own size lists show how they're related (total = start + a number + a number x repeats, the same in every size), so the start and repeats follow the gauge and the total lands where they take it. If no relation holds in every size, the total is left as printed and listed as missed.
+- `repeatSteps.ts`: a start, the repeats that change it and the total they make ("Cast on 72 (80) sts ... a total of 18 (20) times ... 396 (440) sts"), worked out together by the same size-list relation, so the repeat count follows its total.
 - `itemStamps.ts`: which piece of text on the page each new number replaces.
 - `results.ts`: the results the server sends back, and `describeResults` for the results page.
 - `stampLayout.ts`: where a new number or note goes on the page.
@@ -136,6 +156,9 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `promptingGemini.ts`: sends pattern text to Gemini and returns structured gauge and section data. `promptingClaude.ts` does the same with Claude (`LLM_PROVIDER=claude`).
 - `promptShared.ts`: the schema and system prompt both use.
 - `loadEnv.ts`: loads `.env`.
+
+**`src/db/`: the run record**
+- `runs.ts`: records each recalculation in Postgres (see "Recording runs"). `db/migrations/` holds the table, applied by `npm run db:migrate`.
 
 **`src/scoring/`: measuring accuracy**
 - `stampScore.ts`: compares what was stamped with a checked stamp key, for `npm run score`.
