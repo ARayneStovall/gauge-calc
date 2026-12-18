@@ -18,7 +18,7 @@ The scripts draft both keys for you. The real work is checking each draft agains
 
 Two things change what a score means:
 
-- **Which patterns you choose.** Patterns in `src/patterns/` have their own module, built while looking at that pattern, so they score close to their best. The honest test is patterns the project hasn't seen. Check your patterns' names against the README's list before you start, and report the two groups separately.
+- **Which patterns you choose.** Patterns in `src/patterns/` have their own module, built while looking at that pattern, so they score close to their best. The honest test is patterns the project hasn't seen. The README's "Project structure" section names the pattern most modules were built from, and the general rules were tuned on other sample patterns too. If you're not sure whether the project has seen a pattern, ask the maintainer, or choose patterns published recently. Report the two groups separately.
 - **Gemini isn't deterministic.** The same pattern can score 60% on one run and 75% on the next. Parse each pattern at least 3 times, and look at the spread across runs before you read anything into a difference of a few points.
 
 ## 1. Set up (about 10 minutes)
