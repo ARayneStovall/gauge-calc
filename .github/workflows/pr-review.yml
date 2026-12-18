@@ -22,9 +22,10 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: ai-review-${{ github.event.pull_request.number || github.event.issue.number }}
-  cancel-in-progress: false
+# No concurrency group: every comment on a PR (bots included) starts a run
+# that the job's "if" then skips, and GitHub keeps only one waiting run per
+# group, so a skipped bot run could cancel a waiting /review. Two reviews of
+# one PR can run side by side; both update the same review comment.
 
 jobs:
   review:

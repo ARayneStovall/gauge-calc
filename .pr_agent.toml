@@ -3,11 +3,14 @@
 # Reference: https://docs.pr-agent.ai/
 
 [config]
-# The model the app itself uses on the free tier.
-model = "gemini/gemini-3.5-flash-lite"
-model_weak = "gemini/gemini-3.5-flash-lite"
-fallback_models = []
-# PR-Agent's built-in list doesn't know this model yet, so give its context size.
+# Free-tier models only (the review key's Google project has no billing).
+# Tested on #112: only gemini-4-helium caught a real bug through PR-Agent;
+# 3.5-flash-lite and 3.5-flash said "No major issues". 3.8-flash is the backup
+# for when helium is busy or out of free quota.
+model = "gemini/gemini-4-helium"
+model_weak = "gemini/gemini-4-helium"
+fallback_models = ["gemini/gemini-3.8-flash"]
+# PR-Agent's built-in list doesn't know helium yet, so give its context size.
 custom_model_max_tokens = 1048576
 # Keep each request well under the free tier's per-minute token limit.
 max_model_tokens = 128000
