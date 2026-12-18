@@ -129,7 +129,7 @@ test("ranges can have any dash, and are listed once when there are two sizes", (
 });
 
 test("a part for some sizes ends with its section, as it does when stamping", () => {
-    const text = "Sizes 1 (2) 3 (4) 5 (6) 7 (8). Body: Sizes - (-) - (-) 5 (6) 7 (8) only Knit 28 (30) 32 (34) sts. Sleeves: For the smallest sizes, knit 50 (52) 54 (56) sts.";
+    const text = "Sizes 1 (2) 3 (4) 5 (6) 7 (8). Body: Sizes - (-) - (-) 5 (6) 7 (8) only Knit 28 (30) 32 (34) sts. Sleeves: Knit 50 (52) 54 (56) sts.";
     const resolved = resolveSizePosition(text, "7");
     const context = { patternText: text, slots: findSizeListSlots(text), resolved, sectionStarts: [text.indexOf("Body"), text.indexOf("Sleeves")] };
     // 54 is size 3's.

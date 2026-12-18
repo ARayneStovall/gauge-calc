@@ -55,7 +55,7 @@ test("is safe to apply twice", () => {
 });
 
 test("zeroes a number in a part for some sizes that ended with its section", () => {
-    const text = "Sizes 1 (2) 3 (4) 5 (6) 7 (8). Body: Sizes - (-) - (-) 5 (6) 7 (8) only Work 28 (30) 32 (34) rows. Sleeves: For the smallest sizes, work 50 (52) 54 (56) rows.";
+    const text = "Sizes 1 (2) 3 (4) 5 (6) 7 (8). Body: Sizes - (-) - (-) 5 (6) 7 (8) only Work 28 (30) 32 (34) rows. Sleeves: Work 50 (52) 54 (56) rows.";
     // 54 is size 3's: the sizes 5-8 part ended with the body.
     assert.deepEqual(rowCounts(text, [section("Body", 32, "Body:"), section("Sleeves", 54, "Sleeves:")], "7"), [32, 0]);
 });

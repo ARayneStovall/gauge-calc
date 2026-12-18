@@ -184,6 +184,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const fullRanges = [...rangeByIndex];
     const { sectionList, placedTargets, extraLetters, notes, settled, leftAsPrinted } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
 
+    const placedOffsets = new Set(placedTargets.map((target: Target) => target.offset));
     const stamps: StampDiagnostic[] = [];
     const stampedNotes: StampedNote[] = [];
 
@@ -326,7 +327,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
                 const originalNumberText = String(target.numStsPtrn);
                 if (substringIndex + originalNumberText.length > str.length) {
                     // Placed numbers split over items are drawn below.
-                    if (target.offset !== undefined) continue;
+                    if (placedOffsets.has(target.offset)) continue;
                     const measured = measureWord(itemInfo.offset + substringIndex, originalNumberText.length);
                     if (!measured) continue;
                     const { str: words, edges, fontSize, from, start, x, y } = measured;
@@ -450,7 +451,6 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     // In a stretch that was worked out as a whole, a number that isn't placed was
     // left alone on purpose, unless it didn't add up. One that was placed should
     // have been stamped.
-    const placedOffsets = new Set(placedTargets.map((target: Target) => target.offset));
     const isKept = (offset: number) => !placedOffsets.has(offset) && !leftAsPrinted.includes(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
     const patternGauge = { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) };
     const knitterGauge = { sts: knitterGaugeSts, rows: knitterGaugeRow };

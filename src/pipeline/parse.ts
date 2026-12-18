@@ -57,7 +57,8 @@ export function buildMatchContext(patternText: string, preferredSize: string): M
         patternText,
         slots: findSizeListSlots(patternText),
         resolved,
-        partHeadings: resolved ? findPartHeadings(patternText, resolved) : []
+        partHeadings: resolved ? findPartHeadings(patternText, resolved) : [],
+        partHeadingsFor: resolved ? { position: resolved.position, totalSizes: resolved.totalSizes } : undefined
     };
 }
 
