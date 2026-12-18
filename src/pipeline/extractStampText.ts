@@ -4,7 +4,7 @@ import type { TextItem, TextMarkedContent } from "pdfjs-dist/types/src/display/a
 import { numberAt, toNumberWordLike } from "../rules/numberWords.js";
 import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "../rules/rowRepeats.js";
 import { findYoke } from "../patterns/yoke.js";
-import { rescalePartCounts, settlePartTotals } from "../rules/partCounts.js";
+import { type Run, canSplitTo, isRunTotal, rescalePartCounts, settlePartTotals } from "../rules/partCounts.js";
 import { alignUnderarms, underarmEndMultiples } from "../rules/underarm.js";
 import { readToeUpSock } from "../patterns/toeUpSock.js";
 import { cuffPanelOffsets, findCuffPanel, keepPanelRoundsEven } from "../patterns/cuffPanel.js";
@@ -24,11 +24,14 @@ import { computeSectionRanges } from "./sectionRanges.js";
 import { alignShaping, alignShapingEnds, buildShapingTargets, fitSectionShaping } from "./shaping.js";
 import { alignSock, buildHeelTargets, buildToeTargets } from "./sockTargets.js";
 import { alignLoneTotals } from "./loneTotals.js";
+import { findRepeatSteps, fixRepeatSteps } from "./repeatSteps.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
 export { describeResults } from "./results.js";
 
 const DEBUG = process.env.DEBUG === "1";
+// How many times a pattern is stamped again to make its repeat steps add up.
+const MOST_STEP_PASSES = 3;
 
 // Every adjustment that makes one section's numbers agree with another's. Later
 // ones build on the counts earlier ones settle.
@@ -54,7 +57,7 @@ const DEBUG = process.env.DEBUG === "1";
 // comes last, and every claim holds it back. notParts is separate: it keeps
 // numbers out of the part lists that are placed but not claimed, like a
 // spelled repeat that can change, or a lone total's start and repeats.
-function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knitterGaugeRow: number, ranges: SectionRanges, context: MatchContext, textItems: TextItemInfo[][]): { sectionList: WorkingSection[]; placedTargets: PlacedTarget[]; extraLetters: number[]; notes: YokeNote[]; settled: Range[]; leftAsPrinted: number[] } {
+function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knitterGaugeRow: number, ranges: SectionRanges, context: MatchContext, textItems: TextItemInfo[][]): { sectionList: WorkingSection[]; placedTargets: PlacedTarget[]; extraLetters: number[]; notes: YokeNote[]; settled: Range[]; leftAsPrinted: number[]; partRuns: Run[] } {
     const pattern = { sts: Number(patternResults.stitches_per_4in || 0), rows: Number(patternResults.rows_per_4in || 0) };
     const knitter = { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) };
     // A toe-up sock is read here rather than in findYoke(): it isn't a yoke.
@@ -140,7 +143,7 @@ function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knit
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: panelNames.get(offset) ?? ((index !== undefined && sectionList[index]?.name) || "yoke"), sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
     });
-    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken, ...underarms.taken, ...underarms.shared], leftAsPrinted: [...(yoke?.leftAsPrinted ?? []), ...lone.leftAsPrinted] };
+    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken, ...underarms.taken, ...underarms.shared], leftAsPrinted: [...(yoke?.leftAsPrinted ?? []), ...lone.leftAsPrinted], partRuns };
 }
 
 export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput) {
@@ -160,8 +163,10 @@ interface Candidate {
 
 // The stamped PDF, with a list of everything drawn on it for the scripts that
 // check the stamps. `keepAllRows` is for a page with no room for a note that
-// says to leave some out.
-export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput, keepAllRows: boolean = false): Promise<StampedPattern> {
+// says to leave some out. `stepFixes`: numbers that make a count, its repeats
+// and their total add up, worked out from an earlier pass (see
+// repeatSteps.ts), which win over anything else at their place.
+export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput, keepAllRows: boolean = false, stepFixes: Map<number, number> = new Map(), stepPass: number = 0): Promise<StampedPattern> {
     const pdfDoc = await PDFDocument.load(pdfBuffer);
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const measureChar = (fontSize: number) => fallbackWidth(text => font.widthOfTextAtSize(text, fontSize));
@@ -179,10 +184,17 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
 
     const rangeByIndex = computeSectionRanges(patternText, patternResults.sections.sections);
     const sectionStarts = [...rangeByIndex.values()].map(range => range.start).filter(start => start >= 0);
-    const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows, sectionStarts };
+    const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows, sectionStarts, stepFixes };
     // alignSections cuts some ranges short, and a missed number still needs its section.
     const fullRanges = [...rangeByIndex];
-    const { sectionList, placedTargets, extraLetters, notes, settled, leftAsPrinted } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
+    const aligned = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
+    const { sectionList, extraLetters, notes, settled, leftAsPrinted } = aligned;
+    const sectionIndexAt = (offset: number) => fullRanges.find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
+    const fixTargets: PlacedTarget[] = [...stepFixes].map(([offset, to]) => {
+        const index = sectionIndexAt(offset) ?? -1;
+        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: Number(numberAt(patternText, offset)), repeatMultiple: 1, sectionName: sectionList[index]?.name || "yoke", sectionIndex: index, type: "placed", precomputedRescaled: to, offset, canBeZero: true, first: true };
+    });
+    const placedTargets = [...fixTargets, ...aligned.placedTargets.filter(target => !stepFixes.has(target.offset))];
 
     const placedOffsets = new Set(placedTargets.map((target: Target) => target.offset));
     const stamps: StampDiagnostic[] = [];
@@ -446,8 +458,23 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         }
     }
 
+    // A count, its repeats and their total that no longer add up: stamped
+    // again with the numbers that make them, until they all do.
+    if (stepPass < MOST_STEP_PASSES) {
+        const skip = new Set(sectionList.flatMap((s: WorkingSection, i: number) => s.heel_turns?.length || /\b(?:heel|toe|gusset)\b/i.test(s.name ?? "") ? [i] : []));
+        // A number left as printed (see loneTotals.ts) can still be worked out
+        // here: it was left because nothing settled it, not because it clashes.
+        // A step holds exactly in every size, so a misprint is never in one.
+        const steps = findRepeatSteps(matchContext, new Map(fullRanges), skip);
+        const stamped = new Map(stamps.map(stamp => [stamp.numberOffset, Number(stamp.rescaledNumber)]));
+        const fixes = fixRepeatSteps(matchContext, steps, stamped, stepFixes, { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) }, { sts: knitterGaugeSts, rows: knitterGaugeRow }, new Set(aligned.partRuns.flatMap(run => run.numbers.map(n => n.offset))), (offset, total) => {
+            const run = aligned.partRuns.find(r => isRunTotal(matchContext, r, offset));
+            return !run || canSplitTo(run, total);
+        });
+        if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to)) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1);
+    }
     const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
-    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, patternResults, true);
+    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, patternResults, true, stepFixes, MOST_STEP_PASSES);
     // In a stretch that was worked out as a whole, a number that isn't placed was
     // left alone on purpose, unless it didn't add up. One that was placed should
     // have been stamped.

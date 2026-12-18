@@ -278,6 +278,40 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
 const fixedSum = (run: PartNumber[]) => run.filter(n => n.fixed).reduce((s, n) => s + n.weight * n.value, 0);
 const scaledTo = (run: PartNumber[], sum: number, total: number) => (n: PartNumber) => n.value * (total - fixedSum(run)) / (sum - fixedSum(run));
 
+// The parts a later section was given (see settlePartTotals()) held at
+// those counts, and the others split to make the rest of the total. Parts
+// that were equal stay equal if they can, or come within a stitch or two.
+function splitKeepingGiven(run: Run, total: number): Map<number, number> | null {
+    const keeps = (n: PartNumber) => !n.fixed && n.parts.length === 1 ? run.given.get(n.parts[0]!) : undefined;
+    const pinned = run.numbers.map(n => keeps(n) === undefined ? n : { ...n, value: keeps(n)!, fixed: true });
+    const ideal = scaledTo(run.numbers, run.sum, total);
+    const pinnedIdeal = (n: PartNumber) => ideal(run.numbers.find(o => o.offset === n.offset)!);
+    return split(pinned, pinnedIdeal, total) ?? split(pinned, pinnedIdeal, total, false);
+}
+
+// Whether a count is the total a list's parts add up to: its own total, or
+// for a list with none (one in a section of its own, after the step that
+// made the count), the same count not far before it.
+export function isRunTotal(context: MatchContext, run: Run, offset: number): boolean {
+    if (run.total) return run.total.offset === offset;
+    return offset < run.start && run.start - offset <= FAR && Number(/^\d+/.exec(context.patternText.slice(offset))?.[0]) === run.sum;
+}
+
+// The total a repeat step was fixed to (see repeatSteps.ts) that a list's
+// parts add up to, if any.
+function stepFixOf(context: MatchContext, run: Run): number | undefined {
+    for (const [offset, to] of context.stepFixes ?? []) if (isRunTotal(context, run, offset)) return to;
+    return undefined;
+}
+
+const hasGiven = (run: Run) => run.numbers.some(n => !n.fixed && n.parts.length === 1 && run.given.has(n.parts[0]!));
+
+// Whether a list's parts can add up to this total (see repeatSteps.ts): as
+// findPartLists() splits them, with any part a later section was given held.
+export function canSplitTo(run: Run, total: number): boolean {
+    return hasGiven(run) ? splitKeepingGiven(run, total) !== null : split(run.numbers, scaledTo(run.numbers, run.sum, total), total) !== null;
+}
+
 // Parts that come in pairs can only add up to an even total, so the total
 // nearest the gauge's that they can make, keeping to the stitch pattern's
 // multiple.
@@ -306,10 +340,17 @@ export function settlePartTotals(context: MatchContext, sections: Section[], ran
     const shaped = (section: Section) => !!section.shaping_phases?.length;
     for (const run of runs) {
         const section = run.section === undefined ? undefined : sections[run.section];
+        // A total a repeat step was fixed to (see repeatSteps.ts): the count
+        // the section has, or starts its shaping from, as the parts are split to.
+        const fixed = stepFixOf(context, run);
+        if (section && fixed && run.atShapingStart && section.new_start_count === undefined) {
+            Object.assign(section, { new_start_count: fixed, start_agrees: true });
+            continue;
+        }
         if (!section || run.atShapingStart || shaped(section) || section.new_stitch_count !== undefined) continue;
         const multiple = Number(section.repeat_multiple ?? 1) || 1;
         const plain = newCount(section, run.sum, pattern, knitter);
-        const reachable = plain > 0 ? nearestReachable(run, plain, multiple) : null;
+        const reachable = fixed || (plain > 0 ? nearestReachable(run, plain, multiple) : null);
         if (reachable === null || reachable === plain) continue;
         section.new_stitch_count = reachable;
         // The steps after it worked on the same stitches, as alignShapingEnds()
@@ -350,11 +391,11 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
     const lists: PartList[] = [];
     for (const run of runs ?? findRuns(context, sections, ranges)) {
         const { numbers, sum, start, end, total } = run;
-        const newTotal = run.atShapingStart
+        const newTotal = stepFixOf(context, run) || (run.atShapingStart
             ? newStart(sections[run.section!]!, sum, pattern, knitter)
             : run.section !== undefined
             ? newCount(sections[run.section]!, sum, pattern, knitter)
-            : nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches") + shiftAt(context, start), 1);
+            : nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches") + shiftAt(context, start), 1));
         if (!newTotal || !(newTotal > 0)) continue;
         const key = [...new Set(numbers.flatMap(n => n.parts))].sort().join("+");
 
@@ -372,12 +413,7 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
         // that section agree. Parts that were equal stay equal if they can,
         // or come within a stitch or two.
         const keeps = (n: PartNumber) => !n.fixed && n.parts.length === 1 ? run.given.get(n.parts[0]!) : undefined;
-        if (numbers.some(n => keeps(n) !== undefined && newValues?.get(n.offset) !== keeps(n))) {
-            const pinned = numbers.map(n => keeps(n) === undefined ? n : { ...n, value: keeps(n)!, fixed: true });
-            const ideal = scaledTo(numbers, sum, newTotal);
-            const pinnedIdeal = (n: PartNumber) => ideal(numbers.find(o => o.offset === n.offset)!);
-            newValues = split(pinned, pinnedIdeal, newTotal) ?? split(pinned, pinnedIdeal, newTotal, false);
-        }
+        if (numbers.some(n => keeps(n) !== undefined && newValues?.get(n.offset) !== keeps(n))) newValues = splitKeepingGiven(run, newTotal);
         if (!newValues) continue;
         lists.push({
             numbers, total: sum, newTotal, start: total ? Math.min(start, total.listStart) : start, end: total ? Math.max(end, total.listEnd) : end,

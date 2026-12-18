@@ -42,6 +42,9 @@ export interface MatchContext {
     partHeadings?: PartHeading[];
     partHeadingsFor?: { position: number; totalSizes: number } | undefined;
     sectionStarts?: number[];
+    // Totals a count's repeats have to reach (see repeatSteps.ts): a part
+    // list adding up to one is split for its new value.
+    stepFixes?: Map<number, number>;
 }
 
 export interface PartHeading {
