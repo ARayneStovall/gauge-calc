@@ -56,27 +56,37 @@ The unit tests run on every pull request and every push to main. For a change th
 
 ## Running locally
 
-You'll need a Gemini API key. Put it in a `.env` file in the project root (gitignored) as `GEMINI_API_KEY=...`; the server and every script load it from there. A `GEMINI_API_KEY` already set in your environment takes priority over the file.
+You'll need **Node 24** (the version in `.node-version`; `pdfjs-dist` needs 22.13 or later) and a **Gemini API key** from [Google AI Studio](https://aistudio.google.com/app/apikey). Check your Node version with `node --version`; it should print `v24.x`. A database is optional and isn't needed to run the app locally.
 
-You'll also need Node 24 (the version in `.node-version`; `pdfjs-dist` needs 22.13 or later).
+From the repository root, create a `.env` file with your key:
 
-**Backend:**
+```
+GEMINI_API_KEY=your-key-here
+```
+
+`.env` is gitignored; don't commit your key. A `GEMINI_API_KEY` already set in your shell takes priority over the value in `.env`.
+
+**1. Start the backend.** In a terminal at the repository root, run:
+
 ```
 npm install
 npm run build
 npm start
 ```
-Runs on `http://localhost:3001`. (`npm run build` compiles `src/` into `dist/`; re-run it after editing backend source, or use your editor's TS watch/build task instead.)
 
-**Frontend** (separate terminal):
+Leave it running; by default the API is at `http://localhost:3001`. (`npm run build` compiles `src/` into `dist/`; re-run it after editing backend source, or use your editor's TS watch/build task instead.)
+
+**2. Start the frontend.** Open a second terminal at the repository root and run:
+
 ```
 cd frontend
 npm install
 npm run dev
 ```
-Runs on `http://localhost:5173`.
 
-With both running, open the frontend in your browser, upload a pattern PDF, enter your gauge and the size you're making (blank is fine for a one-size pattern), and download the recalculated version. (`stampDx`, a manual x-offset nudge for fine-tuning stamp position, is a backend/CLI-only knob — see [Testing against sample patterns](docs/development.md#testing-against-sample-patterns) — not exposed in the UI.)
+Open `http://localhost:5173`. The development frontend connects to the backend at `http://localhost:3001` by default. Upload a text-based knitting pattern PDF under 20MB, enter your stitches and rows per 4 inches, and choose the size you're making. For a one-size pattern, leave the size blank. Review the results before knitting.
+
+The unit tests don't need a Gemini key or a database: run `npm test` from the repository root. Frontend checks are in [CONTRIBUTING.md](CONTRIBUTING.md). (`stampDx`, a manual x-offset nudge for fine-tuning stamp position, is a backend/CLI-only knob — see [Testing against sample patterns](docs/development.md#testing-against-sample-patterns) — not exposed in the UI.)
 
 ## Deploying
 

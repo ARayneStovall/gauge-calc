@@ -10,13 +10,13 @@ Thanks for helping. gaugeCalc takes a knitting pattern PDF and a knitter's gauge
 
 ## Setting up
 
-Follow [Running locally](README.md#running-locally) in the README. You'll need:
+Follow [Running locally](README.md#running-locally) in the README to run the app in your browser. The short version:
 
 - **Node 24**, the version in `.node-version`.
-- **A Gemini API key** to recalculate a pattern. The free one from Google AI Studio is enough. Put it in `.env` as `GEMINI_API_KEY=...`. The unit tests don't need it.
+- **A Gemini API key** to recalculate a pattern. Get one from [Google AI Studio](https://aistudio.google.com/app/apikey) and put `GEMINI_API_KEY=...` in a `.env` file at the repository root. The unit tests don't need it.
 - **A knitting pattern PDF** to try the site. Many designers post free ones. Use one you downloaded yourself, and **never commit a pattern PDF**: they belong to their designers. `.env`, `output/` and `diagnostics/` are already gitignored.
 
-The run database is optional: without `DATABASE_URL`, nothing is recorded. [docs/development.md](docs/development.md) explains what each file in `src/` does.
+You don't need a database to run the app or tests. Without `DATABASE_URL`, nothing is recorded. To run just the backend tests, use `npm test` from the repository root; the full frontend and backend checks are below. [docs/development.md](docs/development.md) explains what each file in `src/` does.
 
 ## Before you open a pull request
 
