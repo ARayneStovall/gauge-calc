@@ -26,7 +26,7 @@ Two things change what a score means:
 You need Node 24 (the version in `.node-version`), a Gemini API key (the free tier is enough), and some knitting pattern PDFs.
 
 ```
-git clone <this repo>
+git clone https://github.com/ARayneStovall/gauge-calc.git
 cd gauge-calc
 npm install
 npm run build

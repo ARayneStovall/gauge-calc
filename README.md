@@ -27,7 +27,7 @@ Stamps score higher than parsing because the pattern modules read their numbers 
 
 To check these figures yourself, or measure accuracy on patterns of your own, see [docs/checking-accuracy.md](docs/checking-accuracy.md).
 
-The unit tests run on every pull request and every push to main. For a change that shouldn't move anything, every stamp from 312 sample runs and 75 new-pattern runs is compared before and after, and must match.
+The unit tests run on every pull request and every push to main. For a change that shouldn't move anything, every stamp from 312 sample runs and 46 new-pattern runs is compared before and after, and must match.
 
 ## Known limitations
 
@@ -47,6 +47,8 @@ The unit tests run on every pull request and every push to main. For a change th
 ## Running locally
 
 You'll need a Gemini API key. Put it in a `.env` file in the project root (gitignored) as `GEMINI_API_KEY=...`; the server and every script load it from there. A `GEMINI_API_KEY` already set in your environment takes priority over the file.
+
+You'll also need Node 24 (the version in `.node-version`; `pdfjs-dist` needs 22.13 or later).
 
 **Backend:**
 ```
