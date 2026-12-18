@@ -189,8 +189,11 @@ export function findSizeListSlots(text: string): Map<number, SizeListSlot> {
             separators.shift();
         }
         // A page number the text runs straight into isn't a size: "Page 4
-        // [109 (123, 129) (149, 155) sts:".
-        if (tokens.length > 2 && tokens[0]!.isNumber && /\bpage\s*$/i.test(text.slice(Math.max(0, tokens[0]!.start - 6), tokens[0]!.start)) && /[([]/.test(separators[0]!)) {
+        // [109 (123, 129) (149, 155) sts:". Only into a square bracket that
+        // opens a list with brackets of its own: in "page 4 (5, 6, 7)" or
+        // "page 4 [5, 6, 7]" the page changes by size and the 4 is one.
+        if (tokens.length > 2 && tokens[0]!.isNumber && /\bpage\s*$/i.test(text.slice(Math.max(0, tokens[0]!.start - 6), tokens[0]!.start))
+            && /^\s*\[\s*$/.test(separators[0]!) && separators.slice(1).some(s => /[([]/.test(s))) {
             tokens.shift();
             separators.shift();
         }

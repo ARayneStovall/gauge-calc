@@ -216,6 +216,10 @@ export interface Run {
     // Counts given to later sections from one part's new value ("Sleeves" on
     // the sleeves' held stitches), by part: its mentions have to agree.
     given: Map<string, number>;
+    // The total carried from the list before (see carriedTotal()), as first
+    // worked out: the stamping pass, where that list may have been taken by
+    // something else since, keeps the total later sections were given.
+    carried?: number | null;
 }
 
 // `kept`: totals left as printed on purpose (see loneTotals.ts). A list that
@@ -415,6 +419,10 @@ function carriedTotal(context: MatchContext, run: Run, lists: PartList[]): numbe
     if (!values) return null;
     for (const before of [...lists].reverse()) {
         if (!before.totalAt || before.end > run.start) continue;
+        // Not across a total rebuilt with its repeats rescaled (see
+        // loneTotals.ts): the steps between no longer add what's printed.
+        const rebuiltBetween = context.totalShifts?.some(({ start }) => start >= before.end && start <= run.start);
+        if (rebuiltBetween || shiftAt(context, before.totalAt.offset) !== shiftAt(context, run.total.offset)) return null;
         const earlier = sizeValues(context, before.totalAt.listStart);
         if (!earlier) continue;
         const differences = values.flatMap((v, i) => v === null || earlier[i] === null ? [] : [v - earlier[i]!]);
@@ -434,7 +442,7 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
             ? newStart(sections[run.section!]!, sum, pattern, knitter)
             : run.section !== undefined
             ? newCount(sections[run.section]!, sum, pattern, knitter)
-            : carriedTotal(context, run, lists) ?? nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches") + shiftAt(context, start), 1));
+            : (run.carried === undefined ? (run.carried = carriedTotal(context, run, lists)) : run.carried) ?? nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches") + shiftAt(context, start), 1));
         if (!newTotal || !(newTotal > 0)) continue;
         const key = [...new Set(numbers.flatMap(n => n.parts))].sort().join("+");
 

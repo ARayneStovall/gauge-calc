@@ -5,6 +5,8 @@ import { alignUnderarms, shareLike, underarmEndMultiples } from "./underarm.js";
 import { alignShapingEnds } from "../pipeline/shaping.js";
 import { claimRanges, findSizeListSlots, type MatchContext } from "./matchRules.js";
 import type { Gauge } from "../patterns/placements.js";
+import { resolveSizePosition } from "./resolveSize.js";
+import { findPartHeadings } from "./missedNumbers.js";
 
 type Range = { start: number; end: number };
 
@@ -365,4 +367,29 @@ test("a yoke start with nowhere for its note isn't moved", () => {
     const { sections, notes } = alignShapingEnds(metropolisSections(), pattern, knitter, ranges, metropolisContext(), multiples);
     assert.equal(sections[0]!.new_start_count, undefined);
     assert.ok(!notes.some(n => /before you begin this section/.test(n.text)));
+});
+
+test("an underarm in a list for only some sizes moves with that list's parts", () => {
+    // Laura's split, printed for sizes 5 to 9 only: the knitter's size 5 is
+    // each list's first place.
+    const text = "Sizes: 1 (2, 3, 4, 5) (6, 7, 8, 9). Sizes 5 (6, 7, 8, 9) only Back: 98 (102, 108, 114, 120) sts, Front: 98 (102, 108, 114, 120) sts, Sleeves: 62 (64, 68, 72, 76) sts each. Total: 320 (332, 352, 372, 392) sts. DIVIDE Knit across Back sts, place Sleeve sts on holder, CO 14 (14, 16, 16, 18) sts for underarm, knit across Front sts, place next Sleeve sts on holder, CO 14 (14, 16, 16, 18) sts for underarm, work across remaining Back sts —224 (232, 248, 260, 276) sts remain for Body. BODY Work even.";
+    const base = { patternText: text, slots: findSizeListSlots(text), resolved: resolveSizePosition(text, "5"), taken: new Set<number>() };
+    const context: MatchContext = { ...base, partHeadings: findPartHeadings(text, base.resolved!) };
+    const sections: any[] = [{ name: "RAGLAN", stitch_count: 320 }, { name: "BODY", stitch_count: 224, repeat_multiple: 4 }];
+    const starts = ["Back: 98", "BODY Work"].map(h => text.indexOf(h));
+    const ranges = new Map<number, Range>(starts.map((start, i) => [i, { start, end: starts[i + 1] ?? text.length }]));
+    const pattern = { sts: 18, rows: 23 }, knitter = { sts: 20, rows: 25 };
+    const runs = settlePartTotals(context, sections, ranges, pattern, knitter);
+    const underarms = alignUnderarms(context, sections, ranges, pattern, knitter, runs, () => undefined);
+    claimRanges(context, underarms.taken);
+    const parts = rescalePartCounts(context, sections, ranges, pattern, knitter, runs);
+    const placed = [...parts.placed, ...underarms.placed.filter(u => !parts.placed.some(p => p.offset === u.offset))];
+    const to = (words: string) => {
+        const at = text.indexOf(words) + words.length;
+        return placed.find(p => p.offset === at)?.to ?? Number(/^\d+/.exec(text.slice(at))![0]);
+    };
+    const back = to("Back: "), front = to("Front: "), sleeve = to("Sleeves: "), underarm = to("holder, CO ");
+    assert.equal(back + front + 2 * sleeve, to("Total: "));
+    assert.notEqual(underarm, 14);
+    assert.equal(to("work across remaining Back sts —"), back + front + 2 * underarm);
 });

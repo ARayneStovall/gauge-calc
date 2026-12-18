@@ -349,6 +349,11 @@ test("a page number before a list isn't one of its sizes", () => {
     assert.equal(slots.get(text.indexOf("4 ["))?.length, undefined);
     assert.deepEqual(slots.get(text.indexOf("109")), { slot: 1, length: 9, listStart: text.indexOf("109"), listEnd: text.indexOf(") sts:") });
     assert.equal(findPartLists(contextFor(text, "5"), [], new Map(), pattern, knitter).length, 1);
+    // A page that changes by size is a size list, its first page included.
+    for (const pages of ["see chart on page 4 (5, 6, 7, 8)", "see chart on page 4 [5, 6, 7, 8]"]) {
+        const at = pages.indexOf("4 ");
+        assert.deepEqual(findSizeListSlots(pages).get(at), { slot: 1, length: 5, listStart: at, listEnd: pages.length - 1 });
+    }
 });
 
 test("a list for only some sizes is read in the knitter's place", () => {
@@ -371,4 +376,27 @@ test("a total the same number of stitches on from the list before, in every size
     assert.equal(lists[1]!.newTotal, lists[0]!.newTotal + 8);
     const values = [...lists[1]!.newValues.values()];
     assert.equal(values[0]! * 2 + values[1]! * 2 + values[2]!, lists[1]!.newTotal);
+});
+
+test("a total isn't carried across a total rebuilt with its repeats rescaled", () => {
+    // A lone total between the two lists was rebuilt 2 sts on (loneTotals.ts):
+    // the later list moves with it, not 8 on from the list before.
+    const text = `${SIZES}${LIST_137} Row 1 (RS): *K to 2 sts bef m, kfb, k1, SM, kfb; rep from * 3 more times (8 sts inc'd). ${LIST_145} Continue`;
+    const between = text.indexOf("Row 1");
+    const context = { ...contextFor(text, "5"), totalShifts: [{ start: between, end: text.length, by: 2 }] };
+    const lists = findPartLists(context, [], new Map(), pattern, knitter);
+    assert.equal(lists.length, 2);
+    assert.equal(lists[1]!.newTotal, 162);
+});
+
+test("a carried total stays the same when the list before is taken by something else", () => {
+    // settlePartTotals() sees both lists; rescalePartCounts() only the ones
+    // nothing has claimed since. The later list's total mustn't change between.
+    const text = `${SIZES}${LIST_137} Row 1 (RS): *K to 2 sts bef m, kfb, k1, SM, kfb; rep from * 3 more times (8 sts inc'd). ${LIST_145} Continue`;
+    const context = contextFor(text, "5");
+    const runs = settlePartTotals(context, [], new Map(), pattern, knitter);
+    assert.equal(runs.length, 2);
+    const both = findPartLists(context, [], new Map(), pattern, knitter, runs);
+    const alone = findPartLists(context, [], new Map(), pattern, knitter, [runs[1]!]);
+    assert.equal(alone[0]!.newTotal, both[1]!.newTotal);
 });
