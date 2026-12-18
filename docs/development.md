@@ -75,6 +75,13 @@ npm test
 ```
 Builds, then runs every `*.test.ts` with Node's built-in test runner. These cover the deterministic code (rescaling, matching, sizes, layout) with no LLM calls. CI (`.github/workflows/ci.yml`) runs them on every pull request and push to main, along with the frontend's lint, tests and build.
 
+## Reviewing pull requests
+
+```
+npm run review:pr -- 112
+```
+Prints a Gemini CLI review of pull request 112, using the review rules in `.gemini/styleguide.md` on main. It needs the GitHub CLI (`gh`, logged in) and Gemini CLI (`npm install -g @google/gemini-cli`, then run `gemini` once and choose "Sign in with Google"). It uses that sign-in, never the app's `GEMINI_API_KEY`. Gemini sees only the PR's description and diff, from an empty temporary folder in read-only mode, so text in a PR can't make it read or change your checkout.
+
 ## Testing against sample patterns
 
 The scripts below run real pattern PDFs through the pipeline outside the UI. The PDFs aren't in this repo: they're published by their designers (most are free to download), and the copyright is theirs. Keep your own copies in a folder named `gaugeCalcPatterns/` beside the main checkout (every worktree finds that one), or name another folder with `SAMPLE_PATTERNS_DIR=...` in `.env`: a full path, one starting with `~`, or one relative to the repo root. The scripts read it through `scripts/sampleDir.mjs`. If it's missing, the scripts that run every pattern (batch, validate, test:patterns, stamp-key, eval:dataset) stop with a message; `npm run score` warns and scores the parses without the stamps, and `inspect_output.mjs` skips each PDF it can't find. The scripts that run every pattern use only the PDFs at the top of the folder (the patterns with a module); `npm run score` also finds an answer key's PDF in a subfolder, such as `unbuilt/`. Outputs go to `output/` and `diagnostics/` (both gitignored).

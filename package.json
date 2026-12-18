@@ -12,6 +12,7 @@
     "test:patterns": "node scripts/run_test.mjs",
     "score": "node scripts/score_accuracy.mjs",
     "compare": "node scripts/compare_stamps.mjs",
+    "review:pr": "bash scripts/review-pr.sh",
     "stamp-key": "node scripts/build_stamp_key.mjs",
     "eval:dataset": "node scripts/build_eval_dataset.mjs",
     "eval:review": "node scripts/build_review_sheets.mjs",
