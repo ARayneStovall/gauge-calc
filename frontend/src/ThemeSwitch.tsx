@@ -16,7 +16,7 @@ function savedChoice(): Theme | null {
   return theme === 'light' || theme === 'dark' ? theme : null;
 }
 
-function save(choice: Theme | null) {
+function applyChoice(choice: Theme | null) {
   if (choice) document.documentElement.dataset.theme = choice;
   else delete document.documentElement.dataset.theme;
   // Each bar color in index.html is for one device setting. A choice
@@ -24,6 +24,10 @@ function save(choice: Theme | null) {
   for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
     meta.content = BAR_COLORS[choice ?? (meta.media.includes('dark') ? 'dark' : 'light')];
   }
+}
+
+function save(choice: Theme | null) {
+  applyChoice(choice);
   try {
     if (choice) localStorage.setItem('theme', choice);
     else localStorage.removeItem('theme');
@@ -42,6 +46,26 @@ export function ThemeSwitch() {
     const onChange = (event: MediaQueryListEvent) => setIsDeviceDark(event.matches);
     deviceDark.addEventListener('change', onChange);
     return () => deviceDark.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    function onStorage(event: StorageEvent) {
+      // A null key means the other tab cleared all of localStorage.
+      if (event.key !== 'theme' && event.key !== null) return;
+      let theme: string | null;
+      try {
+        if (event.storageArea !== localStorage) return;
+        // A newer choice may already have replaced the one in this event.
+        theme = localStorage.getItem('theme');
+      } catch {
+        return;
+      }
+      const next = theme === 'light' || theme === 'dark' ? theme : null;
+      applyChoice(next);
+      setChoice(next);
+    }
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   const isDark = choice ? choice === 'dark' : isDeviceDark;
