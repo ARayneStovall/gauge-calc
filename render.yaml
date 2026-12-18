@@ -21,3 +21,7 @@ services:
         sync: false
       - key: FRONTEND_ORIGIN
         sync: false
+      # Neon production branch, pooled connection string. Without it, runs
+      # aren't recorded (src/db/runs.ts).
+      - key: DATABASE_URL
+        sync: false

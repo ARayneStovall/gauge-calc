@@ -38,7 +38,7 @@ export const NO_TEXT_MESSAGE = "Couldn't find any readable text in this PDF — 
 // comparison via test:patterns, not two different behaviors. Dynamically
 // imported (rather than importing both statically) so only the selected
 // provider's SDK client actually gets constructed.
-const LLM_PROVIDER = process.env.LLM_PROVIDER === "claude" ? "claude" : "gemini";
+export const LLM_PROVIDER = process.env.LLM_PROVIDER === "claude" ? "claude" : "gemini";
 export async function prompting(context: string, preferredSizeLabel: string) {
     const mod = LLM_PROVIDER === "claude"
         ? await import("../llm/promptingClaude.js")
