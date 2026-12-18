@@ -1,0 +1,62 @@
+name: AI review
+
+# PR-Agent (https://github.com/The-PR-Agent/pr-agent) reviews pull requests
+# with Gemini on a free API key. Settings and review rules: .pr_agent.toml.
+#
+# - A PR from a branch of this repo is reviewed when it's opened.
+# - A PR from a fork is reviewed when the owner or a collaborator comments
+#   /review on it. GitHub keeps secrets from fork PRs (on purpose), so this
+#   workflow doesn't use pull_request_target, which would hand the key to them.
+#   Comment workflows always run the copy of this file on main, and PR-Agent
+#   only reads the PR through GitHub's API: it never checks out or runs the
+#   PR's code.
+# - Only comments that start with "/" (/review, /ask "...", /describe) start
+#   it, so ordinary discussion doesn't.
+# - Commands from anyone but the owner and collaborators are ignored, so
+#   strangers can't spend the key.
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+  issue_comment:
+    types: [created, edited]
+
+permissions: {}
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number || github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  review:
+    name: PR-Agent review
+    if: >-
+      github.event.sender.type != 'Bot' && (
+        (github.event_name == 'pull_request'
+          && github.event.pull_request.head.repo.full_name == github.repository
+          && !github.event.pull_request.draft)
+        || (github.event_name == 'issue_comment'
+          && github.event.issue.pull_request
+          && startsWith(github.event.comment.body, '/')
+          && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Review with PR-Agent
+        # Pinned to a release, not @main, so a new release can't change what
+        # runs with the key. To update: pick a newer *-github_action tag.
+        uses: docker://pragent/pr-agent:0.51.0-github_action
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # A free Google AI Studio key from its own Google project, so reviews
+          # never use up the app's quota. Never turn on billing for that project.
+          GOOGLE_AI_STUDIO.GEMINI_API_KEY: ${{ secrets.REVIEW_GEMINI_API_KEY }}
+          # Only the review runs on its own. /describe would rewrite the PR's
+          # description, and /improve adds a second set of calls.
+          github_action_config.auto_review: "true"
+          github_action_config.auto_describe: "false"
+          github_action_config.auto_improve: "false"

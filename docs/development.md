@@ -75,12 +75,9 @@ npm test
 ```
 Builds, then runs every `*.test.ts` with Node's built-in test runner. These cover the deterministic code (rescaling, matching, sizes, layout) with no LLM calls. CI (`.github/workflows/ci.yml`) runs them on every pull request and push to main, along with the frontend's lint, tests and build.
 
-## Reviewing pull requests
+## AI review of pull requests
 
-```
-npm run review:pr -- 112
-```
-Prints a Gemini CLI review of pull request 112, using the review rules in `.gemini/styleguide.md` on main. It needs the GitHub CLI (`gh`, logged in) and Gemini CLI (`npm install -g @google/gemini-cli`, then run `gemini` once and choose "Sign in with Google"). It uses that sign-in, never the app's `GEMINI_API_KEY`. Gemini sees only the PR's description and diff, from an empty temporary folder in read-only mode, so text in a PR can't make it read or change your checkout.
+[PR-Agent](https://github.com/The-PR-Agent/pr-agent) posts a Gemini review on pull requests (`.github/workflows/pr-review.yml`). A PR from a branch of this repo gets one when it's opened. A PR from a fork gets one when the owner or a collaborator comments `/review`, because GitHub doesn't give secrets to fork PRs. Collaborators can also comment `/ask "..."` with a question about the PR. The review rules are in `.pr_agent.toml`, which PR-Agent reads from main only. The key is the `REVIEW_GEMINI_API_KEY` repo secret: a free Google AI Studio key from its own Google project, so reviews never use up the app's quota.
 
 ## Testing against sample patterns
 
