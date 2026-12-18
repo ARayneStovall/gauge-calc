@@ -129,8 +129,13 @@ export function startPurgeSchedule(): NodeJS.Timeout {
     return setInterval(purgeOldText, DAY_MS).unref();
 }
 
+// Waits for the writes and clearing under way (not ones started after).
+export async function finishWrites(): Promise<void> {
+    await Promise.allSettled([...pending]);
+}
+
 // Waits for writes under way, then closes the pool.
 export async function closeDb(): Promise<void> {
-    await Promise.allSettled([...pending]);
+    await finishWrites();
     await pool?.end();
 }
