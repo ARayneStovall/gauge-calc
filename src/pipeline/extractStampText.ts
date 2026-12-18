@@ -4,7 +4,7 @@ import type { TextItem, TextMarkedContent } from "pdfjs-dist/types/src/display/a
 import { numberAt, toNumberWordLike } from "../rules/numberWords.js";
 import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "../rules/rowRepeats.js";
 import { findYoke } from "../patterns/yoke.js";
-import { type Run, canSplitTo, rescalePartCounts, settlePartTotals } from "../rules/partCounts.js";
+import { type Run, canSplitTo, isRunTotal, rescalePartCounts, settlePartTotals } from "../rules/partCounts.js";
 import { alignUnderarms, underarmEndMultiples } from "../rules/underarm.js";
 import { readToeUpSock } from "../patterns/toeUpSock.js";
 import { cuffPanelOffsets, findCuffPanel, keepPanelRoundsEven } from "../patterns/cuffPanel.js";
@@ -462,10 +462,13 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     // again with the numbers that make them, until they all do.
     if (stepPass < MOST_STEP_PASSES) {
         const skip = new Set(sectionList.flatMap((s: WorkingSection, i: number) => s.heel_turns?.length || /\b(?:heel|toe|gusset)\b/i.test(s.name ?? "") ? [i] : []));
+        // A number left as printed (see loneTotals.ts) can still be worked out
+        // here: it was left because nothing settled it, not because it clashes.
+        // A step holds exactly in every size, so a misprint is never in one.
         const steps = findRepeatSteps(matchContext, new Map(fullRanges), skip);
         const stamped = new Map(stamps.map(stamp => [stamp.numberOffset, Number(stamp.rescaledNumber)]));
         const fixes = fixRepeatSteps(matchContext, steps, stamped, stepFixes, { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) }, { sts: knitterGaugeSts, rows: knitterGaugeRow }, new Set(aligned.partRuns.flatMap(run => run.numbers.map(n => n.offset))), (offset, total) => {
-            const run = aligned.partRuns.find(r => r.total?.offset === offset);
+            const run = aligned.partRuns.find(r => isRunTotal(matchContext, r, offset));
             return !run || canSplitTo(run, total);
         });
         if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to)) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1);

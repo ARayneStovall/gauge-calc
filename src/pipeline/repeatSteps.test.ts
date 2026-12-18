@@ -5,6 +5,7 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { findRepeatSteps, fixRepeatSteps } from "./repeatSteps.js";
 import { stampPattern } from "./extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
+import { canSplitTo, type Run } from "../rules/partCounts.js";
 
 // The knitter's size is the fifth. One section, the whole text.
 function read(text: string) {
@@ -77,6 +78,45 @@ test("a total a fixed number more than the one before it follows it", () => {
     assert.equal(read(text.replace("*knit to marker, M1R, k1, M1L*, cast on 4 new sts", "knit")).steps.length, 0);
 });
 
+test("a total after '=' is a total too", () => {
+    const text = "YOKE There are now 372 (372, 392, 392, 396) sts on the needle. Row 1: *knit to marker, M1R, k1, M1L*, cast on 4 new sts = 384 (384, 404, 404, 408) sts.";
+    assert.deepEqual(read(text).steps.map(s => [s.repeats, s.k]), [[null, 12]]);
+});
+
+test("a fixed step holds in as many sizes as a relation needs, counting only the sizes with both counts", () => {
+    // 4 sizes in the total, but the count before has only 2: chance.
+    const text = "YOKE There are now 372 (-, -, -, 396) sts on the needle. Row 1: *knit to marker, M1R, k1, M1L*, cast on 4 new sts. There are now a total of 384 (384, 404, 404, 408) sts on the needles.";
+    assert.equal(read(text).steps.length, 0);
+});
+
+test("a start isn't worked back to a count its part list can't be split to", () => {
+    const text = "FRONT 37 (41, 43, 48, 45) sts. Row 1 (RS): K3, M1L, K across. Row 2: P across. Repeat Rows 1-4, 6 (6, 6, 7, 7) more times, for a total of 28 (28, 28, 32, 32) rows. 44 (48, 50, 56, 53) sts.";
+    const { context, steps, at } = read(text);
+    const stamped = new Map([[at("7) more"), 8], [at("53)"), 59]]);
+    assert.equal(fixRepeatSteps(context, steps, stamped, new Map(), pattern, knitter, new Set(), (offset, total) => !(offset === at("45)") && total === 50)).size, 0);
+});
+
+test("a start that's another step's total isn't worked back: that step has settled it", () => {
+    // 372 + 12 = 384, 384 + 12 = 396: the 384 ends one and starts the other.
+    const text = "YOKE There are now 372 (372, 392, 392, 396) sts. Row 1: *knit to marker, M1R, k1, M1L*, cast on 4 new sts. There are now a total of 384 (384, 404, 404, 408) sts. Row 2: *knit to marker, M1R, k1, M1L*, cast on 4 new sts. There are now a total of 396 (396, 416, 416, 420) sts.";
+    const { context, steps, at } = read(text);
+    assert.equal(steps.length, 2);
+    // Only the last total stamped: the 408 isn't moved to 444 - 12.
+    assert.equal(fixRepeatSteps(context, steps, new Map([[at("420)"), 444]]), new Map(), pattern, knitter).size, 0);
+});
+
+test("whether a part list can be split to a total, with a part a later section was given held", () => {
+    const part = (offset: number, value: number, parts: string[], weight: number, fixed = false) => ({ offset, value, parts, weight, fixed, betweenParts: false, from: offset, to: offset + 3, listStart: offset, listEnd: offset + 3 });
+    // 2 x 125 + 73 + 4 x 1 = 327.
+    const run: Run = { numbers: [part(0, 125, ["body"], 2), part(10, 73, ["sleeve"], 1), part(20, 1, ["raglan"], 4, true)], sum: 327, start: 0, end: 23, total: undefined, section: undefined, atShapingStart: false, given: new Map() };
+    assert.ok(canSplitTo(run, 498));
+    // The sleeve held at 91: 498 - 91 - 4 = 403 is no even split of the body.
+    run.given.set("sleeve", 91);
+    assert.ok(!canSplitTo(run, 498));
+    // 2 x 156 + 91 + 4 = 407, the body where it would be anyway.
+    assert.ok(canSplitTo(run, 407));
+});
+
 // A yoke whose shaping the parse got wrong, so the part list's total and the
 // count before it are rescaled on their own: stamped again so they add up,
 // with the parts split for the new total.
@@ -103,4 +143,34 @@ test("a part list's total moves to where the repeats take it, and its parts with
     const drawn = stamps.map(s => `${s.originalNumber}>${s.rescaledNumber}`);
     // 410 + 8 x 11 = 498 = 156 x 2 + 91 x 2 + 4.
     for (const stamp of ["328>410", "9>11", "400>498", "125>156", "73>91"]) assert.ok(drawn.includes(stamp), `${stamp} in ${drawn}`);
+});
+
+// The list in a section of its own, which counts the parts' total: that
+// count is the total the step moved to, wherever the section prints it.
+test("a section a part list's total is the count of has the count the total moved to", async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([600, 800]);
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const lines = [
+        "Sizes: XS (S, M, L, XL)",
+        "Yoke",
+        "A total of 296 (304, 312, 320, 328) sts.",
+        "Round 1: *knit to 1 st before marker, m1L, k1, m1R*, repeat 4 times. Round 2: Knit.",
+        "Work round 1-2 a total of 7 (7, 8, 8, 9) times = 352 (360, 376, 384, 400) sts.",
+        "Divide",
+        "The stitch distribution is now: 113 (115, 119, 121, 125) sts for the back/front,",
+        "61 (63, 67, 69, 73) sts for each sleeve and 1 raglan-st between all parts.",
+        "Knit 2 rounds even on all 352 (360, 376, 384, 400) sts.",
+        ...Array(10).fill("Weave in the ends and block to the finished measurements."),
+    ];
+    lines.forEach((line, i) => page.drawText(line, { x: 30, y: 750 - 20 * i, size: 10, font }));
+    const parsed = { stitches_per_4in: 24, rows_per_4in: 32, stitch_count: 0, sizes: ["XS", "S", "M", "L", "XL"], sections: { sections: [
+        { name: "Yoke", source_quote: "Yoke A total of", stitch_count: 328, row_count: 0, repeat_multiple: 1, row_repeat_multiple: 1, shaping_phases: [{ start_stitch_count: 328, stitches_per_event: 8, event_count: 9, interval_rows: 2 }] },
+        { name: "Divide", source_quote: "Divide The stitch distribution", stitch_count: 400, row_count: 0, repeat_multiple: 1, row_repeat_multiple: 1, shaping_phases: [] },
+    ] } };
+    const { stamps } = await stampPattern(Buffer.from(await doc.save()), 30, 32, 0, "XL", parsed as any);
+    const drawn = stamps.map(s => `${s.originalNumber}>${s.rescaledNumber}`);
+    // Both 400s are 498, not the 500 the gauge alone gives.
+    assert.equal(drawn.filter(d => d === "400>498").length, 2, `${drawn}`);
+    assert.ok(!drawn.includes("400>500"), `${drawn}`);
 });

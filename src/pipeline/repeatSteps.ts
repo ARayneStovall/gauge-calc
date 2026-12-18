@@ -44,7 +44,7 @@ const TOTAL_WITHIN = 250;
 const START_WITHIN = 1600;
 // A count worded as the total so far: "There are now (a total of) 408 sts",
 // "= 352 sts", "you should have 58 sts".
-const TOTAL_BEFORE = /\b(?:now|total\s+of|have|=)\s*(?:a\s+total\s+of\s+)?$/i;
+const TOTAL_BEFORE = /(?:\b(?:now|total\s+of|have)|=)\s*(?:a\s+total\s+of\s+)?$/i;
 // What makes a total a fixed number more than the one before it.
 const FIXED_CHANGE = new RegExp(`${SHAPING_BEFORE.source}|\\b(?:cast\\s+on|co|bind\\s+off|bo)\\s+\\d`, "i");
 // How far apart a total and the one before it are.
@@ -98,9 +98,11 @@ export function findRepeatSteps(context: MatchContext, ranges: SectionRanges, sk
         const before = lists.slice(0, i).reverse().find(l => isTotal(l) || isRepeats(l));
         if (!before || isRepeats(before) || total.start - before.end > FIXED_WITHIN || sectionOf(before.own) !== section) return;
         if (!FIXED_CHANGE.test(text.slice(before.end, total.start))) return;
-        const ks = new Set(total.values.flatMap((t, s) => t === null || before.values[s] === null ? [] : [t - before.values[s]!]));
+        // In the sizes that have both: as many as a relation needs.
+        const differences = total.values.flatMap((t, s) => t === null || before.values[s] === null || before.values[s] === undefined ? [] : [t - before.values[s]!]);
+        const ks = new Set(differences);
         const k = [...ks][0]!;
-        if (ks.size === 1 && k !== 0 && Math.abs(k) <= MOST_FIXED && total.values.filter(v => v !== null).length >= FEWEST_SIZES) steps.push({ start: before, repeats: null, total, perRepeat: 0, k });
+        if (ks.size === 1 && k !== 0 && Math.abs(k) <= MOST_FIXED && differences.length >= FEWEST_SIZES) steps.push({ start: before, repeats: null, total, perRepeat: 0, k });
     });
     lists.forEach((repeats, i) => {
         if (!isRepeats(repeats) || new Set(repeats.values).size < 2) return;
@@ -135,14 +137,19 @@ const own = (text: string, list: SizeList) => Number(/^\d+/.exec(text.slice(list
 // - Repeats alone: the total is where they take the start.
 // `locked`: parts of a part list, which are split to add up to its total (see
 // partCounts.ts): they count as set, and only the repeats can change to fit
-// them, where a whole number does. `canReach`: whether a total can be the
-// given count, as one a part list's parts have to add up to.
+// them, where a whole number does. `canReach`: whether a count can be the
+// given one, as a part list's parts have to add up to it.
 export function fixRepeatSteps(context: MatchContext, steps: RepeatStep[], stamped: Map<number, number>, fixes: Map<number, number>, pattern: Gauge, knitter: Gauge, locked: Set<number> = new Set(), canReach: (offset: number, total: number) => boolean = () => true): Map<number, number> {
     const text = context.patternText;
     const result = new Map(fixes);
     const isSet = (list: SizeList) => result.has(list.own) || stamped.has(list.own) || locked.has(list.own);
     const canSet = (list: SizeList) => !locked.has(list.own);
     const value = (list: SizeList) => result.get(list.own) ?? stamped.get(list.own) ?? own(text, list);
+    // A start worked back from its total, only where it's no other step's
+    // total (which that step has settled: changing it would undo that), and
+    // where a part list it heads can be split to it.
+    const totals = new Set(steps.map(step => step.total.own));
+    const canWorkBack = (list: SizeList, to: number) => to > 0 && canSet(list) && !totals.has(list.own) && canReach(list.own, to);
     for (const { start, repeats, total, perRepeat: b, k } of steps) {
         const a = value(start), t = value(total);
         if (!repeats) {
@@ -150,7 +157,7 @@ export function fixRepeatSteps(context: MatchContext, steps: RepeatStep[], stamp
             // printed, the other way round.
             if (t === a + k) continue;
             if (isSet(start) && canSet(total) && canReach(total.own, a + k)) result.set(total.own, a + k);
-            else if (!isSet(start) && isSet(total) && t - k > 0) result.set(start.own, t - k);
+            else if (!isSet(start) && isSet(total) && canWorkBack(start, t - k)) result.set(start.own, t - k);
             continue;
         }
         const r = value(repeats);
@@ -159,7 +166,7 @@ export function fixRepeatSteps(context: MatchContext, steps: RepeatStep[], stamp
         const fewest = Math.min(1, ...repeats.values.filter((v): v is number => v !== null));
         if (isSet(repeats) && isSet(total) && !isSet(start)) {
             const newStart = t - k - b * r;
-            if (newStart > 0 && canSet(start)) result.set(start.own, newStart);
+            if (canWorkBack(start, newStart)) result.set(start.own, newStart);
             continue;
         }
         if (isSet(start) || isSet(total)) {
