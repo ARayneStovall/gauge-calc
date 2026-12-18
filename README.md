@@ -27,6 +27,8 @@ Stamps score higher than parsing because the pattern modules read their numbers 
 
 To check these figures yourself, or measure accuracy on patterns of your own, see [docs/checking-accuracy.md](docs/checking-accuracy.md).
 
+The answer keys and stamp keys are in `evalData/`, a separate private repo that's gitignored here, because the files quote the patterns and the designers hold the copyright. Saved parses and scores go in `scoreRuns/` and `testRuns/`, also gitignored. [docs/development.md](docs/development.md) explains each.
+
 The unit tests run on every pull request and every push to main. For a change that shouldn't move anything, every stamp from 312 sample runs and 46 new-pattern runs is compared before and after, and must match.
 
 ## Known limitations
