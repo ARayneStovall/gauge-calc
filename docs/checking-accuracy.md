@@ -62,7 +62,7 @@ npm run eval:review
 
 Now check the sheet against the PDF. The draft is a starting point, and it is often wrong: in our own test, a draft read a hat's crown as 12 stitches where the PDF says 20 for that size. Don't let the draft decide for you. Work each number out from the PDF, then compare.
 
-**Gauge.** Find the gauge line, usually near the top: "18 stitches and 24 rounds = 4 inches". `stitches_per_4in` is the stitch number and `rows_per_4in` the row or round number, both for 4 inches (10 cm). If the pattern gives more than one gauge (one for ribbing and one for stockinette is common), use the one for the main fabric, usually stockinette. If the pattern gives gauge over another width, scale it to 4 inches.
+**Gauge.** Find the gauge line, usually near the top: "18 stitches and 24 rounds = 4 inches". `stitches_per_4in` is the stitch number and `rows_per_4in` the row or round number, both for 4 inches (10 cm). If the pattern gives more than one gauge (one for ribbing and one for stockinette is common), use the one for the main fabric, usually stockinette. If the pattern gives gauge over another width, scale it to 4 inches. The third gauge field, `stitch_count` at the top of the key (not inside a section), is the first cast-on count for your size.
 
 **Sections.** A section is a heading in the pattern that stands on its own line: "Cuff", "Body", "Crown", "Turn Heel". Check that:
 
@@ -129,10 +129,18 @@ Example: a pattern at 18 stitches per 4 inches casts on 84 in a 2-stitch rib, an
 **Numbers the draft missed.** Read through the pages for your size. If a count that should change wasn't changed, add an entry for it. The score finds each number by its `offset`, its character position in the pattern's text, so you need that first. Take a few words that come just before the number and appear only once in the pattern, and look them up in the text saved in your answer key:
 
 ```
-node -e 'const t=require("./evalData/raw/<pattern>--size-<size>.json").patternText; const s="cast on 56 (64, 72, "; console.log(t.indexOf(s)+s.length)'
+node -e 'const t=require("./evalData/raw/<pattern>--size-<size>.json").patternText; const s="cast on 56 (64, 72, "; const i=t.indexOf(s), o=i+s.length, n=(t.slice(o).match(/^[\d.]+/)||[""])[0]; console.log(i<0 ? "not found" : t.indexOf(s,i+1)>=0 ? "found more than once: add more words" : o+"  "+t.slice(o-40,o)+"["+n+"]"+t.slice(o+n.length,o+n.length+30))'
 ```
 
-That prints the offset of the number right after your words (`-1` plus their length means they weren't found). Then copy an existing entry and set its `page`, `offset`, `from`, `to` and `near` (any words to help you find it again), and delete its `copy` and `copies`. If an offset is wrong, `npm run score` skips the pattern and says its numbers have moved, so a mistake here can't count silently.
+It prints the offset of the number right after your words, then the text around it with that number in brackets. With the words `Cast on 56 (` in a sock pattern:
+
+```
+1329  bluebrick.ca PETTY HARBOUR  Cast on 56 ([64], 72) stitches. Arrange stitch
+```
+
+Check that the bracketed number is the one you meant: in `56 (64, 72)` the right number depends on your size. If it says "not found" or "found more than once", change your words. Then copy an existing entry and set its `page`, `offset`, `from`, `to` and `near` (any words to help you find it again), and delete its `copy` and `copies`.
+
+If the number at an offset isn't the entry's `from`, `npm run score` skips that stamp key and says its numbers have moved. It can't tell two copies of the same number apart, though: an offset on another size's `16` in `16 (16, 16, 20)` passes without a warning. That's why the bracketed number is worth checking.
 
 When an entry is right, or you've corrected its `"to"`, set `"approved": true`. Only approved entries are scored. Running `stamp-key` again only adds new entries: it never changes or removes yours, and it backs up the old file to `evalData/stamps/backups/` first.
 
@@ -142,7 +150,7 @@ When an entry is right, or you've corrected its `"to"`, set `"approved": true`. 
 npm run score -- --from scoreRuns/2026-12-18-01
 ```
 
-`--from` scores the saved parses again without calling Gemini, so it costs nothing and gives the same answer every time. With stamp keys in place, `score.txt` now ends with "Stamps right", and each pattern's wrong, missing and extra numbers appear in `rescore-mistakes.txt`, e.g.:
+`--from` scores the saved parses again without calling Gemini, so it costs nothing and gives the same answer every time. It writes `rescore-score.txt` beside the parses (your live run's `score.txt` is left as it was). With stamp keys in place, `rescore-score.txt` ends with "Stamps right", and each pattern's wrong, missing and extra numbers appear in `rescore-mistakes.txt`, e.g.:
 
 ```
 extra: page 7, 54 should stay, got 60 ("[k8, k2tog] around [54 sts]")
