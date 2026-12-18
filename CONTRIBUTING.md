@@ -6,7 +6,7 @@ Thanks for helping. gaugeCalc takes a knitting pattern PDF and a knitter's gauge
 
 - **Comment on the issue first**, so two people don't build the same thing. If someone has already said they're on it, pick another one.
 - **One issue per pull request.** Small PRs get reviewed faster.
-- **Ask before changing how numbers are recalculated.** That's the code in `src/pipeline/`, `src/rules/` and `src/patterns/`. Those changes are checked against a private set of sample patterns that can't be shared, because the designers own the copyright. So open an issue or comment first, and the maintainer will run the checks.
+- **Ask before changing what's read from a pattern or how its numbers are recalculated.** That's the prompts in `src/llm/` and the code in `src/pipeline/`, `src/rules/` and `src/patterns/`. Those changes are checked against a private set of sample patterns that can't be shared, because the designers own the copyright. So open an issue or comment first, and the maintainer will run the checks.
 
 ## Setting up
 
