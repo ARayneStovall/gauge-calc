@@ -3,6 +3,7 @@ import { type MatchContext, findSizeListSlots } from "../rules/matchRules.js";
 import { resolveSizePosition, sizesToChooseFrom } from "../rules/resolveSize.js";
 import { extractPatternText } from "./pdfText.js";
 import { isPrintedInRange } from "./printedNumbers.js";
+import { findPartHeadings } from "../rules/missedNumbers.js";
 import { computeSectionRanges } from "./sectionRanges.js";
 import { refuseCrochet } from "./patternCheck.js";
 
@@ -51,10 +52,13 @@ export async function prompting(context: string, preferredSizeLabel: string) {
 // counts) lives in matchRules.ts. Matching a plain substring once stamped a
 // section's row count of "1" over dozens of unrelated "11"s and "51"s.
 export function buildMatchContext(patternText: string, preferredSize: string): MatchContext {
+    const resolved = resolveSizePosition(patternText, preferredSize);
     return {
         patternText,
         slots: findSizeListSlots(patternText),
-        resolved: resolveSizePosition(patternText, preferredSize)
+        resolved,
+        partHeadings: resolved ? findPartHeadings(patternText, resolved) : [],
+        partHeadingsFor: resolved ? { position: resolved.position, totalSizes: resolved.totalSizes } : undefined
     };
 }
 
@@ -100,7 +104,9 @@ function checkParse(patternResults: unknown): ParseInput {
 export function keepOnlyPrintedRowCounts<T extends ParseInput>(parsed: T, patternText: string, preferredSize: string = "3"): T {
     const sections = parsed.sections.sections;
     const ranges = computeSectionRanges(patternText, sections);
-    const context = buildMatchContext(patternText, preferredSize);
+    // Parts for some sizes end with their section, as they do when stamping.
+    const sectionStarts = [...ranges.values()].map(range => range.start).filter(start => start >= 0);
+    const context = { ...buildMatchContext(patternText, preferredSize), sectionStarts };
     return {
         ...parsed,
         sections: {

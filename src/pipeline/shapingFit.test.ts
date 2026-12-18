@@ -121,6 +121,22 @@ test("a section whose start another part settled shapes from there", () => {
     assert.equal((70 - aligned[1]!.new_stitch_count!) % 2, 0);
 });
 
+test("a shaping's start is stamped when it agrees with the count before it, and so is the count between phases", () => {
+    const text = "every 7th row 4 times, then every 5th row 4 times";
+    const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: null as any };
+    const ranges = new Map([[1, { start: 0, end: text.length }]]);
+    const twoPhases = () => ({ ...sleeve(), shaping_phases: [{ start_stitch_count: 54, stitches_per_event: 2, event_count: 4, interval_rows: 7 }, { start_stitch_count: 46, stitches_per_event: 2, event_count: 4, interval_rows: 5 }] });
+    const counts = (targets: ReturnType<typeof buildShapingTargets>) => targets.filter(t => t.type === "stitches").map(t => [t.numStsPtrn, t.precomputedRescaled]);
+    const upperArm = { name: "Upper arm", stitch_count: 54, repeat_multiple: 1, row_count: 0, shaping_phases: [], new_stitch_count: 70 };
+    const [, settled] = alignShapingEnds([upperArm, twoPhases()], { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, ranges, context).sections;
+    const [first] = fitSectionShaping(settled!, 18, 24, 24, 32);
+    assert.deepEqual(counts(buildShapingTargets(settled!, 1, 18, 24, 24, 32)), [[54, 70], [46, first!.newEnd]]);
+    // A start rescaled on its own, like a gusset's picked-up stitches, may be
+    // made of parts that don't add up to it, so only the count between phases.
+    const [, alone] = alignShapingEnds([{ name: "Heel", stitch_count: 20, repeat_multiple: 1, row_count: 0, shaping_phases: [] }, twoPhases()], { sts: 18, rows: 24 }, { sts: 24, rows: 32 }, ranges, context).sections;
+    assert.deepEqual(counts(buildShapingTargets(alone!, 1, 18, 24, 24, 32)).map(([from]) => from), [46]);
+});
+
 // FLAX's long sleeve, as printed for sizes 0-6 and on: a decrease round, then
 // plain rounds, 8 times. The knitter's size is the first.
 const FLAX = "Decrease round: k1, ssk, work in pattern to 3 sts before BOR marker, k2tog, k1 [2 sts dec] Work 6 (6, 6) rounds in pattern. Work these 7 rounds 8 (8, 8) times in all.";
@@ -178,7 +194,7 @@ test("two phases with the same spacing each get their own note", () => {
     assert.equal(notes[1]!.offset, text.lastIndexOf("7th"));
 });
 
-const mixed = (over: object) => ({ newEnd: 34, eventCount: 2, intervalRows: 7, statedCount: 2, unstated: 0, printedCount: 2, printedInterval: 7, decreasing: true,
+const mixed = (over: object) => ({ newEnd: 34, eventCount: 2, intervalRows: 7, statedCount: 2, unstated: 0, printedCount: 2, printedInterval: 7, decreasing: true, newStart: 36,
     mix: { longer: { interval: 7, times: 1 }, shorter: { interval: 6, times: 1 } }, ...over });
 
 test("a note doesn't say 0 times or 1 times", () => {

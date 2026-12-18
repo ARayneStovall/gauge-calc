@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots, isAcceptableMatch, findAcceptableNumberIndex, type MatchContext } from "./matchRules.js";
 import type { ResolvedSize } from "./resolveSize.js";
+import { findPartHeadings } from "./missedNumbers.js";
 
 function sizes(position: number, totalSizes: number): ResolvedSize {
     return { position, totalSizes, labels: Array.from({ length: totalSizes }, (_, i) => String(i + 1)), matchedLabel: null };
@@ -106,6 +107,55 @@ test("only the knitter's slot in a full size list", () => {
 
 test("lists shorter than the full size list are skipped", () => {
     assert.deepEqual(accepted("work 4 (4, 6, 8) rounds", "6", "rows", sizes(3, 19)), []);
+});
+
+test("a shorter list after a heading for some sizes counts at the knitter's place in it", () => {
+    const text = "Sizes 1 (2) 3 (4) 5 (6) 7 (8). Knit 10 (11) 12 (13) 14 (15) 16 (17) sts. Sizes - (-) - (-) 5 (6) 7 (8) only Knit 28 (30) 32 (34) sts.";
+    const at = (value: string, position: number) => {
+        const resolved = sizes(position, 8);
+        const ctx = { ...context(text, resolved), partHeadings: findPartHeadings(text, resolved) };
+        return isAcceptableMatch(ctx, text.indexOf(value + " ("), value, "stitches") || isAcceptableMatch(ctx, text.lastIndexOf(value), value, "stitches");
+    };
+    // Size 7 is the third of sizes 5-8.
+    assert.deepEqual(["28", "30", "32", "34"].map(value => at(value, 7)), [false, false, true, false]);
+    assert.deepEqual(["28", "30", "32", "34"].map(value => at(value, 5)), [true, false, false, false]);
+    // A size the part isn't for has no place in it.
+    assert.deepEqual(["28", "30", "32", "34"].map(value => at(value, 2)), [false, false, false, false]);
+    // The full list still goes by the knitter's place in it.
+    assert.equal(at("16", 7), true);
+});
+
+test("a heading for some sizes ends with its section", () => {
+    const text = "Sizes 1 (2) 3 (4) 5 (6) 7 (8). Body: Sizes - (-) - (-) 5 (6) 7 (8) only Knit 28 (30) 32 (34) sts. Sleeves: Knit 40 (41) 42 (43) 44 (45) 46 (47) sts. Cuff: knit 50 (52) 54 (56) sts.";
+    const resolved = sizes(7, 8);
+    const ctx = { ...context(text, resolved), partHeadings: findPartHeadings(text, resolved), sectionStarts: [text.indexOf("Body"), text.indexOf("Sleeves")] };
+    assert.equal(isAcceptableMatch(ctx, text.indexOf("32"), "32", "stitches"), true);
+    // 54 is size 3's: the sizes 5-8 part ended with the body.
+    assert.equal(isAcceptableMatch(ctx, text.indexOf("54"), "54", "stitches"), false);
+    assert.equal(isAcceptableMatch({ ...ctx, sectionStarts: [] }, text.indexOf("54"), "54", "stitches"), true);
+});
+
+test("a heading just before its section's name still starts its part", () => {
+    const text = "Sizes 1 (2) 3 (4) 5 (6) 7 (8). Body: Knit 40 (41) 42 (43) 44 (45) 46 (47) sts. Sizes - (-) - (-) 5 (6) 7 (8) only Sleeves: Knit 28 (30) 32 (34) sts.";
+    const resolved = sizes(7, 8);
+    const ctx = { ...context(text, resolved), partHeadings: findPartHeadings(text, resolved), sectionStarts: [text.indexOf("Body"), text.indexOf("Sleeves")] };
+    assert.equal(isAcceptableMatch(ctx, text.indexOf("32"), "32", "stitches"), true);
+});
+
+test("a part's heading is read for the knitter's size, not one a pattern module reads", () => {
+    const text = "Sizes 1 (2) 3 (4) 5 (6) 7 (8). Body: Sizes - (-) - (-) 5 (6) 7 (8) only Knit 28 (30) 32 (34) sts.";
+    const ctx = { ...context(text, sizes(7, 8)), partHeadings: findPartHeadings(text, sizes(7, 8)), partHeadingsFor: { position: 7, totalSizes: 8 } };
+    assert.equal(isAcceptableMatch(ctx, text.indexOf("32"), "32", "stitches"), true);
+    // Size 5's number is 28, not the knitter's 32.
+    assert.equal(isAcceptableMatch({ ...ctx, resolved: sizes(5, 8) }, text.indexOf("32"), "32", "stitches"), false);
+});
+
+test("other wording about sizes ends a part", () => {
+    const text = "Sizes 1 (2) 3 (4) 5 (6) 7 (8). Body: Sizes - (-) - (-) 5 (6) 7 (8) only Knit 28 (30) 32 (34) sts. For the smaller sizes, knit 10 (11) 12 (13) sts.";
+    const ctx = { ...context(text, sizes(7, 8)), partHeadings: findPartHeadings(text, sizes(7, 8)) };
+    assert.equal(isAcceptableMatch(ctx, text.indexOf("32"), "32", "stitches"), true);
+    // 12 is size 3's.
+    assert.equal(isAcceptableMatch(ctx, text.indexOf("12"), "12", "stitches"), false);
 });
 
 test("without a resolved size, list slots aren't checked", () => {

@@ -49,6 +49,7 @@ export function alignShaping(sections: WorkingSection[], stsCnt: number, knitter
         const firstPhase = section.shaping_phases?.[0];
         if (firstPhase) section.shaping_phases = [{ ...firstPhase, start_stitch_count: before }];
         section.new_start_count = newBefore;
+        section.start_agrees = true;
         section.first_event_count = { from: before + change, to: newBefore + change };
         starting.forEach((s: WorkingSection) => { s.new_stitch_count = newBefore; });
         ending.forEach((s: WorkingSection) => { s.new_stitch_count = newEnd; });
@@ -142,6 +143,8 @@ export interface FittedPhase extends ShapingPhaseOut {
     printedCount: number;
     printedInterval: number;
     decreasing: boolean;
+    // The count it starts from.
+    newStart: number;
 }
 
 // endMultiple: what the end has to fit, when the parts after it are worked
@@ -191,7 +194,7 @@ export function fitSectionShaping(section: WorkingSection, stsCnt: number, knitt
         if (!fitted) return null;
         previousEnd = fitted.newEnd;
         const unstated = actualEvents - printedCount;
-        return { ...fitted, statedCount: Math.max(0, fitted.eventCount - unstated), unstated, printedCount, printedInterval, decreasing: rawEnd < rawStart };
+        return { ...fitted, statedCount: Math.max(0, fitted.eventCount - unstated), unstated, printedCount, printedInterval, decreasing: rawEnd < rawStart, newStart };
     });
 }
 
@@ -212,6 +215,14 @@ export function buildShapingTargets(section: WorkingSection, index: number, stsC
             ({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn, repeatMultiple: 1, sectionName, sectionIndex: index, type, precomputedRescaled, canBeZero });
         const wording = section.shaping_wording?.[phaseIndex];
         const found = section.shaping_offsets?.[phaseIndex] ?? {};
+        // The count the shaping starts from, when it agrees with the counts
+        // before it, and the one each phase hands on to the next ("... 2 times
+        // = 84 sts", then "every 10th round"). The last phase's end is the
+        // section's own stitch count.
+        const phases = section.shaping_phases ?? [];
+        if (phaseIndex === 0 && section.start_agrees) targets.push(target(Number(phases[0]?.start_stitch_count), fitted.newStart, "stitches"));
+        const nextStart = Number(phases[phaseIndex + 1]?.start_stitch_count);
+        if (phaseIndex < phases.length - 1 && nextStart !== Number(section.stitch_count)) targets.push(target(nextStart, fitted.newEnd, "stitches"));
         // The one round written out is all the shaping there is. "7 more
         // times", for a count of every round, is the one alignShapingEnds()
         // found after the round written out.
@@ -257,6 +268,7 @@ export function alignShapingEnds(sections: WorkingSection[], pattern: Gauge, kni
         const previous = sections[index - 1];
         if (section.new_start_count === undefined && previous?.new_stitch_count !== undefined && Number(previous.stitch_count) === Number(phases[0]?.start_stitch_count)) {
             section.new_start_count = previous.new_stitch_count;
+            section.start_agrees = true;
         }
         const rawEnd = Number(section.stitch_count);
         // Parts after it worked on its end count, not ones that shape to the

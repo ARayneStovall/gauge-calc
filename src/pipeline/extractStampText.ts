@@ -178,11 +178,13 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const patternResults = prepareParse(structuredClone(parse), patternText, preferredSize);
 
     const rangeByIndex = computeSectionRanges(patternText, patternResults.sections.sections);
-    const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows };
+    const sectionStarts = [...rangeByIndex.values()].map(range => range.start).filter(start => start >= 0);
+    const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows, sectionStarts };
     // alignSections cuts some ranges short, and a missed number still needs its section.
     const fullRanges = [...rangeByIndex];
     const { sectionList, placedTargets, extraLetters, notes, settled, leftAsPrinted } = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
 
+    const placedOffsets = new Set(placedTargets.map((target: Target) => target.offset));
     const stamps: StampDiagnostic[] = [];
     const stampedNotes: StampedNote[] = [];
 
@@ -269,6 +271,35 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const { widths: glyphWidths, drawn } = await readGlyphs(page);
         const repeats = new Map(spacesDrawn(textContent.items.map(item => "str" in item ? item.str : ""), drawn).map((spaces, i) => [textContent.items[i], spaces]));
 
+        // Numbers can be split over two text items ("nine" + "teen", or "7" +
+        // "6, 81)"), so they're laid out across both.
+        const measureWord = (offset: number, length: number) => {
+            const parts = (findWordItems(pageItemInfos, offset, length) ?? []).map(idx => ({ item: textContent.items[idx] as TextItem, start: pageItemInfos[idx]!.offset }));
+            const first = parts[0];
+            if (!first) return null;
+            const fontSize = Math.hypot(first.item.transform[0], first.item.transform[1]) || 10;
+            const str = parts.map(p => p.item.str).join("");
+            const edges = parts.flatMap(({ item }, i) => {
+                const own = characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), measureChar(fontSize), repeats.get(item));
+                return (i === parts.length - 1 ? own : own.slice(0, -1)).map(x => x + item.transform[4] - first.item.transform[4]);
+            });
+            return { str, edges, fontSize, from: offset - first.start, start: first.start, isSplit: parts.length > 1, x: first.item.transform[4], y: first.item.transform[5] };
+        };
+        // The digits that carry on from one text item into the next ones on the
+        // same line, as in "1" + "37": searched with the item, as one number.
+        const carriedDigits = (idx: number) => {
+            let carried = "";
+            for (let i = idx; ; i++) {
+                const info = pageItemInfos[i], next = pageItemInfos[i + 1], nextItem = textContent.items[i + 1];
+                if (!info || !next || !nextItem || !("str" in nextItem) || info.offset < 0 || next.offset !== info.offset + info.text.length || Math.abs(next.y - info.y) > 0.5) return carried;
+                if (!/\d$/.test(i === idx ? info.text : carried)) return carried;
+                const digits = /^\d+/.exec(nextItem.str)?.[0];
+                if (!digits) return carried;
+                carried += digits;
+                if (digits.length < nextItem.str.length) return carried + nextItem.str.slice(digits.length);
+            }
+        };
+
         textContent.items.forEach((item: TextItem | TextMarkedContent, idx: number) => {
             const itemInfo = pageItemInfos[idx];
             if (!itemInfo) return;
@@ -288,14 +319,29 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             // introduces is negligible next to the alternative of the whole
             // pattern failing to stamp at all.
             const str = item.str.replace(/�/g, " ");
+            const searched = str + carriedDigits(idx).replace(/�/g, " ");
 
-            for (const { target, index: substringIndex, rescaled: stsRescaled } of findItemStamps(filteredGaugeInfo, str, itemInfo.offset, rangeByIndex, matchContext)) {
+            for (const { target, index: substringIndex, rescaled: stsRescaled } of findItemStamps(filteredGaugeInfo, searched, itemInfo.offset, rangeByIndex, matchContext)) {
+                // A number found in a later item is found again with that item.
+                if (substringIndex >= str.length) continue;
+                const originalNumberText = String(target.numStsPtrn);
+                if (substringIndex + originalNumberText.length > str.length) {
+                    // Placed numbers split over items are drawn below.
+                    if (placedOffsets.has(target.offset)) continue;
+                    const measured = measureWord(itemInfo.offset + substringIndex, originalNumberText.length);
+                    if (!measured) continue;
+                    const { str: words, edges, fontSize, from, start, x, y } = measured;
+                    const { text: drawnText, length: replacedLength } = stampedText(words, from, originalNumberText, stsRescaled, target.type);
+                    const layout = layoutStamp(words, from, from + replacedLength, edges, x, y, fontSize, font.widthOfTextAtSize(drawnText, fontSize));
+                    candidates.push({ layout, baselineY: y, stsRescaled: drawnText });
+                    stamps.push({ page: pageIndex, text: words, originalNumber: originalNumberText, rescaledNumber: stsRescaled, sectionName: target.sectionName, type: target.type, x: layout.textX + (stampDx || 0), y, fontSize: layout.fontSize, offset: start, numberOffset: itemInfo.offset + substringIndex });
+                    continue;
+                }
 
                 // pdfjs's transform matrix gives font size (via the a/b
                 // components) and glyph origin (e, f = x, y in PDF
                 // coordinate space, which pdf-lib shares).
                 const fontSize = Math.hypot(item.transform[0], item.transform[1]) || Math.abs(item.transform[3]) || 10;
-                const originalNumberText = String(target.numStsPtrn);
                 const { text: drawnText, length: replacedLength } = stampedText(str, substringIndex, originalNumberText, stsRescaled, target.type);
                 const layout = layoutStamp(
                     str, substringIndex, substringIndex + replacedLength,
@@ -320,20 +366,6 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             }
         });
 
-        // Numbers placed by offset can be split over two text items ("nine" +
-        // "teen", or "7" + "6, 81)"), so they're laid out across both.
-        const measureWord = (offset: number, length: number) => {
-            const parts = (findWordItems(pageItemInfos, offset, length) ?? []).map(idx => ({ item: textContent.items[idx] as TextItem, start: pageItemInfos[idx]!.offset }));
-            const first = parts[0];
-            if (!first) return null;
-            const fontSize = Math.hypot(first.item.transform[0], first.item.transform[1]) || 10;
-            const str = parts.map(p => p.item.str).join("");
-            const edges = parts.flatMap(({ item }, i) => {
-                const own = characterEdges(item.str, item.width, fontSize, glyphWidths.get(item.fontName), measureChar(fontSize), repeats.get(item));
-                return (i === parts.length - 1 ? own : own.slice(0, -1)).map(x => x + item.transform[4] - first.item.transform[4]);
-            });
-            return { str, edges, fontSize, from: offset - first.start, start: first.start, isSplit: parts.length > 1, x: first.item.transform[4], y: first.item.transform[5] };
-        };
         for (const { offset, numStsPtrn, precomputedRescaled, canBeZero, sectionName } of placedTargets) {
             const word = numberAt(patternText, offset);
             if (!word) continue;
@@ -419,7 +451,6 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     // In a stretch that was worked out as a whole, a number that isn't placed was
     // left alone on purpose, unless it didn't add up. One that was placed should
     // have been stamped.
-    const placedOffsets = new Set(placedTargets.map((target: Target) => target.offset));
     const isKept = (offset: number) => !placedOffsets.has(offset) && !leftAsPrinted.includes(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
     const patternGauge = { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) };
     const knitterGauge = { sts: knitterGaugeSts, rows: knitterGaugeRow };

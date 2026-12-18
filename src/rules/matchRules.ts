@@ -35,6 +35,43 @@ export interface MatchContext {
     // its repeats (see loneTotals.ts), and by how much: totals later in the
     // stretch are built on it, so they move by as much.
     totalShifts?: Array<{ start: number; end: number; by: number }>;
+    // Where parts for only some sizes start (see findPartHeadings), the size
+    // they were read for, and where the pattern's sections start: a part ends
+    // with its section. A pattern module reading another size's numbers
+    // doesn't use them.
+    partHeadings?: PartHeading[];
+    partHeadingsFor?: { position: number; totalSizes: number } | undefined;
+    sectionStarts?: number[];
+}
+
+export interface PartHeading {
+    end: number;
+    // How many sizes the part is for, and which of them is the knitter's (0 if none).
+    length: number;
+    slot: number;
+}
+
+// Wording that a list has a part of its own ("Smallest 3 sizes only:"), so
+// the part before it has ended.
+const SIZE_WORDING = /\b(?:only|sizes?|smallest|largest|smaller|larger)\b/i;
+
+// The most text between a part's heading and the start of the section it's
+// for ("XL (2XL, 3XL) only: Sleeves Cast on ..."): a name, with no numbers.
+const HEADING_TO_SECTION = /^[^\d]{0,40}$/;
+
+// Which place in a size list is the knitter's: in a shorter list, the one the
+// part it's in gives ("XXL (3XL, 4XL):" ... "12 (14, 16)"), or 0 for none. A
+// part ends where a new section starts, if those are given, except the one its
+// heading names just before it starts, and where other wording about sizes
+// comes before the list.
+export function knitterSlot(resolved: ResolvedSize, headings: PartHeading[], listStart: number, length: number, sectionStarts: number[] = [], text = ""): number {
+    if (length === resolved.totalSizes) return resolved.position;
+    const heading = headings.filter(h => h.end <= listStart).at(-1);
+    if (!heading) return 0;
+    if (SIZE_WORDING.test(text.slice(heading.end, listStart))) return 0;
+    const named = (start: number) => text !== "" && HEADING_TO_SECTION.test(text.slice(heading.end, start));
+    if (sectionStarts.some(start => start >= heading.end && start <= listStart && !named(start))) return 0;
+    return heading.length === length ? heading.slot : 0;
 }
 
 // Claiming numbers for one stage, so the stages after it and the general rules
@@ -352,10 +389,11 @@ export function isAcceptableMatch(context: MatchContext, offset: number, numberT
     // Without a resolved size there's no way to tell which slot is the
     // knitter's, so list positions aren't checked at all (same as before
     // these rules). Lists that don't cover every size (subset clauses like
-    // "Sizes 1, 3, 6, 7 only:") are skipped: their slots don't line up with
-    // the size list, and a missed stamp beats one on another size's number.
+    // "Sizes 1, 3, 6, 7 only:") count only after a heading that says which
+    // sizes they're for: a missed stamp beats one on another size's number.
     if (slot && resolved) {
-        if (slot.length !== resolved.totalSizes || slot.slot !== resolved.position) return false;
+        const forThisSize = !context.partHeadingsFor || (context.partHeadingsFor.position === resolved.position && context.partHeadingsFor.totalSizes === resolved.totalSizes);
+        if (slot.slot !== knitterSlot(resolved, forThisSize ? context.partHeadings ?? [] : [], slot.listStart, slot.length, context.sectionStarts, context.patternText)) return false;
     }
 
     // A heel and its gusset have many small numbers, so they only count in the

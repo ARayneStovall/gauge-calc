@@ -7,7 +7,7 @@
 // outside a size list isn't checked, so an empty result means "nothing left in
 // the size lists", not "nothing left". A pattern with no sizes can't be checked.
 
-import { isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, WORKED_ROWS_REGEX, type MatchContext, type SizeListSlot } from "./matchRules.js";
+import { isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, WORKED_ROWS_REGEX, knitterSlot, type MatchContext, type PartHeading, type SizeListSlot } from "./matchRules.js";
 import type { Gauge } from "../patterns/placements.js";
 import { findSizeSubsetClauses, type ResolvedSize } from "./resolveSize.js";
 
@@ -36,16 +36,9 @@ interface OwnNumber {
 
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-interface PartHeading {
-    end: number;
-    // How many sizes the part is for, and which of them is the knitter's (0 if none).
-    length: number;
-    slot: number;
-}
-
 // "XXL (3XL, 4XL, 5XL, 6XL):" and "Adult sizes:" start a part for some sizes,
 // with lists only that long.
-function findPartHeadings(text: string, resolved: ResolvedSize): PartHeading[] {
+export function findPartHeadings(text: string, resolved: ResolvedSize): PartHeading[] {
     const headings: PartHeading[] = [];
     const lower = resolved.labels.map(label => label.toLowerCase());
     // Number sizes ("1 (2) 3") look like any other list, so only names count.
@@ -81,7 +74,7 @@ const RANGE_LIST_REGEX = /(?<![\d–—-])\d+[-–—]\d+(?:[\s,()[\]]+\d+[-–�
 const isRange = (original: string) => /[-–—]/.test(original);
 
 // The knitter's number in every size list.
-function findOwnNumbers(text: string, slots: Map<number, SizeListSlot>, resolved: ResolvedSize): OwnNumber[] {
+function findOwnNumbers(text: string, slots: Map<number, SizeListSlot>, resolved: ResolvedSize, sectionStarts: number[] = []): OwnNumber[] {
     const headings = findPartHeadings(text, resolved);
     const own: OwnNumber[] = [];
     // "90-92 (94-96, 98-100)". With two sizes the middle of one ("92 (94") looks
@@ -95,13 +88,7 @@ function findOwnNumbers(text: string, slots: Map<number, SizeListSlot>, resolved
     }
     for (const [offset, { slot, length, listStart, listEnd }] of slots) {
         if (rangeLists.some(({ start, end }) => offset >= start && offset < end)) continue;
-        let position = resolved.position;
-        if (length !== resolved.totalSizes) {
-            const heading = headings.filter(h => h.end <= listStart).at(-1);
-            if (!heading || heading.length !== length) continue;
-            position = heading.slot;
-        }
-        if (slot === position) own.push({ offset, original: /^\d+(?:\.\d+)?/.exec(text.slice(offset))![0], listStart, listEnd });
+        if (slot === knitterSlot(resolved, headings, listStart, length, sectionStarts, text)) own.push({ offset, original: /^\d+(?:\.\d+)?/.exec(text.slice(offset))![0], listStart, listEnd });
     }
     return own.sort((a, b) => a.offset - b.offset);
 }
@@ -247,7 +234,7 @@ function cutClutter({ text, textIndex }: { text: string; textIndex: number }): {
 // the knitter's place in a size list gets the same words as a missed one would.
 export function wordsAround(context: MatchContext): (offset: number, original: string) => { text: string; textIndex: number } {
     const { patternText: text, resolved } = context;
-    const own = resolved ? findOwnNumbers(text, context.slots, resolved) : [];
+    const own = resolved ? findOwnNumbers(text, context.slots, resolved, context.sectionStarts) : [];
     return (offset, original) => {
         const number = own.find(n => offset >= n.offset && offset < n.offset + n.original.length);
         const alone = { offset, original, listStart: offset, listEnd: offset + original.length };
@@ -262,7 +249,7 @@ export function wordsAround(context: MatchContext): (offset: number, original: s
 export function findMissedNumbers(context: MatchContext, stamped: Set<number>, pattern: Gauge, knitter: Gauge, kept: (offset: number) => boolean = () => false): MissedNumber[] | null {
     const { patternText: text, resolved } = context;
     if (!resolved) return null;
-    const own = findOwnNumbers(text, context.slots, resolved);
+    const own = findOwnNumbers(text, context.slots, resolved, context.sectionStarts);
     return own.flatMap(number => {
         if (Number(number.original) === 0 || isNotACount(text, number)) return [];
         // Both ends of a range have to be done. If one is, the other's reported.
