@@ -224,4 +224,16 @@ npm run stamp-key -- --file Petty --size S --sts 20 --row 28 --from testRuns/202
 
 It lists every number that changes. Work out what each should be from the pattern, not from the draft, fix any that are wrong, add any that are missing, and set `"approved": true`. If a number shouldn't change, don't delete it: set `to` to the number it already is (or a note's `text` to `""`) and approve it, so the score counts it as wrong when the app changes it. Only approved entries are scored. Running it again only adds to the key: nothing already in it is changed or removed, and the old file is copied to `evalData/stamps/backups/` first. If the pattern's text has shifted since, entries follow their numbers, and any that can't be found are kept under `lost` to check again. The folder has to hold a parse made at that size.
 
+**Checking a change moves no stamps.** Before merging a change to the pipeline, stamp saved parses with the old and new code and compare every number drawn:
+
+```
+npm run compare -- main                # this checkout against main (about 6 minutes)
+npm run compare -- main --set new      # only the patterns without a module (about 30 seconds)
+npm run compare -- main my-branch      # two git refs, or a checkout folder in place of either
+```
+
+It uses two sets of saved parses, so it makes no LLM calls and gives the same answer every time. `sample` is 78 parses of the 26 sample patterns, each stamped at 16x22, 20x28, 24x32 and 28x40 (312 runs). `new` is one parse each of 23 patterns without a module, stamped at the pattern's gauge x1.1 and at 20x28 (46 runs). For every run that differs it lists stamps lost, added or moved, notes that changed, and numbers newly missed or no longer missed, then totals for each set. It exits with 1 when anything differs. A git ref is built once into the system temp folder and reused.
+
+`evalData/` (answer keys, stamp keys, and the compare parses in `evalData/compare/`) is a separate private repo, since the files quote the patterns. It's gitignored here.
+
 **The row-count rule.** A section's `row_count` is the row or round number printed in that section's own text that sets how long it is ("work 24 rounds", "until you have worked 78 rows"), and 0 when there isn't one: the length is a measurement, only a total you'd have to work out from repeats, or a repeat count ("work rounds 1-2 a total of 10 times"). Stamping can only replace a number printed on the page, so `keepOnlyPrintedRowCounts()` in `src/pipeline/parse.ts` zeroes any row count that isn't printed in the knitter's size slot within its section. It runs on every parse, including the answer key and saved parses when scoring, so all of them follow the same rule. The stamped PDF doesn't change.
