@@ -1,0 +1,17 @@
+# Settings for the Gemini Code Assist GitHub app, which reviews pull requests.
+# Schema: https://docs.cloud.google.com/gemini/docs/code-review/customize-repo-review
+# What the reviewer should look for is in styleguide.md, next to this file.
+have_fun: false
+code_review:
+  disable: false
+  # MEDIUM skips style-only nits; lower it to LOW if reviews miss too much.
+  comment_severity_threshold: MEDIUM
+  max_review_comments: -1
+  pull_request_opened:
+    help: false
+    summary: true
+    code_review: true
+    include_drafts: false
+ignore_patterns:
+  - "package-lock.json"
+  - "frontend/package-lock.json"
