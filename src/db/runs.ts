@@ -27,8 +27,10 @@ export interface RunInput {
     results?: PatternResults | undefined;
 }
 
-// The results page's lists without the pattern's words (`words`, `at`, and
-// note text), so they can be kept after the sentences are cleared.
+// The results page's lists without the pattern's sentences (`words`, `at`, and
+// note text), so they can be kept after the sentences are cleared. Part names
+// (`section`, `missedParts`) stay: they're short labels, mostly the parser's
+// own, and say where a number was.
 export function numbersOnly(results: PatternResults) {
     return {
         changes: results.changes.map(({ section, page, was, now }) => ({ section, page, was, now })),
@@ -38,27 +40,39 @@ export function numbersOnly(results: PatternResults) {
     };
 }
 
+// Postgres refuses a NUL character in text and jsonb, and a lone surrogate
+// (half of an emoji) in jsonb, so a PDF whose text has either would lose its
+// row. Both become U+FFFD, which pdfjs already uses for unreadable glyphs.
+export function storable(text: string): string {
+    return text.toWellFormed().replaceAll("\0", "\uFFFD");
+}
+
+function storableJson(value: unknown): string {
+    return JSON.stringify(value, (_key, item) => (typeof item === "string" ? storable(item) : item));
+}
+
 // The row for one run, in the column order of INSERT_RUN.
 export function runRow(run: RunInput): unknown[] {
     const finite = (n: number) => (Number.isFinite(n) ? n : null);
+    const text = (value: string | undefined) => (value ? storable(value) : null);
     const results = run.results;
     return [
         run.outcome,
-        run.message ?? null,
-        run.errorName ?? null,
+        text(run.message),
+        text(run.errorName),
         Math.round(run.durationMs),
         createHash("sha256").update(run.pdf).digest("hex"),
         run.pdf.length,
         finite(run.gaugeSts),
         finite(run.gaugeRows),
-        run.size || null,
+        text(run.size),
         finite(run.stampDx),
         run.llmProvider,
         results ? results.changes.length : null,
         results ? results.missed.length : null,
         results ? results.notes.length : null,
-        results ? JSON.stringify(numbersOnly(results)) : null,
-        results ? JSON.stringify(results) : null
+        results ? storableJson(numbersOnly(results)) : null,
+        results ? storableJson(results) : null
     ];
 }
 
@@ -94,8 +108,8 @@ export function recordRun(run: RunInput): void {
     void write.finally(() => pending.delete(write));
 }
 
-// Clears sentences older than 90 days. Also run at startup, since Render's
-// free plan restarts the server after it sleeps.
+// Clears sentences older than 90 days. Also run at startup (Render's free plan
+// restarts the server after it sleeps) and once a day (startPurgeSchedule).
 export function purgeOldText(): void {
     if (!pool) return;
     const purge = pool.query(PURGE_OLD_TEXT).then(
@@ -104,6 +118,15 @@ export function purgeOldText(): void {
     );
     pending.add(purge);
     void purge.finally(() => pending.delete(purge));
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Clears old sentences now and every day after, for a server that stays up
+// with no recalculations. The timer doesn't keep the process alive.
+export function startPurgeSchedule(): NodeJS.Timeout {
+    purgeOldText();
+    return setInterval(purgeOldText, DAY_MS).unref();
 }
 
 // Waits for writes under way, then closes the pool.

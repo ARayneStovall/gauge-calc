@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { checkPreferredSize, describeResults, InsufficientPatternTextError, stampPattern, readPatternSizes, UnknownSizeError } from "./pipeline/extractStampText.js";
 import { CrochetPatternError } from "./pipeline/patternCheck.js";
 import { LLM_PROVIDER } from "./pipeline/parse.js";
-import { closeDb, purgeOldText, recordRun, type RunInput } from "./db/runs.js";
+import { closeDb, recordRun, startPurgeSchedule, type RunInput } from "./db/runs.js";
 import cors from "cors";
 import multer from "multer";
 // Uploaded files are buffered fully into memory (see extractAndStamp), so an
@@ -36,9 +36,8 @@ const port = Number(process.env.PORT) || 3001;
 const server = app.listen(port, function () {
     console.log(`Server running on port ${port}`);
 });
-// Render's free plan sleeps between visits, so this runs often: old pattern
-// text is cleared even on a day with no recalculations.
-purgeOldText();
+// Old pattern text is cleared at startup and daily, not only after a run.
+const purgeTimer = startPurgeSchedule();
 
 // Render sends this when a new version takes over. Without it, Node stops at
 // once and cuts off anyone who is partway through a recalculation. Render's free
@@ -46,6 +45,7 @@ purgeOldText();
 process.on("SIGTERM", function () {
     console.log("Shutting down once current requests finish");
     // Then lets the last runs finish recording.
+    clearInterval(purgeTimer);
     server.close(() => void closeDb().finally(() => process.exit(0)));
 });
 
