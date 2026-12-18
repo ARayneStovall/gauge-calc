@@ -25,6 +25,8 @@ Three numbers, measured 2026-12-17 with fresh Gemini parses (`npm run score -- -
 
 Stamps score higher than parsing because the pattern modules read their numbers from the PDF's text and work them out together, so a wrong count from Gemini rarely reaches the page. That figure is a best case: every keyed pattern has a module built from that pattern. The third row is the honest picture for a new pattern. It counts what changed, not whether each change was right, and some of those patterns were used to tune the general rules. The general rules only change a number when the numbers around it add up, so what's left is mostly numbers the code didn't risk changing.
 
+To check these figures yourself, or measure accuracy on patterns of your own, see [docs/checking-accuracy.md](docs/checking-accuracy.md).
+
 The 486 unit tests run on every pull request. For a change that shouldn't move anything, every stamp from 312 sample runs and 75 new-pattern runs is compared before and after, and must match.
 
 ## Known limitations
