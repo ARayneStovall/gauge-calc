@@ -188,6 +188,15 @@ export function findSizeListSlots(text: string): Map<number, SizeListSlot> {
             tokens.shift();
             separators.shift();
         }
+        // A page number the text runs straight into isn't a size: "Page 4
+        // [109 (123, 129) (149, 155) sts:". Only into a square bracket that
+        // opens a list with brackets of its own: in "page 4 (5, 6, 7)" or
+        // "page 4 [5, 6, 7]" the page changes by size and the 4 is one.
+        if (tokens.length > 2 && tokens[0]!.isNumber && /\bpage\s*$/i.test(text.slice(Math.max(0, tokens[0]!.start - 6), tokens[0]!.start))
+            && /^\s*\[\s*$/.test(separators[0]!) && separators.slice(1).some(s => /[([]/.test(s))) {
+            tokens.shift();
+            separators.shift();
+        }
         // Lists can open with a placeholder ("X (9) X (11) 13 (X)"), which the
         // digit-based scan above starts after. Take it in only when a bracket
         // joins it to the list, so a dash in the prose before a list
@@ -383,6 +392,15 @@ function isOrdinal(text: string, end: number, numberText: string): boolean {
     return /^\s?(?:nd|rd|th)\b/i.test(after) || (/^st\b/i.test(after) && /(?:^|[^1])1$/.test(numberText));
 }
 
+// Whether a size list's number is the knitter's: its slot in a list of every
+// size, or in a shorter list after a heading that says which sizes it's for.
+export function isKnittersSlot(context: MatchContext, slot: SizeListSlot): boolean {
+    const { resolved } = context;
+    if (!resolved) return false;
+    const forThisSize = !context.partHeadingsFor || (context.partHeadingsFor.position === resolved.position && context.partHeadingsFor.totalSizes === resolved.totalSizes);
+    return slot.slot === knitterSlot(resolved, forThisSize ? context.partHeadings ?? [] : [], slot.listStart, slot.length, context.sectionStarts, context.patternText);
+}
+
 export function isAcceptableMatch(context: MatchContext, offset: number, numberText: string, type: string): boolean {
     const { patternText, slots, resolved } = context;
     if (isClaimed(context, offset)) return false;
@@ -394,10 +412,7 @@ export function isAcceptableMatch(context: MatchContext, offset: number, numberT
     // these rules). Lists that don't cover every size (subset clauses like
     // "Sizes 1, 3, 6, 7 only:") count only after a heading that says which
     // sizes they're for: a missed stamp beats one on another size's number.
-    if (slot && resolved) {
-        const forThisSize = !context.partHeadingsFor || (context.partHeadingsFor.position === resolved.position && context.partHeadingsFor.totalSizes === resolved.totalSizes);
-        if (slot.slot !== knitterSlot(resolved, forThisSize ? context.partHeadings ?? [] : [], slot.listStart, slot.length, context.sectionStarts, context.patternText)) return false;
-    }
+    if (slot && resolved && !isKnittersSlot(context, slot)) return false;
 
     // A heel and its gusset have many small numbers, so they only count in the
     // knitter's slot of a size list. Anywhere else they're too easily

@@ -1,4 +1,4 @@
-import { isClaimed, type MatchContext } from "./matchRules.js";
+import { isClaimed, isKnittersSlot, type MatchContext } from "./matchRules.js";
 import type { Gauge, PlacedCount } from "../patterns/placements.js";
 import type { Range, SectionCounts as Section } from "../types.js";
 import { findPartLists, type Run } from "./partCounts.js";
@@ -52,13 +52,14 @@ const SLEEVE_OPENING = 450;
 const MOST_OFF = 2;
 
 function numbersIn(context: MatchContext, from: number, to: number): Num[] {
-    const { patternText, slots, resolved } = context;
+    const { patternText, slots } = context;
     const found: Num[] = [];
     const re = /(?<![\d.])\d+(?!\d|\.\d)/g;
     re.lastIndex = Math.max(0, from);
     for (let m = re.exec(patternText); m && m.index < to; m = re.exec(patternText)) {
         const slot = slots.get(m.index);
-        if (slot && !(resolved && slot.length === resolved.totalSizes && slot.slot === resolved.position)) continue;
+        // In a list for only some sizes too, as the part lists are read.
+        if (slot && !isKnittersSlot(context, slot)) continue;
         found.push({ offset: m.index, value: Number(m[0]), listStart: slot?.listStart ?? m.index, listEnd: slot?.listEnd ?? m.index + m[0].length });
     }
     return found;

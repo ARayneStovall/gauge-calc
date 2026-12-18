@@ -1,4 +1,4 @@
-import { isClaimed, type MatchContext } from "./matchRules.js";
+import { isClaimed, isKnittersSlot, type MatchContext } from "./matchRules.js";
 import type { Gauge, PlacedCount } from "../patterns/placements.js";
 import type { Range, SectionCounts as Section } from "../types.js";
 import { rescaleCount } from "./rescale.js";
@@ -83,12 +83,14 @@ const MOST_OFF = 2;
 const MOST_TRIES = 20000;
 
 function partNumbers(context: MatchContext, exclude?: Set<number>): Array<{ offset: number; value: number; listStart: number; listEnd: number }> {
-    const { patternText, slots, resolved } = context;
+    const { patternText, slots } = context;
     const found = [];
     for (const m of patternText.matchAll(/(?<![\d.])\d+(?!\d|\.\d)/g)) {
         if (isClaimed(context, m.index) || exclude?.has(m.index)) continue;
         const slot = slots.get(m.index);
-        if (slot && !(resolved && slot.length === resolved.totalSizes && slot.slot === resolved.position)) continue;
+        // The knitter's number, also in a list for only some sizes ("Sizes 5
+        // (6, 7, 8, 9) only").
+        if (slot && !isKnittersSlot(context, slot)) continue;
         found.push({ offset: m.index, value: Number(m[0]), listStart: slot?.listStart ?? m.index, listEnd: slot?.listEnd ?? m.index + m[0].length });
     }
     return found;
@@ -214,6 +216,9 @@ export interface Run {
     // Counts given to later sections from one part's new value ("Sleeves" on
     // the sleeves' held stitches), by part: its mentions have to agree.
     given: Map<string, number>;
+    // The list just before it among all the lists found, set the first time
+    // they're split (see findPartLists()): a later pass may not have it.
+    previous?: Run | null;
 }
 
 // `kept`: totals left as printed on purpose (see loneTotals.ts). A list that
@@ -387,15 +392,78 @@ export function settlePartTotals(context: MatchContext, sections: Section[], ran
     return runs;
 }
 
+// A size list's numbers by size, when it has one for every size.
+function sizeValues(context: MatchContext, listStart: number): Array<number | null> | null {
+    const { resolved, patternText } = context;
+    if (!resolved) return null;
+    const values: Array<number | null> = Array(resolved.totalSizes).fill(null);
+    for (const [offset, slot] of context.slots) {
+        if (slot.listStart !== listStart) continue;
+        if (slot.length !== resolved.totalSizes) return null;
+        values[slot.slot - 1] = Number(/^\d+/.exec(patternText.slice(offset))![0]);
+    }
+    return values.some(v => v !== null) ? values : null;
+}
+
+// Sizes a difference has to hold in, so it isn't chance (as in loneTotals.ts).
+const FEWEST_SIZES = 4;
+
+// Where a list and its total begin and end.
+const spanStart = (run: Run) => run.total ? Math.min(run.start, run.total.listStart) : run.start;
+const spanEnd = (run: Run) => run.total ? Math.max(run.end, run.total.listEnd) : run.end;
+
+// Whether a phase of shaping runs through counts between low and high. The
+// parse gives its stitches unsigned: the way it goes is towards the next
+// phase's start, or for the last, either (the section's count can be the
+// one it starts from: Turtle Dove's yoke is 101, its cast-on).
+function shapedBetween(section: Section | undefined, low: number, high: number): boolean {
+    const phases = section?.shaping_phases ?? [];
+    return phases.some((phase, i) => {
+        const start = Number(phase.start_stitch_count), change = Math.abs(Number(phase.stitches_per_event)) * Number(phase.event_count);
+        const way = Math.sign(Number(phases[i + 1]?.start_stitch_count) - start) || 0;
+        const from = way > 0 ? start : start - change, to = way < 0 ? start : start + change;
+        return from < high && to > low;
+    });
+}
+
+// A total printed a fixed number of stitches on from the list before's, the
+// same in every size ("[137 sts: ...] Row 1: ... (8 sts inc'd) ... [145 sts:
+// ..."): the steps between add the same whatever the size, so it's that many
+// on from the total the list before was stamped with. Only from the list just
+// before, if it has a total and this pass stamps it, in the same section, and
+// not across that section's shaping (whose repeats move with the row gauge).
+function carriedTotal(context: MatchContext, run: Run, lists: PartList[], sections: Section[], ranges: Map<number, Range>): number | null {
+    const previous = run.previous;
+    if (!run.total || !previous?.total || spanEnd(previous) > spanStart(run)) return null;
+    const before = lists.find(list => list.run === previous);
+    if (!before) return null;
+    const own = sectionAt(ranges, spanStart(run));
+    if (sectionAt(ranges, spanStart(previous)) !== own) return null;
+    if (own !== undefined && shapedBetween(sections[own], Math.min(previous.sum, run.sum), Math.max(previous.sum, run.sum))) return null;
+    // Not across a total rebuilt with its repeats rescaled (see
+    // loneTotals.ts): the steps between no longer add what's printed.
+    const rebuiltBetween = context.totalShifts?.some(({ start }) => start >= spanEnd(previous) && start <= spanStart(run));
+    if (rebuiltBetween || shiftAt(context, previous.total.offset) !== shiftAt(context, run.total.offset)) return null;
+    const values = sizeValues(context, run.total.listStart), earlier = sizeValues(context, previous.total.listStart);
+    if (!values || !earlier) return null;
+    const differences = values.flatMap((v, i) => v === null || earlier[i] === null ? [] : [v - earlier[i]!]);
+    if (differences.length < FEWEST_SIZES || new Set(differences).size !== 1) return null;
+    const to = before.newTotal + differences[0]!;
+    // The parts as they're held now (see Run.given) have to make it.
+    return to > 0 && canSplitTo(run, to) ? to : null;
+}
+
 export function findPartLists(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, runs?: Run[]): PartList[] {
     const lists: PartList[] = [];
-    for (const run of runs ?? findRuns(context, sections, ranges)) {
+    const all = runs ?? findRuns(context, sections, ranges);
+    all.forEach((run, i) => { if (run.previous === undefined) run.previous = all[i - 1] ?? null; });
+    for (const run of all) {
         const { numbers, sum, start, end, total } = run;
         const newTotal = stepFixOf(context, run) || (run.atShapingStart
             ? newStart(sections[run.section!]!, sum, pattern, knitter)
             : run.section !== undefined
             ? newCount(sections[run.section]!, sum, pattern, knitter)
-            : nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches") + shiftAt(context, start), 1));
+            : carriedTotal(context, run, lists, sections, ranges) ?? nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches") + shiftAt(context, start), 1));
         if (!newTotal || !(newTotal > 0)) continue;
         const key = [...new Set(numbers.flatMap(n => n.parts))].sort().join("+");
 

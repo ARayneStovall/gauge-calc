@@ -74,7 +74,7 @@ export interface SectionCounts {
     new_start_count?: number | undefined;
     start_agrees?: boolean | undefined;
     repeat_multiple?: number | undefined;
-    shaping_phases?: Array<{ start_stitch_count?: number | undefined }> | undefined;
+    shaping_phases?: Array<{ start_stitch_count?: number | undefined; stitches_per_event?: number | undefined; event_count?: number | undefined }> | undefined;
 }
 
 // A number to look for on the page, and what it becomes. Either

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { findPartLists, rescalePartCounts, settlePartTotals } from "./partCounts.js";
 import { findSizeListSlots } from "./matchRules.js";
 import { resolveSizePosition } from "./resolveSize.js";
+import { findPartHeadings } from "./missedNumbers.js";
 
 const pattern = { sts: 20, rows: 28 };
 const knitter = { sts: 22, rows: 30 };
@@ -335,4 +336,134 @@ test("only a total kept in the list's own section keeps the list", () => {
     assert.deepEqual(placedWith(text, sections(), ranges, new Set([text.indexOf("200")])), expected);
     // Kept in the list's own section, it keeps the list.
     assert.deepEqual(placedWith(text, sections(), new Map([[0, { start: 0, end: text.length }]]), new Set([text.indexOf("200")])), []);
+});
+
+// Turtle Dove, size 5 of 9.
+const SIZES = "Sizes: 1 (2, 3, 4, 5) (6, 7, 8, 9). ";
+const LIST_137 = "[101 (115, 121, 133, 137) (141, 147, 149, 155) sts: 16 (18, 21, 23, 23) (24, 24, 24, 25) sts for each front, 17 (20, 19, 22, 23) (23, 25, 26, 28) sts for each sleeve, and 35 (39, 41, 43, 45) (47, 49, 49, 49) sts for back]";
+const LIST_145 = "[109 (123, 129, 141, 145) (149, 155, 157, 163) sts: 17 (19, 22, 24, 24) (25, 25, 25, 26) sts for each front, 19 (22, 21, 24, 25) (25, 27, 28, 30) sts for each sleeve, and 37 (41, 43, 45, 47) (49, 51, 51, 51) sts for back]";
+
+test("a page number before a list isn't one of its sizes", () => {
+    const text = `${SIZES}Turtle Dove Cardigan | Page 4 ${LIST_145} Continue`;
+    const slots = findSizeListSlots(text);
+    assert.equal(slots.get(text.indexOf("4 ["))?.length, undefined);
+    assert.deepEqual(slots.get(text.indexOf("109")), { slot: 1, length: 9, listStart: text.indexOf("109"), listEnd: text.indexOf(") sts:") });
+    assert.equal(findPartLists(contextFor(text, "5"), [], new Map(), pattern, knitter).length, 1);
+    // A page that changes by size is a size list, its first page included.
+    for (const pages of ["see chart on page 4 (5, 6, 7, 8)", "see chart on page 4 [5, 6, 7, 8]"]) {
+        const at = pages.indexOf("4 ");
+        assert.deepEqual(findSizeListSlots(pages).get(at), { slot: 1, length: 5, listStart: at, listEnd: pages.length - 1 });
+    }
+});
+
+test("a list for only some sizes is read in the knitter's place", () => {
+    const text = `${SIZES}Sizes 5 (6, 7, 8, 9) only Row 1: inc. Rep a total of 2 (3, 6, 8, 12) times. [169 (185, 227, 253, 307) sts: 28 (31, 37, 41, 50) sts for each front, 29 (31, 39, 44, 54) sts for each sleeve, and 55 (61, 75, 83, 99) sts for back] All sizes`;
+    const base = contextFor(text, "5");
+    const context = { ...base, partHeadings: findPartHeadings(text, base.resolved!) };
+    const lists = findPartLists(context, [], new Map(), pattern, knitter);
+    assert.equal(lists.length, 1);
+    assert.equal(lists[0]!.total, 169);
+    // Without the heading, nothing says which place is the knitter's.
+    assert.equal(findPartLists(base, [], new Map(), pattern, knitter).length, 0);
+});
+
+test("a total the same number of stitches on from the list before, in every size, stays that far on", () => {
+    // "(8 sts inc'd)" between them in every size: rescaled on its own, 145
+    // would be 160 at this gauge, not 151 + 8.
+    const text = `${SIZES}${LIST_137} Row 1 (RS): *K to 2 sts bef m, kfb, k1, SM, kfb; rep from * 3 more times (8 sts inc'd). ${LIST_145} Continue`;
+    const lists = findPartLists(contextFor(text, "5"), [], new Map(), pattern, knitter);
+    assert.equal(lists.length, 2);
+    assert.equal(lists[1]!.newTotal, lists[0]!.newTotal + 8);
+    const values = [...lists[1]!.newValues.values()];
+    assert.equal(values[0]! * 2 + values[1]! * 2 + values[2]!, lists[1]!.newTotal);
+});
+
+test("a total isn't carried across a total rebuilt with its repeats rescaled", () => {
+    // A lone total between the two lists was rebuilt 2 sts on (loneTotals.ts):
+    // the later list moves with it, not 8 on from the list before.
+    const text = `${SIZES}${LIST_137} Row 1 (RS): *K to 2 sts bef m, kfb, k1, SM, kfb; rep from * 3 more times (8 sts inc'd). ${LIST_145} Continue`;
+    const between = text.indexOf("Row 1");
+    const context = { ...contextFor(text, "5"), totalShifts: [{ start: between, end: text.length, by: 2 }] };
+    const lists = findPartLists(context, [], new Map(), pattern, knitter);
+    assert.equal(lists.length, 2);
+    assert.equal(lists[1]!.newTotal, 162);
+});
+
+test("a total isn't carried from a list this pass doesn't stamp", () => {
+    // settlePartTotals() sees both lists; rescalePartCounts() only the ones
+    // nothing has claimed since. A list taken by something else may not be
+    // stamped as the carry would have it, so the later one is rescaled on its own.
+    const text = `${SIZES}${LIST_137} Row 1 (RS): *K to 2 sts bef m, kfb, k1, SM, kfb; rep from * 3 more times (8 sts inc'd). ${LIST_145} Continue`;
+    const context = contextFor(text, "5");
+    const runs = settlePartTotals(context, [], new Map(), pattern, knitter);
+    assert.equal(runs.length, 2);
+    assert.equal(findPartLists(context, [], new Map(), pattern, knitter, runs)[1]!.newTotal, 159);
+    assert.equal(findPartLists(context, [], new Map(), pattern, knitter, [runs[1]!])[0]!.newTotal, 160);
+});
+const CHAIN = (between = "") => `${SIZES}${LIST_137}${between} Row 1 (RS): *K to 2 sts bef m, kfb, k1, SM, kfb; rep from * 3 more times (8 sts inc'd). ${LIST_145} Continue`;
+
+test("a carried total follows the list before's total as it stands when stamped", () => {
+    // The list before is its section's count, which the shaping can move
+    // after the totals are settled: the later list stays 8 on from it.
+    const text = CHAIN();
+    const context = contextFor(text, "5");
+    const sections: any[] = [{ name: "YOKE", stitch_count: 137 }];
+    const ranges = new Map([[0, { start: text.indexOf("[101"), end: text.length }]]);
+    const runs = settlePartTotals(context, sections, ranges, pattern, knitter);
+    sections[0].new_stitch_count = 153;
+    const lists = findPartLists(context, sections, ranges, pattern, knitter, runs);
+    assert.equal(lists[0]!.newTotal, 153);
+    assert.equal(lists[1]!.newTotal, 161);
+});
+
+test("a total isn't carried across its section's shaping", () => {
+    // Shaping from 133 to 149 covers 137 to 145: its repeats move with the row
+    // gauge, so the stitches between do too.
+    const text = CHAIN();
+    const ranges = new Map([[0, { start: text.indexOf("[101"), end: text.length }]]);
+    const yoke = (phase: object): any[] => [{ name: "YOKE", stitch_count: 101, shaping_phases: [{ interval_rows: 2, ...phase }] }];
+    const across = findPartLists(contextFor(text, "5"), yoke({ start_stitch_count: 133, stitches_per_event: 8, event_count: 2 }), ranges, pattern, knitter);
+    assert.equal(across.length, 2);
+    assert.equal(across[1]!.newTotal, 160);
+    // Decreases from 149 to 137, given unsigned.
+    const down = findPartLists(contextFor(text, "5"), yoke({ start_stitch_count: 149, stitches_per_event: 2, event_count: 6 }), ranges, pattern, knitter);
+    assert.equal(down[1]!.newTotal, 160);
+    // Shaping before them (Turtle Dove's 101 to 125) isn't.
+    const outside = findPartLists(contextFor(text, "5"), yoke({ start_stitch_count: 101, stitches_per_event: 8, event_count: 3 }), ranges, pattern, knitter);
+    assert.equal(outside[1]!.newTotal, outside[0]!.newTotal + 8);
+});
+
+test("a total is carried only from the nearest list before", () => {
+    // The list between differs from the later one by 7 in one size and 8 in
+    // the rest, so the later one is rescaled on its own, not carried past it.
+    const between = " Knit 1 rnd. [102 (115, 121, 133, 137) (141, 147, 149, 155) sts: 16 (18, 21, 23, 23) (24, 24, 24, 25) sts for each front, 17 (20, 19, 22, 23) (23, 25, 26, 28) sts for each sleeve, and 35 (39, 41, 43, 45) (47, 49, 49, 49) sts for back]";
+    const lists = findPartLists(contextFor(CHAIN(between), "5"), [], new Map(), pattern, knitter);
+    assert.equal(lists.length, 3);
+    assert.equal(lists[2]!.newTotal, 160);
+});
+
+test("a carried total the parts can't make, as they're held now, gives way to the list's own", () => {
+    const text = CHAIN();
+    const context = contextFor(text, "5");
+    const runs = settlePartTotals(context, [], new Map(), pattern, knitter);
+    assert.equal(findPartLists(context, [], new Map(), pattern, knitter, runs)[1]!.newTotal, 159);
+    // The sleeves and back held (as the underarms hold the sleeves): the
+    // fronts are 2 alike, so 159 would need them to make an odd 53.
+    for (const [part, to] of [["sleeve", 28], ["back", 50]] as const) runs[1]!.given.set(part, to);
+    const lists = findPartLists(context, [], new Map(), pattern, knitter, runs);
+    assert.equal(lists.length, 2);
+    assert.equal(lists[1]!.newTotal, 160);
+});
+
+test("a total isn't carried past a list between with no total of its own", () => {
+    // The list between is its section's count, with no total printed: the
+    // stitches can change there without the two totals showing it.
+    const between = " Knit 1 rnd: 16 (18, 21, 23, 23) (24, 24, 24, 25) sts for each front, 17 (20, 19, 22, 24) (23, 25, 26, 28) sts for each sleeve, and 35 (39, 41, 43, 47) (47, 49, 49, 49) sts for back.";
+    const text = CHAIN(between);
+    const sections: any[] = [{ name: "YOKE", stitch_count: 141 }];
+    const ranges = new Map([[0, { start: text.indexOf("[101"), end: text.length }]]);
+    const lists = findPartLists(contextFor(text, "5"), sections, ranges, pattern, knitter);
+    assert.equal(lists.length, 3);
+    assert.equal(lists[1]!.total, 141);
+    assert.equal(lists[2]!.newTotal, 160);
 });
