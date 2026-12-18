@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { findPartLists, rescalePartCounts, settlePartTotals } from "./partCounts.js";
 import { findSizeListSlots } from "./matchRules.js";
 import { resolveSizePosition } from "./resolveSize.js";
+import { findPartHeadings } from "./missedNumbers.js";
 
 const pattern = { sts: 20, rows: 28 };
 const knitter = { sts: 22, rows: 30 };
@@ -335,4 +336,39 @@ test("only a total kept in the list's own section keeps the list", () => {
     assert.deepEqual(placedWith(text, sections(), ranges, new Set([text.indexOf("200")])), expected);
     // Kept in the list's own section, it keeps the list.
     assert.deepEqual(placedWith(text, sections(), new Map([[0, { start: 0, end: text.length }]]), new Set([text.indexOf("200")])), []);
+});
+
+// Turtle Dove, size 5 of 9.
+const SIZES = "Sizes: 1 (2, 3, 4, 5) (6, 7, 8, 9). ";
+const LIST_137 = "[101 (115, 121, 133, 137) (141, 147, 149, 155) sts: 16 (18, 21, 23, 23) (24, 24, 24, 25) sts for each front, 17 (20, 19, 22, 23) (23, 25, 26, 28) sts for each sleeve, and 35 (39, 41, 43, 45) (47, 49, 49, 49) sts for back]";
+const LIST_145 = "[109 (123, 129, 141, 145) (149, 155, 157, 163) sts: 17 (19, 22, 24, 24) (25, 25, 25, 26) sts for each front, 19 (22, 21, 24, 25) (25, 27, 28, 30) sts for each sleeve, and 37 (41, 43, 45, 47) (49, 51, 51, 51) sts for back]";
+
+test("a page number before a list isn't one of its sizes", () => {
+    const text = `${SIZES}Turtle Dove Cardigan | Page 4 ${LIST_145} Continue`;
+    const slots = findSizeListSlots(text);
+    assert.equal(slots.get(text.indexOf("4 ["))?.length, undefined);
+    assert.deepEqual(slots.get(text.indexOf("109")), { slot: 1, length: 9, listStart: text.indexOf("109"), listEnd: text.indexOf(") sts:") });
+    assert.equal(findPartLists(contextFor(text, "5"), [], new Map(), pattern, knitter).length, 1);
+});
+
+test("a list for only some sizes is read in the knitter's place", () => {
+    const text = `${SIZES}Sizes 5 (6, 7, 8, 9) only Row 1: inc. Rep a total of 2 (3, 6, 8, 12) times. [169 (185, 227, 253, 307) sts: 28 (31, 37, 41, 50) sts for each front, 29 (31, 39, 44, 54) sts for each sleeve, and 55 (61, 75, 83, 99) sts for back] All sizes`;
+    const base = contextFor(text, "5");
+    const context = { ...base, partHeadings: findPartHeadings(text, base.resolved!) };
+    const lists = findPartLists(context, [], new Map(), pattern, knitter);
+    assert.equal(lists.length, 1);
+    assert.equal(lists[0]!.total, 169);
+    // Without the heading, nothing says which place is the knitter's.
+    assert.equal(findPartLists(base, [], new Map(), pattern, knitter).length, 0);
+});
+
+test("a total the same number of stitches on from the list before, in every size, stays that far on", () => {
+    // "(8 sts inc'd)" between them in every size: rescaled on its own, 145
+    // would be 160 at this gauge, not 151 + 8.
+    const text = `${SIZES}${LIST_137} Row 1 (RS): *K to 2 sts bef m, kfb, k1, SM, kfb; rep from * 3 more times (8 sts inc'd). ${LIST_145} Continue`;
+    const lists = findPartLists(contextFor(text, "5"), [], new Map(), pattern, knitter);
+    assert.equal(lists.length, 2);
+    assert.equal(lists[1]!.newTotal, lists[0]!.newTotal + 8);
+    const values = [...lists[1]!.newValues.values()];
+    assert.equal(values[0]! * 2 + values[1]! * 2 + values[2]!, lists[1]!.newTotal);
 });

@@ -1,4 +1,4 @@
-import { isClaimed, type MatchContext } from "./matchRules.js";
+import { isClaimed, isKnittersSlot, type MatchContext } from "./matchRules.js";
 import type { Gauge, PlacedCount } from "../patterns/placements.js";
 import type { Range, SectionCounts as Section } from "../types.js";
 import { rescaleCount } from "./rescale.js";
@@ -83,12 +83,14 @@ const MOST_OFF = 2;
 const MOST_TRIES = 20000;
 
 function partNumbers(context: MatchContext, exclude?: Set<number>): Array<{ offset: number; value: number; listStart: number; listEnd: number }> {
-    const { patternText, slots, resolved } = context;
+    const { patternText, slots } = context;
     const found = [];
     for (const m of patternText.matchAll(/(?<![\d.])\d+(?!\d|\.\d)/g)) {
         if (isClaimed(context, m.index) || exclude?.has(m.index)) continue;
         const slot = slots.get(m.index);
-        if (slot && !(resolved && slot.length === resolved.totalSizes && slot.slot === resolved.position)) continue;
+        // The knitter's number, also in a list for only some sizes ("Sizes 5
+        // (6, 7, 8, 9) only").
+        if (slot && !isKnittersSlot(context, slot)) continue;
         found.push({ offset: m.index, value: Number(m[0]), listStart: slot?.listStart ?? m.index, listEnd: slot?.listEnd ?? m.index + m[0].length });
     }
     return found;
@@ -387,6 +389,43 @@ export function settlePartTotals(context: MatchContext, sections: Section[], ran
     return runs;
 }
 
+// A size list's numbers by size, when it has one for every size.
+function sizeValues(context: MatchContext, listStart: number): Array<number | null> | null {
+    const { resolved, patternText } = context;
+    if (!resolved) return null;
+    const values: Array<number | null> = Array(resolved.totalSizes).fill(null);
+    for (const [offset, slot] of context.slots) {
+        if (slot.listStart !== listStart) continue;
+        if (slot.length !== resolved.totalSizes) return null;
+        values[slot.slot - 1] = Number(/^\d+/.exec(patternText.slice(offset))![0]);
+    }
+    return values.some(v => v !== null) ? values : null;
+}
+
+// Sizes a difference has to hold in, so it isn't chance (as in loneTotals.ts).
+const FEWEST_SIZES = 4;
+
+// A total printed a fixed number of stitches on from an earlier list's, the
+// same in every size ("[137 sts: ...] Row 1: ... (8 sts inc'd) ... [145 sts:
+// ..."): the steps between add the same whatever the size, so the new total
+// is that many on from the earlier list's new one.
+function carriedTotal(context: MatchContext, run: Run, lists: PartList[]): number | null {
+    if (!run.total) return null;
+    const values = sizeValues(context, run.total.listStart);
+    if (!values) return null;
+    for (const before of [...lists].reverse()) {
+        if (!before.totalAt || before.end > run.start) continue;
+        const earlier = sizeValues(context, before.totalAt.listStart);
+        if (!earlier) continue;
+        const differences = values.flatMap((v, i) => v === null || earlier[i] === null ? [] : [v - earlier[i]!]);
+        if (differences.length >= FEWEST_SIZES && new Set(differences).size === 1) {
+            const to = before.newTotal + differences[0]!;
+            return to > 0 && canSplitTo(run, to) ? to : null;
+        }
+    }
+    return null;
+}
+
 export function findPartLists(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, runs?: Run[]): PartList[] {
     const lists: PartList[] = [];
     for (const run of runs ?? findRuns(context, sections, ranges)) {
@@ -395,7 +434,7 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
             ? newStart(sections[run.section!]!, sum, pattern, knitter)
             : run.section !== undefined
             ? newCount(sections[run.section]!, sum, pattern, knitter)
-            : nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches") + shiftAt(context, start), 1));
+            : carriedTotal(context, run, lists) ?? nearestReachable(run, rescaleCount(pattern.sts, knitter.sts, sum, 1, "", "stitches") + shiftAt(context, start), 1));
         if (!newTotal || !(newTotal > 0)) continue;
         const key = [...new Set(numbers.flatMap(n => n.parts))].sort().join("+");
 
