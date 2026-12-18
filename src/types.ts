@@ -51,6 +51,11 @@ export interface WorkingSection extends Optional<Omit<ParsedSection, "shaping_ph
     new_stitch_count?: number | undefined;
     // The new count its shaping starts from.
     new_start_count?: number | undefined;
+    // Its start was worked out with a count before it (the section before, or
+    // a list of parts), so it's stamped too. A start rescaled on its own may
+    // be made of parts that don't add up to it, like a gusset's picked-up
+    // stitches.
+    start_agrees?: boolean | undefined;
     // The count after the first shaping round, when the page prints it.
     first_event_count?: { from: number; to: number } | undefined;
     // Per shaping phase: how the page gives the spacing, and where.
@@ -67,6 +72,7 @@ export interface SectionCounts {
     stitch_count?: number | undefined;
     new_stitch_count?: number | undefined;
     new_start_count?: number | undefined;
+    start_agrees?: boolean | undefined;
     repeat_multiple?: number | undefined;
     shaping_phases?: Array<{ start_stitch_count?: number | undefined }> | undefined;
 }

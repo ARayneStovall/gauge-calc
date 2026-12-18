@@ -337,7 +337,7 @@ export function settlePartTotals(context: MatchContext, sections: Section[], ran
                 // Only a count that keeps its stitch pattern's repeat.
                 if ((to - value) % (Number(section.repeat_multiple ?? 1) || 1) !== 0) return;
                 if (!shaped(section) && Number(section.stitch_count) === value && section.new_stitch_count === undefined) section.new_stitch_count = to;
-                else if (shaped(section) && Number(section.shaping_phases![0]!.start_stitch_count) === value && section.new_start_count === undefined) section.new_start_count = to;
+                else if (shaped(section) && Number(section.shaping_phases![0]!.start_stitch_count) === value && section.new_start_count === undefined) Object.assign(section, { new_start_count: to, start_agrees: true });
                 else return;
                 list.run.given.set(part, to);
             });

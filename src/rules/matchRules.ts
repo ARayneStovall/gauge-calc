@@ -35,6 +35,23 @@ export interface MatchContext {
     // its repeats (see loneTotals.ts), and by how much: totals later in the
     // stretch are built on it, so they move by as much.
     totalShifts?: Array<{ start: number; end: number; by: number }>;
+    // Where parts for only some sizes start (see findPartHeadings).
+    partHeadings?: PartHeading[];
+}
+
+export interface PartHeading {
+    end: number;
+    // How many sizes the part is for, and which of them is the knitter's (0 if none).
+    length: number;
+    slot: number;
+}
+
+// Which place in a size list is the knitter's: in a shorter list, the one the
+// part it's in gives ("XXL (3XL, 4XL):" ... "12 (14, 16)"), or 0 for none.
+export function knitterSlot(resolved: ResolvedSize, headings: PartHeading[], listStart: number, length: number): number {
+    if (length === resolved.totalSizes) return resolved.position;
+    const heading = headings.filter(h => h.end <= listStart).at(-1);
+    return heading && heading.length === length ? heading.slot : 0;
 }
 
 // Claiming numbers for one stage, so the stages after it and the general rules
@@ -352,10 +369,10 @@ export function isAcceptableMatch(context: MatchContext, offset: number, numberT
     // Without a resolved size there's no way to tell which slot is the
     // knitter's, so list positions aren't checked at all (same as before
     // these rules). Lists that don't cover every size (subset clauses like
-    // "Sizes 1, 3, 6, 7 only:") are skipped: their slots don't line up with
-    // the size list, and a missed stamp beats one on another size's number.
+    // "Sizes 1, 3, 6, 7 only:") count only after a heading that says which
+    // sizes they're for: a missed stamp beats one on another size's number.
     if (slot && resolved) {
-        if (slot.length !== resolved.totalSizes || slot.slot !== resolved.position) return false;
+        if (slot.slot !== knitterSlot(resolved, context.partHeadings ?? [], slot.listStart, slot.length)) return false;
     }
 
     // A heel and its gusset have many small numbers, so they only count in the

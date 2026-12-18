@@ -7,7 +7,7 @@
 // outside a size list isn't checked, so an empty result means "nothing left in
 // the size lists", not "nothing left". A pattern with no sizes can't be checked.
 
-import { isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, WORKED_ROWS_REGEX, type MatchContext, type SizeListSlot } from "./matchRules.js";
+import { isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, WORKED_ROWS_REGEX, knitterSlot, type MatchContext, type PartHeading, type SizeListSlot } from "./matchRules.js";
 import type { Gauge } from "../patterns/placements.js";
 import { findSizeSubsetClauses, type ResolvedSize } from "./resolveSize.js";
 
@@ -36,16 +36,9 @@ interface OwnNumber {
 
 const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-interface PartHeading {
-    end: number;
-    // How many sizes the part is for, and which of them is the knitter's (0 if none).
-    length: number;
-    slot: number;
-}
-
 // "XXL (3XL, 4XL, 5XL, 6XL):" and "Adult sizes:" start a part for some sizes,
 // with lists only that long.
-function findPartHeadings(text: string, resolved: ResolvedSize): PartHeading[] {
+export function findPartHeadings(text: string, resolved: ResolvedSize): PartHeading[] {
     const headings: PartHeading[] = [];
     const lower = resolved.labels.map(label => label.toLowerCase());
     // Number sizes ("1 (2) 3") look like any other list, so only names count.
@@ -95,13 +88,7 @@ function findOwnNumbers(text: string, slots: Map<number, SizeListSlot>, resolved
     }
     for (const [offset, { slot, length, listStart, listEnd }] of slots) {
         if (rangeLists.some(({ start, end }) => offset >= start && offset < end)) continue;
-        let position = resolved.position;
-        if (length !== resolved.totalSizes) {
-            const heading = headings.filter(h => h.end <= listStart).at(-1);
-            if (!heading || heading.length !== length) continue;
-            position = heading.slot;
-        }
-        if (slot === position) own.push({ offset, original: /^\d+(?:\.\d+)?/.exec(text.slice(offset))![0], listStart, listEnd });
+        if (slot === knitterSlot(resolved, headings, listStart, length)) own.push({ offset, original: /^\d+(?:\.\d+)?/.exec(text.slice(offset))![0], listStart, listEnd });
     }
     return own.sort((a, b) => a.offset - b.offset);
 }

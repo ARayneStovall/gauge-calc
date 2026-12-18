@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots, isAcceptableMatch, findAcceptableNumberIndex, type MatchContext } from "./matchRules.js";
 import type { ResolvedSize } from "./resolveSize.js";
+import { findPartHeadings } from "./missedNumbers.js";
 
 function sizes(position: number, totalSizes: number): ResolvedSize {
     return { position, totalSizes, labels: Array.from({ length: totalSizes }, (_, i) => String(i + 1)), matchedLabel: null };
@@ -106,6 +107,22 @@ test("only the knitter's slot in a full size list", () => {
 
 test("lists shorter than the full size list are skipped", () => {
     assert.deepEqual(accepted("work 4 (4, 6, 8) rounds", "6", "rows", sizes(3, 19)), []);
+});
+
+test("a shorter list after a heading for some sizes counts at the knitter's place in it", () => {
+    const text = "Sizes 1 (2) 3 (4) 5 (6) 7 (8). Knit 10 (11) 12 (13) 14 (15) 16 (17) sts. Sizes - (-) - (-) 5 (6) 7 (8) only Knit 28 (30) 32 (34) sts.";
+    const at = (value: string, position: number) => {
+        const resolved = sizes(position, 8);
+        const ctx = { ...context(text, resolved), partHeadings: findPartHeadings(text, resolved) };
+        return isAcceptableMatch(ctx, text.indexOf(value + " ("), value, "stitches") || isAcceptableMatch(ctx, text.lastIndexOf(value), value, "stitches");
+    };
+    // Size 7 is the third of sizes 5-8.
+    assert.deepEqual(["28", "30", "32", "34"].map(value => at(value, 7)), [false, false, true, false]);
+    assert.deepEqual(["28", "30", "32", "34"].map(value => at(value, 5)), [true, false, false, false]);
+    // A size the part isn't for has no place in it.
+    assert.deepEqual(["28", "30", "32", "34"].map(value => at(value, 2)), [false, false, false, false]);
+    // The full list still goes by the knitter's place in it.
+    assert.equal(at("16", 7), true);
 });
 
 test("without a resolved size, list slots aren't checked", () => {
