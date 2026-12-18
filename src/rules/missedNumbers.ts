@@ -74,7 +74,7 @@ const RANGE_LIST_REGEX = /(?<![\d–—-])\d+[-–—]\d+(?:[\s,()[\]]+\d+[-–�
 const isRange = (original: string) => /[-–—]/.test(original);
 
 // The knitter's number in every size list.
-function findOwnNumbers(text: string, slots: Map<number, SizeListSlot>, resolved: ResolvedSize): OwnNumber[] {
+function findOwnNumbers(text: string, slots: Map<number, SizeListSlot>, resolved: ResolvedSize, sectionStarts: number[] = []): OwnNumber[] {
     const headings = findPartHeadings(text, resolved);
     const own: OwnNumber[] = [];
     // "90-92 (94-96, 98-100)". With two sizes the middle of one ("92 (94") looks
@@ -88,7 +88,7 @@ function findOwnNumbers(text: string, slots: Map<number, SizeListSlot>, resolved
     }
     for (const [offset, { slot, length, listStart, listEnd }] of slots) {
         if (rangeLists.some(({ start, end }) => offset >= start && offset < end)) continue;
-        if (slot === knitterSlot(resolved, headings, listStart, length)) own.push({ offset, original: /^\d+(?:\.\d+)?/.exec(text.slice(offset))![0], listStart, listEnd });
+        if (slot === knitterSlot(resolved, headings, listStart, length, sectionStarts, text)) own.push({ offset, original: /^\d+(?:\.\d+)?/.exec(text.slice(offset))![0], listStart, listEnd });
     }
     return own.sort((a, b) => a.offset - b.offset);
 }
@@ -234,7 +234,7 @@ function cutClutter({ text, textIndex }: { text: string; textIndex: number }): {
 // the knitter's place in a size list gets the same words as a missed one would.
 export function wordsAround(context: MatchContext): (offset: number, original: string) => { text: string; textIndex: number } {
     const { patternText: text, resolved } = context;
-    const own = resolved ? findOwnNumbers(text, context.slots, resolved) : [];
+    const own = resolved ? findOwnNumbers(text, context.slots, resolved, context.sectionStarts) : [];
     return (offset, original) => {
         const number = own.find(n => offset >= n.offset && offset < n.offset + n.original.length);
         const alone = { offset, original, listStart: offset, listEnd: offset + original.length };
@@ -249,7 +249,7 @@ export function wordsAround(context: MatchContext): (offset: number, original: s
 export function findMissedNumbers(context: MatchContext, stamped: Set<number>, pattern: Gauge, knitter: Gauge, kept: (offset: number) => boolean = () => false): MissedNumber[] | null {
     const { patternText: text, resolved } = context;
     if (!resolved) return null;
-    const own = findOwnNumbers(text, context.slots, resolved);
+    const own = findOwnNumbers(text, context.slots, resolved, context.sectionStarts);
     return own.flatMap(number => {
         if (Number(number.original) === 0 || isNotACount(text, number)) return [];
         // Both ends of a range have to be done. If one is, the other's reported.

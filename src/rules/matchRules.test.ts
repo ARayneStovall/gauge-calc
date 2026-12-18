@@ -135,6 +135,13 @@ test("a heading for some sizes ends with its section", () => {
     assert.equal(isAcceptableMatch({ ...ctx, sectionStarts: [] }, text.indexOf("54"), "54", "stitches"), true);
 });
 
+test("a heading just before its section's name still starts its part", () => {
+    const text = "Sizes 1 (2) 3 (4) 5 (6) 7 (8). Body: Knit 40 (41) 42 (43) 44 (45) 46 (47) sts. Sizes - (-) - (-) 5 (6) 7 (8) only Sleeves: Knit 28 (30) 32 (34) sts.";
+    const resolved = sizes(7, 8);
+    const ctx = { ...context(text, resolved), partHeadings: findPartHeadings(text, resolved), sectionStarts: [text.indexOf("Body"), text.indexOf("Sleeves")] };
+    assert.equal(isAcceptableMatch(ctx, text.indexOf("32"), "32", "stitches"), true);
+});
+
 test("without a resolved size, list slots aren't checked", () => {
     assert.deepEqual(accepted("Cast on 56 (64, 72) stitches.", "64", "stitches", null), [12]);
 });

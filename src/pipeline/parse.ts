@@ -103,7 +103,9 @@ function checkParse(patternResults: unknown): ParseInput {
 export function keepOnlyPrintedRowCounts<T extends ParseInput>(parsed: T, patternText: string, preferredSize: string = "3"): T {
     const sections = parsed.sections.sections;
     const ranges = computeSectionRanges(patternText, sections);
-    const context = buildMatchContext(patternText, preferredSize);
+    // Parts for some sizes end with their section, as they do when stamping.
+    const sectionStarts = [...ranges.values()].map(range => range.start).filter(start => start >= 0);
+    const context = { ...buildMatchContext(patternText, preferredSize), sectionStarts };
     return {
         ...parsed,
         sections: {
