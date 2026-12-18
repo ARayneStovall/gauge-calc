@@ -1,7 +1,7 @@
 {
   "name": "gaugecalc",
   "version": "1.0.0",
-  "description": "",
+  "description": "Rescales a knitting pattern PDF to your gauge and stamps the new numbers onto the original pages.",
   "main": "dist/server.js",
   "scripts": {
     "test": "npm run build && node --test 'dist/**/*.test.js'",
@@ -18,7 +18,7 @@
     "db:migrate": "node scripts/migrate.mjs"
   },
   "keywords": [],
-  "author": "",
+  "author": "Abby Rayne Stovall (https://github.com/ARayneStovall)",
   "license": "ISC",
   "type": "module",
   "devDependencies": {

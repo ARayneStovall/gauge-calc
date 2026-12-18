@@ -27,7 +27,7 @@ Stamps score higher than parsing because the pattern modules read their numbers 
 
 To check these figures yourself, or measure accuracy on patterns of your own, see [docs/checking-accuracy.md](docs/checking-accuracy.md).
 
-The 486 unit tests run on every pull request. For a change that shouldn't move anything, every stamp from 312 sample runs and 75 new-pattern runs is compared before and after, and must match.
+The unit tests run on every pull request and every push to main. For a change that shouldn't move anything, every stamp from 312 sample runs and 75 new-pattern runs is compared before and after, and must match.
 
 ## Known limitations
 
