@@ -156,12 +156,17 @@ function App() {
     const onHistory = () => {
       const last = lastResults.current;
       const isResults = last !== null && resultsId(window.history.state) === last.id;
-      setView(isResults ? last.view : { kind: 'form' });
-      if (!isResults) window.scrollTo(0, 0);
+      if (isResults) {
+        setView(last.view);
+      } else if (view.kind !== 'form') {
+        setView({ kind: 'form' });
+        // The browser restores the history entry's scroll after popstate.
+        window.requestAnimationFrame(() => window.scrollTo(0, 0));
+      }
     };
     window.addEventListener('popstate', onHistory);
     return () => window.removeEventListener('popstate', onHistory);
-  }, []);
+  }, [view.kind]);
 
   // A file let go outside the drop area would otherwise be opened by the
   // browser in this tab, losing the form. Those drops are ignored. Dragged
@@ -409,8 +414,7 @@ function App() {
 
   // Scrolls to a part of the How it works section below the form (#how or
   // #privacy) without changing the address. A followed link would add a
-  // history entry, and its popstate would show the form from the top; Safari
-  // may run that after scrolling, undoing it. Focus moves to the part's
+  // history entry even though the view hasn't changed. Focus moves to the part's
   // heading, so a screen reader names where it went and the keyboard carries
   // on from there, as following the link would.
   function jumpTo(event: React.MouseEvent<HTMLAnchorElement>, targetId: string, headingId: string) {
