@@ -162,9 +162,180 @@ function readSplitBody(context: MatchContext, pattern: Gauge, knitter: Gauge): Y
     ]);
 }
 
+interface BottomUpNeck {
+    quarter: number;
+    armhole: number;
+    neck: number;
+    strap: number;
+}
+
+function bottomUpNeckCounts(shape: BottomUpNeck) {
+    const half = 2 * shape.quarter;
+    return {
+        castOn: half - 1,
+        total: 2 * half,
+        remain: shape.quarter - 2 * shape.armhole,
+        seamedCastOn: half + 1,
+        seamedTotal: half + 2,
+        seamedAfter: half,
+    };
+}
+
+function rescaleBottomUpNeck(old: BottomUpNeck, noNeckRows: boolean, pattern: Gauge, knitter: Gauge): BottomUpNeck | null {
+    const maxGauge = 200;
+    const minStrap = noNeckRows ? 10 : 9;
+    if (![pattern, knitter].every(gauge => gauge.sts > 0 && gauge.rows > 0 && gauge.sts <= maxGauge && gauge.rows <= maxGauge)) return null;
+    const wider = (count: number) => count * knitter.sts / pattern.sts;
+    const quarter = Math.round(wider(old.quarter));
+    const armholeNear = Math.max(2, Math.round(wider(old.armhole)));
+    const strapNear = Math.round(wider(old.strap));
+    let best: (BottomUpNeck & { error: number; fromRounding: number }) | null = null;
+    for (let armhole = 2; armhole < quarter; armhole++) {
+        for (let strap = minStrap; strap < quarter; strap++) {
+            const neck = quarter - 2 * armhole - strap;
+            if (noNeckRows ? neck !== 0 : neck < 1) continue;
+            const error = Math.abs(armhole * pattern.sts - old.armhole * knitter.sts)
+                + Math.abs(strap * pattern.sts - old.strap * knitter.sts);
+            const fromRounding = Math.abs(armhole - armholeNear) + Math.abs(strap - strapNear);
+            if (!best || error < best.error || (error === best.error && fromRounding < best.fromRounding)) {
+                best = { quarter, armhole, neck, strap, error, fromRounding };
+            }
+        }
+    }
+    return best && { quarter, armhole: best.armhole, neck: best.neck, strap: best.strap };
+}
+
+type CountList = ReturnType<typeof findLists>[number];
+
+function listsBetween(context: MatchContext, source: string, from: number, to: number): CountList[] {
+    return findLists(context, source, from).filter(({ match }) => match.index < to);
+}
+
+function neckOnlyStart(text: string, from: number): number | null {
+    const match = /\b(?:v[\s-]?neck|neck)\b[^.;]{0,80}\bonly\b/i.exec(text.slice(from));
+    return match ? from + match.index : null;
+}
+
+function readBottomUpNeck(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
+    if (!context.resolved || !pattern.rows || !knitter.rows) return null;
+    const { patternText: text, resolved } = context;
+    const leftHeading = /\bleft\s+front\b/i.exec(text);
+    if (!leftHeading) return null;
+    const leftStart = leftHeading.index;
+    const rightMatch = /\bright\s+front\b/i.exec(text.slice(leftStart + leftHeading[0].length));
+    if (!rightMatch) return null;
+    const rightStart = leftStart + leftHeading[0].length + rightMatch.index;
+    const seamMatch = /\bseamed\b/i.exec(text.slice(rightStart + rightMatch[0].length));
+    if (!seamMatch) return null;
+    const seamStart = rightStart + rightMatch[0].length + seamMatch.index;
+
+    const castOnPattern = String.raw`\bcast\s+on\s+#\s*(?:sts?|stitches)\b`;
+    const hemCastOn = findLists(context, castOnPattern).find(({ match }) => match.index < leftStart);
+    const joined = listsBetween(context, String.raw`#\s+total\s+stitches\b`, hemCastOn?.match.index ?? 0, leftStart)[0];
+    const seamCastOn = findLists(context, castOnPattern, seamStart)[0];
+    if (!hemCastOn || !joined || !seamCastOn) return null;
+
+    const leftEnd = rightStart;
+    const rightEnd = seamStart;
+    const leftNeck = neckOnlyStart(text, leftStart);
+    const rightNeck = neckOnlyStart(text, rightStart);
+    if (leftNeck === null || rightNeck === null || leftNeck >= leftEnd || rightNeck >= rightEnd) return null;
+
+    const quarterPattern = String.raw`(?:central\s+marker|marker\s+at\s+(?:the\s+)?center|mark\s+(?:the\s+)?center)[\s\S]{0,80}?#\s*(?:sts?|stitches)\b`;
+    const leftQuarter = listsBetween(context, quarterPattern, leftStart, leftEnd)[0];
+    const rightQuarter = listsBetween(context, String.raw`\b(?:slip|move|transfer)\s+(?:next\s+|the\s+)?#\s*(?:sts?|stitches)\b`, rightStart, rightEnd)[0];
+    const timesPattern = String.raw`#\s*(?:more\s+)?times\b`;
+    const remainPattern = String.raw`\buntil\s+#\s*(?:sts?|stitches)\s+(?:remain|are\s+left|left)\b`;
+    const leftArmholeTimes = listsBetween(context, timesPattern, leftStart, leftNeck)[0];
+    const leftArmholeRemain = listsBetween(context, remainPattern, leftStart, leftNeck)[0];
+    const leftNeckTimes = listsBetween(context, timesPattern, leftNeck, leftEnd)[0];
+    const leftStrap = listsBetween(context, remainPattern, leftNeck, leftEnd)[0];
+    const rightArmholeTimes = listsBetween(context, timesPattern, rightStart, rightNeck)[0];
+    const rightArmholeRemain = listsBetween(context, remainPattern, rightStart, rightNeck)[0];
+    const rightNeckTimes = listsBetween(context, timesPattern, rightNeck, rightEnd)[0];
+    const rightStrap = listsBetween(context, remainPattern, rightNeck, rightEnd)[0];
+    const seamTotals = listsBetween(context, String.raw`#\s+total\s+stitches\b`, seamCastOn.match.index + seamCastOn.match[0].length, text.length);
+    const seamAfter = seamTotals[1];
+    if (!leftQuarter || !rightQuarter || !leftArmholeTimes || !leftArmholeRemain || !leftNeckTimes || !leftStrap
+        || !rightArmholeTimes || !rightArmholeRemain || !rightNeckTimes || !rightStrap || !seamTotals[0] || !seamAfter) return null;
+
+    const roles = [
+        hemCastOn, joined, leftQuarter, leftArmholeTimes, leftArmholeRemain, leftNeckTimes, leftStrap,
+        rightQuarter, rightArmholeTimes, rightArmholeRemain, rightNeckTimes, rightStrap,
+        seamCastOn, seamTotals[0], seamAfter,
+    ];
+    const usedLists = new Set(roles.map(role => context.slots.get(role.printed.offset)!.listStart));
+    const start = hemCastOn.match.index;
+    const end = seamAfter.match.index + seamAfter.match[0].length;
+    const allLists = new Map<number, number>();
+    for (const [offset, slot] of context.slots) {
+        if (offset >= start && offset < end) allLists.set(slot.listStart, slot.listEnd);
+    }
+    for (const [listStart, listEnd] of allLists) {
+        if (usedLists.has(listStart) || /^\s*\)?\s*(?:cm|mm)\b/i.test(text.slice(listEnd))) continue;
+        return null;
+    }
+
+    const allShapes: BottomUpNeck[] = [];
+    for (let i = 0; i < resolved.totalSizes; i++) {
+        const quarter = leftQuarter.values[i]!;
+        const armhole = leftArmholeTimes.values[i]! + 2;
+        const neckMore = leftNeckTimes.values[i]!;
+        const shape = { quarter, armhole, neck: neckMore === 0 ? 0 : neckMore + 1, strap: leftStrap.values[i]! };
+        const counts = bottomUpNeckCounts(shape);
+        if (quarter !== rightQuarter.values[i]
+            || armhole - 1 !== rightArmholeTimes.values[i]
+            || leftNeckTimes.values[i] !== rightNeckTimes.values[i]
+            || counts.remain !== leftArmholeRemain.values[i]
+            || counts.remain !== rightArmholeRemain.values[i]
+            || shape.strap !== rightStrap.values[i]
+            || (!shape.neck && shape.strap < 10)
+            || (shape.neck && shape.neck < 1)
+            || hemCastOn.values[i] !== counts.castOn
+            || joined.values[i] !== counts.total
+            || seamCastOn.values[i] !== counts.seamedCastOn
+            || seamTotals[0]!.values[i] !== counts.seamedTotal
+            || seamAfter.values[i] !== counts.seamedAfter
+            || counts.remain - shape.neck !== shape.strap) return null;
+        allShapes.push(shape);
+    }
+
+    const own = (list: CountList) => list.printed;
+    const old = allShapes[resolved.position - 1];
+    if (!old) return null;
+    const fresh = rescaleBottomUpNeck(old, old.neck === 0, pattern, knitter);
+    if (!fresh) return null;
+    const was = bottomUpNeckCounts(old);
+    const now = bottomUpNeckCounts(fresh);
+    const placements = new Placements();
+    const add = (list: CountList, expected: number, to: number) => placements.addTimes(own(list), expected, to);
+    add(hemCastOn, was.castOn, now.castOn);
+    add(joined, was.total, now.total);
+    add(leftQuarter, old.quarter, fresh.quarter);
+    add(leftArmholeTimes, old.armhole - 2, fresh.armhole - 2);
+    add(leftArmholeRemain, was.remain, now.remain);
+    if (old.neck > 0) add(leftNeckTimes, old.neck - 1, fresh.neck - 1);
+    add(leftStrap, old.strap, fresh.strap);
+    add(rightQuarter, old.quarter, fresh.quarter);
+    add(rightArmholeTimes, old.armhole - 1, fresh.armhole - 1);
+    add(rightArmholeRemain, was.remain, now.remain);
+    if (old.neck > 0) add(rightNeckTimes, old.neck - 1, fresh.neck - 1);
+    add(rightStrap, old.strap, fresh.strap);
+    add(seamCastOn, was.seamedCastOn, now.seamedCastOn);
+    add(seamTotals[0]!, was.seamedTotal, now.seamedTotal);
+    add(seamAfter, was.seamedAfter, now.seamedAfter);
+
+    const placed = result(placements, [
+        [was.castOn, now.castOn], [was.total, now.total], [was.seamedCastOn, now.seamedCastOn],
+        [was.seamedTotal, now.seamedTotal], [was.seamedAfter, now.seamedAfter], [old.strap, fresh.strap],
+    ]);
+    return placed && { ...placed, settled: [{ start, end }], countsWithin: { start, end } };
+}
+
 export function readBottomUpBody(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     if (!context.resolved) return null;
     return readSplitBody(context, pattern, knitter)
+        ?? readBottomUpNeck(context, pattern, knitter)
         ?? readLegacySplitBody(context, pattern, knitter)
         ?? readVNeckTank(context, pattern, knitter);
 }

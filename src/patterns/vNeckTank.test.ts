@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { stampPattern } from "../pipeline/extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
+import { readBottomUpBody } from "../readers/body.js";
 import type { Gauge } from "./placements.js";
-import { rescaleVNeckTank, tankCounts, type VNeckTank } from "./vNeckTank.js";
+import { readVNeckTank, rescaleVNeckTank, tankCounts, type VNeckTank } from "./vNeckTank.js";
 import { findYoke } from "./yoke.js";
 
 // Tip Top Tank, with some of the wording that has no numbers left out.
@@ -43,6 +44,11 @@ function findResult(size: number, knitter: Gauge, patternText = TEXT) {
     return findYoke(context, [], PATTERN, knitter);
 }
 
+function findByConstruction(size: number, knitter: Gauge, patternText = TEXT) {
+    const context: MatchContext = { patternText, slots: findSizeListSlots(patternText), resolved: { position: size, totalSizes: 8, labels: [], matchedLabel: null } };
+    return readBottomUpBody(context, PATTERN, knitter);
+}
+
 function find(size: number, knitter: Gauge, patternText = TEXT) {
     const found = findResult(size, knitter, patternText);
     if (!found) return null;
@@ -56,6 +62,41 @@ test("matches the approved stamps for size S at 20x28", () => {
     assert.deepEqual(from, [97, 196, 49, 10, 25, 8, 16, 49, 11, 25, 8, 16, 99, 100, 98]);
     assert.deepEqual(to, [81, 164, 41, 8, 21, 7, 13, 41, 9, 21, 7, 13, 83, 84, 82]);
     assert.deepEqual(notes, []);
+});
+
+test("the construction reader matches the previous V-neck tank results", () => {
+    for (let size = 1; size <= 8; size++) {
+        for (const knitter of [{ sts: 20, rows: 28 }, { sts: 12, rows: 16 }]) {
+            const previous = findResult(size, knitter)!;
+            const current = findByConstruction(size, knitter)!;
+            const pairs = (result: typeof previous) => result.placed
+                .sort((a, b) => a.offset - b.offset)
+                .map(({ from, to }) => [from, to]);
+            assert.deepEqual(pairs(current), pairs(previous), `${NAMES[size - 1]} at ${knitter.sts}x${knitter.rows}`);
+            assert.deepEqual(current.notes, previous.notes);
+        }
+    }
+});
+
+test("the construction reader accepts common V-neck wording variants", () => {
+    const variant = TEXT
+        .replace("Place a central marker (CM)", "Mark the center")
+        .replace("Slip next", "Move")
+        .replaceAll("more times", "times")
+        .replace("ALL SIZES EXCEPT XL:", "For all sizes except XL:")
+        .replace("cast on 89 (97, 105, 111, 119, 125, 133, 143) sts", "cast on 89 (97, 105, 111, 119, 125, 133, 143) stitches")
+        .replace("cast on 91 (99, 107, 113, 121, 127, 135, 145) sts", "cast on 91 (99, 107, 113, 121, 127, 135, 145) stitches");
+    const context: MatchContext = { patternText: variant, slots: findSizeListSlots(variant), resolved: { position: 2, totalSizes: 8, labels: [], matchedLabel: null } };
+    assert.equal(readVNeckTank(context, PATTERN, { sts: 20, rows: 28 }), null);
+    const result = readBottomUpBody(context, PATTERN, { sts: 20, rows: 28 });
+    assert.ok(result);
+    assert.deepEqual(result.placed.sort((a, b) => a.offset - b.offset).map(({ from, to }) => [from, to]), [
+        [97, 81], [196, 164], [49, 41], [10, 8], [25, 21], [8, 7], [16, 13],
+        [49, 41], [11, 9], [25, 21], [8, 7], [16, 13], [99, 83], [100, 84], [98, 82],
+    ]);
+    const misprinted = variant.replace("180 (196, 212", "180 (198, 212");
+    const invalidContext: MatchContext = { ...context, patternText: misprinted, slots: findSizeListSlots(misprinted) };
+    assert.equal(readBottomUpBody(invalidContext, PATTERN, { sts: 20, rows: 28 }), null);
 });
 
 test("matches the approved gauge table", () => {
