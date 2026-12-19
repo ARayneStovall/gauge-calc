@@ -167,7 +167,7 @@ export function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: G
 
 // FLAX: "[k2, p8 (8, 10), k2, PM, k22 (26, 28), PM] twice", with a purled panel
 // down the middle of each sleeve.
-function readPanelYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
+export function readPanelYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     const [setup] = readPhrase(context, String.raw`\[k2, p#, k2, PM, k#, PM\] twice`);
     const [castOn] = readPhrase(context, "cast on#sts, place BOR");
     const [increase] = readPhrase(context, String.raw`knit increasing#sts evenly spaced\. \[#sts\]`);
