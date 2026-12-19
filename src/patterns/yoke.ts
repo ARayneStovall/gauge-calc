@@ -350,7 +350,7 @@ export function rescaleDeepCardigan(old: Cardigan, fresh: Cardigan, pattern: Gau
 
 // Oh Baby!: "K19(22, 25), place 32(36, 40) on holder, K40(44, 48), ...", with
 // the cast-on and neckline the same for every size.
-function readCardigan(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
+export function readCardigan(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     const { position, totalSizes } = context.resolved!;
     // The first match of a phrase, as one number from each group: the only one,
     // or the knitter's from a list. "#" stands for a list.
