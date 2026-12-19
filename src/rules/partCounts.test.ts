@@ -467,3 +467,47 @@ test("a total isn't carried past a list between with no total of its own", () =>
     assert.equal(lists[1]!.total, 141);
     assert.equal(lists[2]!.newTotal, 160);
 });
+
+const BEACH_SIZES = "Sizes: XS (S, M, L, XL). ";
+
+test("a list with no total is read when its parts are in size lists", () => {
+    // On the Beach: a status line after the yoke increases, with no total and
+    // no count of the parse's. 78 + 2 x 44 + 78 = 244 is 268 at this gauge.
+    const text = `${BEACH_SIZES}Rep last 2 rounds 2 (3, 3, 4, 5) more times. [62 (70, 78, 86, 92) sts (front), 42 (44, 44, 46, 48) sts (each sleeve), 62 (70, 78, 86, 92) sts (back)] Separating sleeves and body`;
+    assert.deepEqual(changes(text, "M"), ["78>86", "44>48", "78>86"]);
+    // The same list printed for one size only isn't read: it may be another size's.
+    assert.deepEqual(changes(`${BEACH_SIZES}Size M only: [78 sts (front), 44 sts (each sleeve), 78 sts (back)] Next`, "M"), []);
+});
+
+test("in a list with no total, parts the same in every size stay and only the rest grow", () => {
+    // The fronts and seams are 5 and 2 in every size: 14 + 52 is 14 + 57,
+    // not 73 all told with a back of 59.
+    const text = `${BEACH_SIZES}[5 sts (each front), 2 sts (each shoulder seam), 44 (48, 52, 56, 58) sts (back)] Continue`;
+    assert.deepEqual(changes(text, "M"), ["52>57"]);
+});
+
+test("the same stitches grouped another way keep each part where the list before put it", () => {
+    // Rosie at its own gauge, 21 to 23 sts: marking a raglan stitch at each
+    // edge of the back and front takes 2 from each, and the sleeves stay.
+    // Split afresh, the second list would be 108 and 52, which a knitter
+    // with 111 and 51 on the needles can't get to by marking stitches.
+    const text = `${BEACH_SIZES}A total of 256 (272, 296, 312, 324) sts. The stitch distribution is now 81 (89, 101, 109, 111) sts for the back, 47 (47, 47, 47, 51) sts for the right sleeve, 81 (89, 101, 109, 111) sts for the front and 47 (47, 47, 47, 51) sts for the left sleeve. Knit 1 round and mark the raglan-sts. The stitch distribution is now 79 (87, 99, 107, 109) sts for the back/front, 47 (47, 47, 47, 51) sts for each sleeve and 1 raglan-st between all parts. Work in the round`;
+    const lists = findPartLists(contextFor(text, "M"), [], new Map(), { sts: 21, rows: 25 }, { sts: 23, rows: 29 });
+    assert.equal(lists.length, 2);
+    const [first, second] = lists.map(l => [...l.newValues.values()]);
+    assert.deepEqual(first!.sort((a, b) => a - b), [51, 51, 111, 111]);
+    assert.deepEqual(second, [109, 51, 1]);
+    assert.equal(lists[1]!.newTotal, lists[0]!.newTotal);
+});
+
+test("a list with no total that may be cut short is left alone", () => {
+    // Metropolis: a stray comma before "left sleeve" ends the list after the
+    // front, and Kumulus misprints the front's "sts" as "m". Read as they
+    // stand, the right sleeve and front would change and the rest wouldn't.
+    const comma = `${BEACH_SIZES}Next round: k8 (8, 8, 9, 9) right sleeve stitches, pm, k25 (26, 26, 28, 28) front stitches, pm, k8 (8, 8, 9, 9), left sleeve stitches, pm, k25 (26, 26, 28, 28) back stitches. Shape neckline`;
+    assert.deepEqual(changes(comma, "M"), []);
+    const misprint = `${BEACH_SIZES}Distribution: 1 raglan st, 80 (80, 84, 84, 86) sts (left sleeve), 1 raglan st, 110 (110, 116, 116, 116) sts (back), 1 raglan st, 110 (110, 116, 116, 116) m (front). Work`;
+    assert.deepEqual(changes(misprint, "M"), []);
+    // Precondition: with the comma gone, the same list is read.
+    assert.notDeepEqual(changes(comma.replace("9), left", "9) left"), "M"), []);
+});
