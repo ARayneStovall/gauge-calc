@@ -38,7 +38,7 @@ const SIZE_PROMPTS = {
 };
 
 // True once `active` has lasted `ms`.
-function useLongerThan(active: boolean, ms: number) {
+function useLongerThan(active: boolean, ms: number, isRetrying = false) {
   const [isLonger, setIsLonger] = useState(false);
   useEffect(() => {
     if (!active) return;
@@ -47,7 +47,7 @@ function useLongerThan(active: boolean, ms: number) {
       clearTimeout(timer);
       setIsLonger(false);
     };
-  }, [active, ms]);
+  }, [active, ms, isRetrying]);
   return isLonger;
 }
 
@@ -145,9 +145,9 @@ function App() {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
 
   const isStillReading = useLongerThan(sizes.status === 'reading', STILL_READING_AFTER_MS);
-  const isSlow = useLongerThan(loading, STILL_WORKING_AFTER_MS);
-  const isPastFirstStage = useLongerThan(loading, STAGE_TIMES_MS[0]);
-  const isPastSecondStage = useLongerThan(loading, STAGE_TIMES_MS[1]);
+  const isSlow = useLongerThan(loading, STILL_WORKING_AFTER_MS, isRetrying);
+  const isPastFirstStage = useLongerThan(loading, STAGE_TIMES_MS[0], isRetrying);
+  const isPastSecondStage = useLongerThan(loading, STAGE_TIMES_MS[1], isRetrying);
   const stage = isPastSecondStage ? 2 : isPastFirstStage ? 1 : 0;
 
   // Back from a results screen shows the form as the knitter left it, and
