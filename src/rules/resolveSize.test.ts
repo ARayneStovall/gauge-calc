@@ -1,7 +1,18 @@
 // Finding the knitter's size in a pattern's own list. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolveSizePosition, sizesToChooseFrom, findSizeSubsetClauses } from "./resolveSize.js";
+import { resolveSizePosition, sizesToChooseFrom, findSizeSubsetClauses, sizeFromCounts } from "./resolveSize.js";
+import { findSizeListSlots, type MatchContext } from "./matchRules.js";
+
+test("a size is read from matching counts in size lists", () => {
+    const patternText = "Cast on 72 (84, 96) sts. Back 272 (284, 296) sts. Sleeve 180 (192, 204) sts.";
+    const context: MatchContext = {
+        patternText,
+        slots: findSizeListSlots(patternText),
+        resolved: null,
+    };
+    assert.deepEqual(sizeFromCounts(context, [72, 272, 180]), { position: 1, totalSizes: 3 });
+});
 
 const position = (text: string, size: string) => resolveSizePosition(text, size)?.position ?? null;
 const LETTERS = "Sizes: A (B, C, D) (E, F, G) Throughout the pattern, use the values in the position of the size you have decided to make.";

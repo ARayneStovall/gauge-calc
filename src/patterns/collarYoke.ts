@@ -1,6 +1,7 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { Placements, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
 import { evenRange } from "../rules/solver.js";
+import { stitchesToInches, rowsToInches } from "../rules/units.js";
 
 // Cardigans that start with a garter collar, like Harvest: the yoke is picked up
 // along the collar's edge, increased at four raglan markers and the neck edges,
@@ -78,8 +79,8 @@ export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gaug
     const stitches = knitter.sts / pattern.sts;
     const rows = knitter.rows / pattern.rows;
     const was = collarYokeCounts(old);
-    const stsOff = (count: number, printed: number) => (count - printed * stitches) / knitter.sts * 4;
-    const rowsOff = (count: number, printed: number) => (count - printed * rows) / knitter.rows * 4;
+    const stsOff = (count: number, printed: number) => stitchesToInches(count, knitter) - stitchesToInches(printed * stitches, knitter);
+    const rowsOff = (count: number, printed: number) => rowsToInches(count, knitter) - rowsToInches(printed * rows, knitter);
     const collar = Math.max(4, 2 * Math.round(old.collar * stitches / 2));
     const ridges = Math.max(1, Math.round((was.collarRows * rows - 1) / 2));
 

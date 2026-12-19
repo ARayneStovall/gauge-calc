@@ -8,6 +8,29 @@
 // task deterministic code does perfectly and an LLM does inconsistently.
 
 import { findSizeListSlots } from "./matchRules.js";
+import type { MatchContext } from "./matchRules.js";
+
+const FEWEST_AGREEING_COUNTS = 3;
+
+// Finds a size position from the parser's stitch counts when the pattern uses
+// no recognizable size labels. The same count must identify the same slot in
+// at least three size lists.
+export function sizeFromCounts(context: MatchContext, counts: number[]): { position: number; totalSizes: number } | null {
+    const tally = new Map<string, Set<number>>();
+    for (const [offset, { slot, length }] of context.slots) {
+        const value = Number(/^\d+/.exec(context.patternText.slice(offset, offset + 6))?.[0]);
+        if (!counts.includes(value)) continue;
+        const key = `${slot}/${length}`;
+        const values = tally.get(key) ?? new Set<number>();
+        values.add(value);
+        tally.set(key, values);
+    }
+    const ranked = [...tally].sort((a, b) => b[1].size - a[1].size);
+    const [best, second] = ranked;
+    if (!best || best[1].size < FEWEST_AGREEING_COUNTS || best[1].size === second?.[1].size) return null;
+    const [position, totalSizes] = best[0].split("/").map(Number) as [number, number];
+    return { position, totalSizes };
+}
 
 export interface ResolvedSize {
     position: number;

@@ -13,6 +13,7 @@ import { readSlitHemRaglan } from "./slitHemRaglan.js";
 import { readSplitBody } from "./splitBody.js";
 import { readVNeckTank } from "./vNeckTank.js";
 import { readVNeckYoke } from "./vNeckYoke.js";
+import { sizeFromCounts } from "../rules/resolveSize.js";
 
 // Top-down raglan yokes: cast on, increase eight stitches every second round,
 // then split the round into a body and two sleeves. All of it depends on the
@@ -421,27 +422,6 @@ function readCardigan(context: MatchContext, pattern: Gauge, knitter: Gauge): Yo
         [old.sleeve + UNDERARM_PICKUP, fresh.sleeve + UNDERARM_PICKUP], [old.cuff, fresh.cuff],
     ], notes.map(text => ({ offset: total!.offset, text })));
     return found && { ...found, settled: [{ start: castOn.start, end: girl.end }, { start: buttonholes.start, end: buttonholes.end }, { start: held.start, end: cuff.end }] };
-}
-
-// Counts that have to agree before a size is read off them.
-const FEWEST_AGREEING = 3;
-
-// Where the knitter's size sits in the pattern's lists when its name isn't one
-// of the pattern's (an "S" knitting sizes A to G). The parser still picked one,
-// so its counts all sit in the same place: 72, 272 and 180 are each third of
-// seven. Null unless one place clearly wins.
-function sizeFromCounts(context: MatchContext, counts: number[]): { position: number; totalSizes: number } | null {
-    const tally = new Map<string, Set<number>>();
-    for (const [offset, { slot, length }] of context.slots) {
-        const value = Number(/^\d+/.exec(context.patternText.slice(offset, offset + 6))?.[0]);
-        if (!counts.includes(value)) continue;
-        const key = `${slot}/${length}`;
-        tally.set(key, (tally.get(key) ?? new Set()).add(value));
-    }
-    const [best, second] = [...tally].sort((a, b) => b[1].size - a[1].size);
-    if (!best || best[1].size < FEWEST_AGREEING || best[1].size === second?.[1].size) return null;
-    const [position, totalSizes] = best[0].split("/").map(Number) as [number, number];
-    return { position, totalSizes };
 }
 
 // The new numbers for a yoke, or a body split in half, or null for any other
