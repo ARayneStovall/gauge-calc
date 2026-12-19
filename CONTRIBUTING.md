@@ -56,9 +56,10 @@ These apply to anything that decides which number a knitter sees. A change that 
 
 The maintainer's sample patterns and saved parses are private, so you check with your own:
 
-1. Run `npm run test:patterns` on your pattern PDFs. Put them in a folder and point `SAMPLE_PATTERNS_DIR` at it, in `.env` or your shell. This needs your Gemini key and saves each parse to `testRuns/<date>-<n>/`.
-2. Run `npm run compare -- main --parses testRuns/<date>-<n>`. It stamps the same saved parses with `main` and with your checkout, with no LLM calls, and lists every number that was lost, added or moved, every changed note, and every number newly missed. For a change that shouldn't move anything, it must say "No differences".
-3. For a change that is meant to move numbers, put the lines it printed in the pull request and say why each one is right.
+1. Run `npm run build` once (both scripts use the built code in `dist/`, and a fresh clone doesn't have it; `npm test` also builds it). Put your pattern PDFs in a folder and point `SAMPLE_PATTERNS_DIR` at it, in `.env` or your shell. Both scripts need it.
+2. Run `npm run test:patterns` on your pattern PDFs. This needs your Gemini key and saves each parse to `testRuns/<date>-<n>/`.
+3. Run `npm run compare -- main --parses testRuns/<date>-<n>`. It stamps the same saved parses with `main` and with your checkout, with no LLM calls, and lists every number that was lost, added or moved, every changed note, and every number newly missed. For a change that shouldn't move anything, it must say "No differences".
+4. For a change that is meant to move numbers, put the lines it printed in the pull request and say why each one is right.
 
 [docs/development.md](docs/development.md#running-the-scores) has the details.
 
