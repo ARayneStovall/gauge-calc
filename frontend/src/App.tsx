@@ -37,18 +37,21 @@ const SIZE_PROMPTS = {
   unknown: '',
 };
 
-// True once `active` has lasted `ms`.
-function useLongerThan(active: boolean, ms: number) {
-  const [isLonger, setIsLonger] = useState(false);
+// True once `active` has lasted `ms`. Changing `restartKey` starts the count
+// again even while `active` stays true (a retry keeps `loading` on).
+function useLongerThan(active: boolean, ms: number, restartKey: unknown = null) {
+  // The key is stored with the result, so a new key reads as false on the
+  // same render instead of showing the old result for one frame.
+  const [done, setDone] = useState<{ key: unknown; ms: number } | null>(null);
   useEffect(() => {
     if (!active) return;
-    const timer = setTimeout(() => setIsLonger(true), ms);
+    const timer = setTimeout(() => setDone({ key: restartKey, ms }), ms);
     return () => {
       clearTimeout(timer);
-      setIsLonger(false);
+      setDone(null);
     };
-  }, [active, ms]);
-  return isLonger;
+  }, [active, ms, restartKey]);
+  return done !== null && done.key === restartKey && done.ms === ms;
 }
 
 // Names the new PDF after the pattern, size and gauge, so a knitter who tries
@@ -145,9 +148,9 @@ function App() {
   const [isDraggingOver, setIsDraggingOver] = useState(false);
 
   const isStillReading = useLongerThan(sizes.status === 'reading', STILL_READING_AFTER_MS);
-  const isSlow = useLongerThan(loading, STILL_WORKING_AFTER_MS);
-  const isPastFirstStage = useLongerThan(loading, STAGE_TIMES_MS[0]);
-  const isPastSecondStage = useLongerThan(loading, STAGE_TIMES_MS[1]);
+  const isSlow = useLongerThan(loading, STILL_WORKING_AFTER_MS, isRetrying);
+  const isPastFirstStage = useLongerThan(loading, STAGE_TIMES_MS[0], isRetrying);
+  const isPastSecondStage = useLongerThan(loading, STAGE_TIMES_MS[1], isRetrying);
   const stage = isPastSecondStage ? 2 : isPastFirstStage ? 1 : 0;
 
   // Back from a results screen shows the form as the knitter left it, and
