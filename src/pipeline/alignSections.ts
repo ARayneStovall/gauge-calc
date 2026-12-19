@@ -6,7 +6,6 @@ import { numberAt } from "../rules/numberWords.js";
 import type { MatchContext } from "../rules/matchRules.js";
 import type { Run } from "../rules/partCounts.js";
 import { findYoke } from "../patterns/yoke.js";
-import { readToeUpSock } from "../patterns/toeUpSock.js";
 import { cuffPanelOffsets, findCuffPanel, keepPanelRoundsEven } from "../rules/techniques/cuffPanel.js";
 import { rescalePartCounts, settlePartTotals } from "../rules/partCounts.js";
 import { alignUnderarms, underarmEndMultiples } from "../rules/underarm.js";
@@ -21,7 +20,7 @@ import { classifyConstruction, constructionReaderEnabled } from "../readers/cons
 import { readTopDownYoke } from "../readers/yoke.js";
 import { readBottomUpBody } from "../readers/body.js";
 import { readFlatPieces } from "../readers/flat.js";
-import { readSock } from "../readers/sock.js";
+import { readSock, readToeUpSock } from "../readers/sock.js";
 
 export interface AlignedSections {
     sectionList: WorkingSection[];
