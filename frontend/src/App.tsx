@@ -172,9 +172,14 @@ function App() {
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
     };
+    const clearDragHighlight = () => setIsDraggingOver(false);
+    window.addEventListener('dragend', clearDragHighlight);
+    window.addEventListener('drop', clearDragHighlight);
     window.addEventListener('dragover', ignoreDrop);
     window.addEventListener('drop', ignoreDrop);
     return () => {
+      window.removeEventListener('dragend', clearDragHighlight);
+      window.removeEventListener('drop', clearDragHighlight);
       window.removeEventListener('dragover', ignoreDrop);
       window.removeEventListener('drop', ignoreDrop);
     };
@@ -221,7 +226,11 @@ function App() {
 
   function handleDragOver(event: React.DragEvent<HTMLLabelElement>) {
     event.preventDefault();
-    if (!loading) setIsDraggingOver(true);
+    if (loading) {
+      event.dataTransfer.dropEffect = 'none';
+      return;
+    }
+    setIsDraggingOver(true);
   }
 
   function choosePattern(file: File | null) {
