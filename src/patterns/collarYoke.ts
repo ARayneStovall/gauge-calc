@@ -1,5 +1,6 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { Placements, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
+import { evenRange } from "../rules/solver.js";
 
 // Cardigans that start with a garter collar, like Harvest: the yoke is picked up
 // along the collar's edge, increased at four raglan markers and the neck edges,
@@ -67,12 +68,6 @@ const MOST_OFF = 2.2;
 const MOST_OFF_WITH_FAST_ROWS = 0.4;
 const LEAST_GAIN = 0.1;
 
-const evenNear = (ideal: number, spread: number, smallest: number) => {
-    const found: number[] = [];
-    for (let n = Math.max(smallest, Math.round(ideal) - spread); n <= Math.round(ideal) + spread; n++) if (n % 2 === 0) found.push(n);
-    return found;
-};
-
 // The yoke nearest the pattern's size at the knitter's gauge. Stitch counts stay
 // even, so the sleeves can be decreased two at a time and the underarm halves.
 // The depth and the sleeves count double, since those are the least forgiving.
@@ -88,9 +83,9 @@ export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gaug
     const collar = Math.max(4, 2 * Math.round(old.collar * stitches / 2));
     const ridges = Math.max(1, Math.round((was.collarRows * rows - 1) / 2));
 
-    const sleeveStarts = evenNear(old.sleeveStart * stitches, 4, 4);
-    const backStarts = evenNear(old.backStart * stitches, 6, 6);
-    const underarms = evenNear(old.underarm * stitches, 5, 2);
+    const sleeveStarts = evenRange(old.sleeveStart * stitches, 4, 4);
+    const backStarts = evenRange(old.backStart * stitches, 6, 6);
+    const underarms = evenRange(old.underarm * stitches, 5, 2);
     const idealNeck = Math.round(old.neck * rows);
     const mostRepeats = Math.ceil((was.yokeRows * rows + MOST_OFF * knitter.rows / 4) / ROWS_PER_REPEAT);
 
