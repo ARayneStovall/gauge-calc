@@ -592,6 +592,10 @@ select:focus {
 
 
 /* The results screens, which take the form's place. */
+.print-only {
+  display: none;
+}
+
 .results {
   width: 100%;
   max-width: 1160px;
@@ -951,5 +955,93 @@ select:focus {
   .part th,
   .part td {
     padding: 10px 5px;
+  }
+}
+
+@media print {
+  @page {
+    margin: 14mm;
+  }
+
+  body:has(.results) .site-header,
+  body:has(.results) section.about,
+  .results-actions,
+  .results .feedback,
+  .results button {
+    display: none;
+  }
+
+  .results {
+    display: block;
+    max-width: none;
+    padding: 0;
+    color: #000;
+  }
+
+  .screen-only {
+    display: none;
+  }
+
+  .print-only {
+    display: inline;
+  }
+
+  .results > * + * {
+    margin-top: 14px;
+  }
+
+  .results h1 {
+    font-size: 24pt;
+  }
+
+  .results h2,
+  .results h3 {
+    break-after: avoid;
+  }
+
+  .facts,
+  .panel,
+  .part {
+    background: #fff;
+    box-shadow: none;
+  }
+
+  .panel,
+  .part {
+    display: block;
+  }
+
+  .facts {
+    break-inside: avoid;
+  }
+
+  .panel,
+  .part {
+    margin-top: 14px;
+  }
+
+  .columns,
+  .column {
+    display: block;
+  }
+
+  .part table {
+    width: 100%;
+  }
+
+  .part thead {
+    display: table-header-group;
+  }
+
+  .part tr,
+  .part-list li,
+  .note-list li {
+    break-inside: avoid;
+  }
+
+  .part .new {
+    color: #000;
+    font-weight: 700;
+    text-decoration: underline;
   }
 }
