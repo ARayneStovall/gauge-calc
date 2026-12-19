@@ -28,14 +28,30 @@ export interface AlignedSections {
     partRuns: Run[];
 }
 
-// Every adjustment that makes one section's numbers agree with another's.
-// Later stages build on the counts earlier stages settle.
+// Every adjustment that makes one section's numbers agree with another's. Later
+// ones build on the counts earlier ones settle.
 //
-// Claims start empty and run in this order: yokes/toe-up socks, non-changing
-// spelled repeats, lone totals, cuff panels, underarms, and part lists.
-// Each claim holds only later stages and the final stamping pass back.
-// Aligning sections does not decide what can be drawn; stamping and missed
-// counts remain separate stages.
+// Numbers a stage settles are claimed (claim() in matchRules.ts), so later
+// stages and the general rules leave them alone. Claims start empty, and are
+// made in this order:
+// 1. The yoke or toe-up sock: the whole size list of each number it places
+//    from a size list, and every number in what it settles. A number it
+//    places outside a size list isn't claimed: its new value wins when
+//    stamping anyway.
+// 2. Spelled-out repeats that can't be changed: the total and its later
+//    mentions.
+// 3. Lone totals: the whole size lists of the starts and repeats a total is
+//    rescaled with, and a total left as printed (see loneTotals.ts).
+// 4. The cuff panel's numbers.
+// 5. The underarms: what only they settle.
+// 6. The part lists: their lists and mentions, and the held sleeve counts they
+//    share with the underarms.
+// A claim only holds back what runs after it: the row-repeat check runs
+// between 2 and 3, and part totals, sock, shaping (with underarmEndMultiples)
+// and ribbed edges between 3 and 4, so only 1 to 3 hold them back. Stamping
+// comes last, and every claim holds it back. notParts is separate: it keeps
+// numbers out of the part lists that are placed but not claimed, like a
+// spelled repeat that can change, or a lone total's start and repeats.
 export function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knitterGaugeRow: number, ranges: SectionRanges, context: MatchContext, textItems: TextItemInfo[][]): AlignedSections {
     const pattern = { sts: Number(patternResults.stitches_per_4in || 0), rows: Number(patternResults.rows_per_4in || 0) };
     const knitter = { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) };

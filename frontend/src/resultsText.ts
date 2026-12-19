@@ -29,6 +29,8 @@ export interface PatternResults {
   missedParts: string[];
   // Those numbers. Missing from a server older than the page.
   missed?: MissedChange[];
+  // Likely count-like numbers outside size lists, shown for manual checking.
+  manualReview?: MissedChange[];
 }
 
 // Section names come as the pattern prints them: "collar", "RIBBING".

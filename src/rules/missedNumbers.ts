@@ -1,13 +1,8 @@
-// Finds the numbers a knitter still has to work out: the ones for their size
-// that are left at the pattern's gauge once everything else has been stamped.
-//
-// It goes by the pattern's size lists, not by the parse. A section the parse
-// read can still have numbers nothing looked for (short rows, a split into front
-// and sleeves), and a section it missed has all of them. A number printed
-// outside a size list isn't checked, so an empty result means "nothing left in
-// the size lists", not "nothing left". A pattern with no sizes can't be checked.
+// Finds likely stitch/row counts that remain at the pattern's gauge. Size-list
+// counts are resolved to the knitter's slot; count-like numbers outside lists
+// are flagged for the knitter to check.
 
-import { isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, WORKED_ROWS_REGEX, knitterSlot, type MatchContext, type PartHeading, type SizeListSlot } from "./matchRules.js";
+import { isOrdinal, isRowLabel, isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, WORKED_ROWS_REGEX, knitterSlot, type MatchContext, type PartHeading, type SizeListSlot } from "./matchRules.js";
 import type { Gauge } from "../patterns/placements.js";
 import { findSizeSubsetClauses, type ResolvedSize } from "./resolveSize.js";
 
@@ -71,6 +66,7 @@ export function findPartHeadings(text: string, resolved: ResolvedSize): PartHead
 
 const RANGE_REGEX = /\d+[-–—]\d+/g;
 const RANGE_LIST_REGEX = /(?<![\d–—-])\d+[-–—]\d+(?:[\s,()[\]]+\d+[-–—]\d+)+(?![\d–—-])/g;
+const UNLISTED_COUNT_REGEX = /(?<![\d.A-Za-z])\d+(?:\.\d+)?(?:[-–—]\d+(?:\.\d+)?)?(?![\d.])/g;
 const isRange = (original: string) => /[-–—]/.test(original);
 
 // The knitter's number in every size list.
@@ -265,6 +261,61 @@ export function findMissedNumbers(context: MatchContext, stamped: Set<number>, p
         const words = describe(text, number, own);
         return [{ offset: number.offset + at, original, kind, ...cutClutter({ text: words.text, textIndex: words.textIndex + at }), suggestion }];
     });
+}
+
+// Unlike the size-list pass, this doesn't need a parse or a resolved size. It
+// only flags numbers whose nearby wording identifies them as counts.
+export function findUnlistedMissedNumbers(context: MatchContext, stamped: Set<number>, pattern: Gauge, knitter: Gauge, kept: (offset: number) => boolean = () => false): MissedNumber[] {
+    const { patternText: text, slots, resolved } = context;
+    const listed = resolved ? findOwnNumbers(text, slots, resolved, context.sectionStarts) : [];
+    const listRanges = new Map<number, number>();
+    for (const { listStart, listEnd } of slots.values()) listRanges.set(listStart, listEnd);
+    for (const match of text.matchAll(RANGE_LIST_REGEX)) listRanges.set(match.index, match.index + match[0].length);
+    const headings = resolved ? findPartHeadings(text, resolved) : [];
+    const unlisted: Array<{ number: OwnNumber; kind: MissedKind; left: number[] }> = [];
+
+    for (const match of text.matchAll(UNLISTED_COUNT_REGEX)) {
+        const offset = match.index;
+        const original = match[0];
+        if ([...listRanges].some(([start, end]) => offset >= start && offset < end)) continue;
+        const number = { offset, original, listStart: offset, listEnd: offset + original.length };
+        // Under a heading for other sizes ("XL (XXL) cuff:"), it isn't the knitter's.
+        const heading = headings.filter(h => h.end <= offset).at(-1);
+        if (resolved && heading && knitterSlot(resolved, headings, offset, heading.length, context.sectionStarts, text) === 0) continue;
+        if (isRowLabel(text, offset, number.listEnd) || isNotACount(text, number) || isGaugeCount(text, number) || isBareSizeList(text, number)) continue;
+        const kind = kindOf(text, number);
+        if (kind === "other" || isOrdinal(text, number.listEnd, original)) continue;
+        // A range ("20-24") is two numbers, each stamped or kept on its own.
+        const second = original.search(/[-–—]/) + 1;
+        const left = (second > 0 ? [0, second] : [0]).filter(at => !stamped.has(offset + at) && !kept(offset + at));
+        if (left.length) unlisted.push({ number, kind, left });
+    }
+
+    const all = [...listed, ...unlisted.map(({ number }) => number)].sort((a, b) => a.offset - b.offset);
+    return unlisted.flatMap(({ number, kind, left }) => {
+        const at = left[0]!;
+        const isWhole = left.length === (/[-–—]/.test(number.original) ? 2 : 1);
+        const original = isWhole ? number.original : number.original.split(/[-–—]/)[at === 0 ? 0 : 1]!;
+        if (staysTheSame(original, kind, pattern, knitter)) return [];
+        const suggestion = pattern.sts > 0 && canSuggest(text, kind, number) ? Math.round(Number(original) * knitter.sts / pattern.sts) : null;
+        const words = describe(text, number, all);
+        return [{ offset: number.offset + at, original, kind, ...cutClutter({ text: words.text, textIndex: words.textIndex + at }), suggestion }];
+    });
+}
+
+// A list of sizes without brackets ("56, 60, 64 sts", "56/60/64"): one number
+// of it can look like a count, but which one is the knitter's depends on a size
+// we may not know.
+function isBareSizeList(text: string, number: OwnNumber): boolean {
+    return /\d\s*(?:,|\/|or|and)\s*$/i.test(text.slice(Math.max(0, number.listStart - 6), number.listStart))
+        || /^\s*(?:,|\/|or|and)\s*\d/i.test(text.slice(number.listEnd, number.listEnd + 8));
+}
+
+function isGaugeCount(text: string, number: OwnNumber): boolean {
+    const { start, end } = sentenceAround(text, number.listStart, number.listEnd);
+    const sentence = text.slice(start, end);
+    return /\b(?:gauge|tension)\b/i.test(sentence)
+        && /\b(?:sts?|stitches|rows?|rounds?)\b/i.test(sentence);
 }
 
 // A rough count only where the part has no stitch repeat. Most missed numbers

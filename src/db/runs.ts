@@ -30,7 +30,8 @@ export interface RunInput {
 // The results page's lists without the pattern's sentences (`words`, `at`, and
 // note text), so they can be kept after the sentences are cleared. Part names
 // (`section`, `missedParts`) stay: they're short labels, mostly the parser's
-// own, and say where a number was.
+// own, and say where a number was. Broad manual-review suggestions are not
+// recorded.
 export function numbersOnly(results: PatternResults) {
     return {
         changes: results.changes.map(({ section, page, was, now }) => ({ section, page, was, now })),
@@ -72,7 +73,12 @@ export function runRow(run: RunInput): unknown[] {
         results ? results.missed.length : null,
         results ? results.notes.length : null,
         results ? storableJson(numbersOnly(results)) : null,
-        results ? storableJson(results) : null
+        results ? storableJson({
+            changes: results.changes,
+            notes: results.notes,
+            missedParts: results.missedParts,
+            missed: results.missed
+        }) : null
     ];
 }
 

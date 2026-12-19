@@ -9,7 +9,8 @@ const results: PatternResults = {
     changes: [{ section: "Body", page: 2, was: "88", now: "96", words: "Cast on 88 sts", at: 8 }],
     notes: [{ page: 3, text: "Cast on 96 sts; the pattern's 88 is for 22 sts" }],
     missedParts: ["Sleeves"],
-    missed: [{ section: "Sleeves", page: 4, was: "12", words: "Dec every 12th rnd", at: 10, suggestion: 13 }]
+    missed: [{ section: "Sleeves", page: 4, was: "12", words: "Dec every 12th rnd", at: 10, suggestion: 13 }],
+    manualReview: [{ section: "Body", page: 2, was: "20", words: "Work 20 rounds", at: 5, suggestion: null }]
 };
 
 const run = (rest: Partial<RunInput>): RunInput => ({
@@ -35,7 +36,12 @@ test("a finished run keeps the full results, the numbers, and counts that match 
     assert.equal(row[4], createHash("sha256").update("%PDF-1.7 test").digest("hex"));
     assert.deepEqual(row.slice(5, 14), [13, 22, 30, "M", 0, "gemini", 1, 1, 1]);
     assert.deepEqual(JSON.parse(String(row[14])), numbersOnly(results));
-    assert.deepEqual(JSON.parse(String(row[15])), results);
+    assert.deepEqual(JSON.parse(String(row[15])), {
+        changes: results.changes,
+        notes: results.notes,
+        missedParts: results.missedParts,
+        missed: results.missed
+    });
 });
 
 test("a run with no results stores no pattern text, and a bad gauge is kept as null", () => {

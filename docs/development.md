@@ -33,7 +33,7 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `numberWords.ts`: reads and writes numbers spelled as words ("nineteen").
 - `partCounts.ts`: lists of how a total is split between parts ("Back: 102 sts, Sleeves: 68 sts each"), split again from the new total so they still add up.
 - `underarm.ts`: where a top-down sweater splits into body and sleeves, the held sleeves, underarm cast-ons and pick-ups, worked out together.
-- `missedNumbers.ts`: after stamping, lists the numbers for the knitter's size that are still at the pattern's gauge, with a rough suggestion for plain stitch counts. `stampPattern` returns them as `missed`.
+- `missedNumbers.ts`: after stamping, lists size-list numbers for the knitter's size that remain at the pattern's gauge, with a rough suggestion for plain stitch counts. A separate text scan flags likely count-like numbers outside size lists for the knitter to check; those suggestions can include false positives. `stampPattern` returns them as `missed` and `manualReview`.
 
 **`src/patterns/`: shapes whose numbers only work together.** Each checks the pattern's own arithmetic first and leaves it to the general rules if it doesn't add up.
 - `yoke.ts`: `findYoke` tries each whole-garment module below. It also covers round yokes, cardigans and V-necks itself, with `vNeckYoke.ts`. `placements.ts` has the helpers they share.

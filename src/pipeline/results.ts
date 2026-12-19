@@ -31,6 +31,9 @@ export interface StampedPattern {
     // Numbers for the knitter's size still at the pattern's gauge, or null if
     // the pattern has no sizes to check by (see missedNumbers.ts).
     missed: MissedOnPage[] | null;
+    // Likely count-like numbers outside size lists that weren't stamped. These
+    // are suggestions to inspect manually, not confirmed missed counts.
+    manualReview: MissedOnPage[];
     // Every number redrawn, in the pattern's order, for the results page.
     changes: PatternChange[];
 }
@@ -67,16 +70,21 @@ export interface PatternResults {
     notes: Array<{ page: number; text: string }>;
     missedParts: string[];
     missed: MissedChange[];
+    // Not stored in run records; these broad scan results can include false
+    // positives and are shown only so the knitter can check them.
+    manualReview?: MissedChange[];
 }
 
-export function describeResults({ changes, notes, missed }: Pick<StampedPattern, "changes" | "notes" | "missed">): PatternResults {
+export function describeResults({ changes, notes, missed, manualReview = [] }: Pick<StampedPattern, "changes" | "notes" | "missed" | "manualReview">): PatternResults {
     const inOrder = [...(missed ?? [])].sort((a, b) => a.offset - b.offset);
+    const toMissedChange = ({ sectionName, page, original, text, textIndex, suggestion }: MissedOnPage) =>
+        ({ section: sectionName, page, was: original, words: text, at: textIndex, suggestion });
     return {
         changes,
         notes: notes.map(({ page, text }) => ({ page, text })),
         missedParts: [...new Set(inOrder.map(({ sectionName }) => sectionName || "Other parts"))],
-        missed: inOrder.map(({ sectionName, page, original, text, textIndex, suggestion }) =>
-            ({ section: sectionName, page, was: original, words: text, at: textIndex, suggestion }))
+        missed: inOrder.map(toMissedChange),
+        manualReview: [...manualReview].sort((a, b) => a.offset - b.offset).map(toMissedChange)
     };
 }
 
