@@ -1,4 +1,4 @@
-import type { PlacedCount, Printed, YokeNote } from "../patterns/placements.js";
+import type { PlacedCount, Printed, YokeNote, YokeResult } from "../patterns/placements.js";
 import type { ParseInput, PlacedTarget, Range, SectionRanges, WorkingSection } from "../types.js";
 import type { TextItemInfo } from "./pdfText.js";
 import { findWordItems } from "./pdfText.js";
@@ -17,6 +17,7 @@ import { alignRibbedEdges } from "./ribbedEdges.js";
 import { alignShaping, alignShapingEnds, fitSectionShaping } from "./shaping.js";
 import { alignSock } from "./sockTargets.js";
 import { alignLoneTotals } from "./loneTotals.js";
+import { classifyConstruction, constructionReaderEnabled } from "../readers/construction.js";
 
 export interface AlignedSections {
     sectionList: WorkingSection[];
@@ -55,8 +56,18 @@ export interface AlignedSections {
 export function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knitterGaugeRow: number, ranges: SectionRanges, context: MatchContext, textItems: TextItemInfo[][]): AlignedSections {
     const pattern = { sts: Number(patternResults.stitches_per_4in || 0), rows: Number(patternResults.rows_per_4in || 0) };
     const knitter = { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) };
-    // A toe-up sock is read here rather than in findYoke(): it isn't a yoke.
-    const yoke = findYoke(context, patternResults.sections.sections.map((s: WorkingSection) => Number(s.stitch_count)), pattern, knitter) ?? readToeUpSock(context, pattern, knitter);
+    // The construction switch routes by general construction first; until it is
+    // on, this is the existing yoke-then-sock fallback chain unchanged.
+    const counts = patternResults.sections.sections.map((s: WorkingSection) => Number(s.stitch_count));
+    let yoke: YokeResult | null = null;
+    if (constructionReaderEnabled()) {
+        const construction = classifyConstruction(context.patternText, patternResults.sections.sections);
+        yoke = construction === "sock"
+            ? readToeUpSock(context, pattern, knitter) ?? findYoke(context, counts, pattern, knitter)
+            : findYoke(context, counts, pattern, knitter) ?? (construction === "unknown" ? readToeUpSock(context, pattern, knitter) : null);
+    } else {
+        yoke = findYoke(context, counts, pattern, knitter) ?? readToeUpSock(context, pattern, knitter);
+    }
     context.taken = new Set();
     claimSizeLists(context, (yoke?.placed ?? []).map(count => count.offset));
     claimRanges(context, yoke?.settled ?? []);
