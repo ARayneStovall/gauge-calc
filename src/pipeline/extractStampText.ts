@@ -2,7 +2,7 @@ import type { ParseInput, PlacedTarget, Target, WorkingSection } from "../types.
 import type { TextItem, TextMarkedContent } from "pdfjs-dist/types/src/display/api.js";
 import { numberAt, toNumberWordLike } from "../rules/numberWords.js";
 import { canSplitTo, isFree, isRunTotal } from "../rules/partCounts.js";
-import { findMissedNumbers, keepSuggestion, wordsAround } from "../rules/missedNumbers.js";
+import { findMissedNumbers, findUnlistedMissedNumbers, keepSuggestion, wordsAround } from "../rules/missedNumbers.js";
 import { buildArmHoleTargets } from "../patterns/armHoles.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { type MatchContext } from "../rules/matchRules.js";
@@ -363,16 +363,18 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const isKept = (offset: number) => !placedOffsets.has(offset) && !leftAsPrinted.includes(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
     const patternGauge = { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) };
     const knitterGauge = { sts: knitterGaugeSts, rows: knitterGaugeRow };
-    const missed = findMissedNumbers(matchContext, new Set(stamps.map(stamp => stamp.numberOffset)), patternGauge, knitterGauge, isKept)
-        ?.map(number => {
-            const section = sectionList[fullRanges.find(([, range]) => range.start >= 0 && number.offset >= range.start && number.offset < range.end)?.[0] ?? -1];
-            return {
-                ...number,
-                suggestion: keepSuggestion(number, section),
-                page: pageTextInfoArrays.findLastIndex(items => items.some(item => item.offset >= 0 && item.offset <= number.offset)) + 1,
-                sectionName: section?.name ?? ""
-            };
-        }) ?? null;
+    const stampedOffsets = new Set(stamps.map(stamp => stamp.numberOffset));
+    const onPage = (numbers: ReturnType<typeof findUnlistedMissedNumbers>) => numbers.map(number => {
+        const section = sectionList[fullRanges.find(([, range]) => range.start >= 0 && number.offset >= range.start && number.offset < range.end)?.[0] ?? -1];
+        return {
+            ...number,
+            suggestion: keepSuggestion(number, section),
+            page: pageTextInfoArrays.findLastIndex(items => items.some(item => item.offset >= 0 && item.offset <= number.offset)) + 1,
+            sectionName: section?.name ?? ""
+        };
+    });
+    const missed = findMissedNumbers(matchContext, stampedOffsets, patternGauge, knitterGauge, isKept);
+    const manualReview = onPage(findUnlistedMissedNumbers(matchContext, stampedOffsets, patternGauge, knitterGauge, isKept));
     const words = wordsAround(matchContext);
     const changes = [...new Map(stamps.map(stamp => [stamp.numberOffset, stamp])).values()]
         .sort((a, b) => a.numberOffset - b.numberOffset)
@@ -380,5 +382,5 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             const { text, textIndex } = words(numberOffset, originalNumber);
             return { section: sectionName, page, was: originalNumber, now: String(rescaledNumber), words: text, at: textIndex };
         });
-    return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes, missed, changes };
+    return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes, missed: missed === null ? null : onPage(missed), manualReview, changes };
 }

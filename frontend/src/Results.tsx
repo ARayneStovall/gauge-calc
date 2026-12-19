@@ -176,12 +176,32 @@ function MissedPanel({ missed, parts, hasPdf }: { missed: MissedChange[] | undef
   );
 }
 
+// Numbers outside the size lists that look like counts. Not confirmed misses:
+// the scan can flag a number that doesn't change with gauge.
+function ManualReviewPanel({ numbers }: { numbers: MissedChange[] }) {
+  if (!numbers.length) return null;
+  return (
+    <section className="panel">
+      <h2>{numbers.length === 1 ? 'One more number to check' : `${countWord(numbers.length)} more numbers to check`}</h2>
+      <p>These look like counts, but we aren’t sure they change with your gauge. Check each against the pattern before you knit.</p>
+      <div className="columns">
+        {twoColumns(byPart(numbers)).filter(column => column.length).map((column, index) => (
+          <div className="column" key={index}>
+            {column.map(part => <PartTable key={part.name} name={part.name} changes={part.changes} yours={missedTo} label="numbers to check" />)}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 export function ReadyScreen({ recalculation, results, download }: {
   recalculation: Recalculation;
   results: PatternResults;
   download: { url: string; name: string };
 }) {
   const heading = useFocusOnOpen();
+  const manualReview = results.manualReview ?? [];
   const missed = [...new Set(results.missedParts.map(partName))];
   const notes = results.notes;
   const sameCount = results.changes.filter(change => change.was === change.now).length;
@@ -216,6 +236,7 @@ export function ReadyScreen({ recalculation, results, download }: {
       }
     >
       <MissedPanel missed={results.missed} parts={results.missedParts} hasPdf />
+      <ManualReviewPanel numbers={manualReview} />
 
       {notes.length > 0 && (
         <section className="panel panel-alert">

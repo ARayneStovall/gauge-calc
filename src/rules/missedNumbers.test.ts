@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots } from "./matchRules.js";
-import { findMissedNumbers, keepSuggestion, wordsAround } from "./missedNumbers.js";
+import { findMissedNumbers, findUnlistedMissedNumbers, keepSuggestion, wordsAround } from "./missedNumbers.js";
 import { resolveSizePosition, type ResolvedSize } from "./resolveSize.js";
 
 const PATTERN = { sts: 14, rows: 23 };
@@ -105,6 +105,39 @@ test("ranges count as one number", () => {
 test("a pattern with no sizes can't be checked", () => {
     assert.equal(find("Cast on 80 sts.", { resolved: null }), null);
     assert.equal(resolveSizePosition("Cast on 80 sts.", "S"), null);
+});
+
+test("the broad check finds likely single-count instructions without changing the PDF", () => {
+    const text = "Cast on 56 sts. Work 20 rounds. Measure 8 inches. Gauge: 20 sts and 28 rows = 4 inches. Round 1: knit. Repeat 3 times.";
+    const context = { patternText: text, slots: findSizeListSlots(text), resolved: null };
+    const missed = findUnlistedMissedNumbers(context, new Set(), PATTERN, KNITTER);
+    assert.deepEqual(missed.map(({ original, kind }) => [original, kind]), [
+        ["56", "stitches"],
+        ["20", "rows"],
+        ["3", "times"],
+    ]);
+    assert.equal(missed[0]!.text.slice(missed[0]!.textIndex, missed[0]!.textIndex + 2), "56");
+});
+
+test("the broad check ignores size-list values, row labels, and counts already stamped", () => {
+    const text = "Cast on 56 (60, 64) sts. Work 20 rounds. Round 1: knit.";
+    const context = { patternText: text, slots: findSizeListSlots(text), resolved: THREE };
+    const rowCount = text.indexOf("20");
+    const missed = findUnlistedMissedNumbers(context, new Set([rowCount]), PATTERN, KNITTER);
+    assert.deepEqual(missed, []);
+});
+
+test("the broad check leaves counts unchanged when the gauge is unchanged", () => {
+    const text = "Cast on 56 sts. Work 20 rounds.";
+    const context = { patternText: text, slots: findSizeListSlots(text), resolved: null };
+    assert.deepEqual(findUnlistedMissedNumbers(context, new Set(), PATTERN, PATTERN), []);
+});
+
+test("the broad check skips a size list written without brackets", () => {
+    for (const text of ["Cast on 56/60/64 sts.", "Cast on 56, 60, 64 sts.", "Cast on 56 or 60 or 64 sts."]) {
+        const context = { patternText: text, slots: findSizeListSlots(text), resolved: null };
+        assert.deepEqual(findUnlistedMissedNumbers(context, new Set(), PATTERN, KNITTER), [], text);
+    }
 });
 
 const THREE: ResolvedSize = { position: 2, totalSizes: 3, labels: ["S", "M", "L"], matchedLabel: "M" };

@@ -367,7 +367,7 @@ function isWorkedTo(before: string): boolean {
     return WORKED_TO_REGEX.test(before) && !/\brep(?:eat)?\b[^.]*$/i.test(before);
 }
 
-function isRowLabel(text: string, start: number, end: number): boolean {
+export function isRowLabel(text: string, start: number, end: number): boolean {
     const listed = isListedRow(text, start, end);
     if (listed !== undefined) return listed;
     const before = text.slice(Math.max(0, start - 60), start);
@@ -387,7 +387,7 @@ export function isStitchInstruction(text: string, start: number, end: number): b
 // "Just before the 4th buttonhole": which one it is, not how many. Superscripts
 // come out of the PDF with a space ("4 th"). Patterns misprint these ("84nd"),
 // so only "st" goes by the number: "21st" is one, "48st" and "21 st" are stitches.
-function isOrdinal(text: string, end: number, numberText: string): boolean {
+export function isOrdinal(text: string, end: number, numberText: string): boolean {
     const after = text.slice(end, end + 4);
     return /^\s?(?:nd|rd|th)\b/i.test(after) || (/^st\b/i.test(after) && /(?:^|[^1])1$/.test(numberText));
 }
