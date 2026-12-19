@@ -221,7 +221,17 @@ export interface Run {
     // The list just before it among all the lists found, set the first time
     // they're split (see findPartLists()): a later pass may not have it.
     previous?: Run | null;
+    // Split into new values in some pass (see findPartLists()).
+    split?: boolean;
+    // The parts' counts carried from the list before when it groups the same
+    // stitches another way (see regrouped()), kept for passes that don't
+    // have that list, and the total they were for.
+    regrouped?: { total: number; ideals: Map<number, number> };
 }
+
+// Whether a list has neither a printed total nor a section's count to go
+// by: a status line read from its size lists alone.
+export const isFree = (run: Run) => !run.total && run.section === undefined;
 
 // `kept`: totals left as printed on purpose (see loneTotals.ts). A list that
 // adds up to one nearby is left as printed too, or its parts would no longer
@@ -290,13 +300,16 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
         let parts = run;
         if (!total && section === undefined) {
             const everySize = (n: PartNumber) => !!context.resolved && context.slots.get(n.offset)?.length === context.resolved.totalSizes;
-            if (!run.some(n => !n.fixed && everySize(n))) continue;
+            // A part none of in this size ("0 (0, 2, 2, 4) sts (each
+            // shoulder)") stays none: a part can't go below 1 once it moves.
+            const moves = (n: PartNumber) => everySize(n) && n.value > 0;
+            if (!run.some(n => !n.fixed && moves(n))) continue;
             const namesPart = (n: typeof numbers[number], until: number) => NAMES_PART.test(text.slice(n.listEnd, Math.min(until, n.listEnd + NEAR)).split(/[.;]/)[0]!);
             const cutShort = numbers.some(n => !inRun.has(n.offset) && (
                 (n.listStart >= end && n.listStart - end <= NEAR && namesPart(n, Infinity))
                 || (n.listEnd <= start && start - n.listEnd <= NEAR && namesPart(n, start))));
             if (cutShort) continue;
-            parts = run.map(n => everySize(n) ? n : { ...n, fixed: true });
+            parts = run.map(n => moves(n) ? n : { ...n, fixed: true });
         }
         runs.push({ numbers: parts, sum, start, end, total: total && { offset: total.offset, listStart: total.listStart, listEnd: total.listEnd }, section, atShapingStart: !counts(own) && startsShaping, given: new Map() });
     }
@@ -320,8 +333,11 @@ function splitKeepingGiven(run: Run, total: number): Map<number, number> | null 
 // Whether a count is the total a list's parts add up to: its own total, or
 // for a list with none (one in a section of its own, after the step that
 // made the count), the same count not far before it.
+// A list with neither (see isFree()) has no total to stand for: a count of the
+// same size nearby may belong to any other step.
 export function isRunTotal(context: MatchContext, run: Run, offset: number): boolean {
     if (run.total) return run.total.offset === offset;
+    if (isFree(run)) return false;
     return offset < run.start && run.start - offset <= FAR && Number(/^\d+/.exec(context.patternText.slice(offset))?.[0]) === run.sum;
 }
 
@@ -512,10 +528,14 @@ function ownTotal(run: Run, pattern: Gauge, knitter: Gauge): number {
 // raglan-st between all parts". Each part moves from its new count there by
 // what the pattern moves it (back 111 -> 109, sleeves stay 51), not by a fresh
 // split of the total, which a knitter couldn't get to. Only parts that list
-// gave one count each.
+// gave one count each. A later pass without that list (something has taken
+// one of its numbers since) keeps the counts the first pass carried, so the
+// sections given a part's count then still agree with the list.
 function regrouped(lists: PartList[], run: Run, newTotal: number): ((n: PartNumber) => number) | undefined {
     const before = lists.find(list => list.run === run.previous);
-    if (!before || before.total !== run.sum || before.newTotal !== newTotal) return undefined;
+    const kept = run.regrouped?.total === newTotal ? run.regrouped.ideals : undefined;
+    if (!before) return kept && (n => kept.get(n.offset) ?? n.value);
+    if (before.total !== run.sum || before.newTotal !== newTotal) return undefined;
     const counts = (part: string) => {
         const numbers = before.numbers.filter(b => !b.fixed && b.parts.includes(part));
         const olds = new Set(numbers.map(b => b.value)), news = new Set(numbers.map(b => before.newValues.get(b.offset)));
@@ -528,6 +548,7 @@ function regrouped(lists: PartList[], run: Run, newTotal: number): ((n: PartNumb
         if (each.some(v => v === undefined) || new Set(each).size !== 1) return undefined;
         ideals.set(n.offset, each[0]!);
     }
+    run.regrouped = { total: newTotal, ideals };
     return n => ideals.get(n.offset) ?? n.value;
 }
 
@@ -565,6 +586,7 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
             numbers, total: sum, newTotal, start: total ? Math.min(start, total.listStart) : start, end: total ? Math.max(end, total.listEnd) : end,
             totalAt: total, newValues, key, run,
         });
+        run.split = true;
     }
     return lists;
 }
