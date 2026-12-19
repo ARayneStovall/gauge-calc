@@ -1,29 +1,21 @@
-import type { PlacedCount, Printed, YokeNote } from "../patterns/placements.js";
-import type { ParseInput, PlacedTarget, Range, SectionRanges, Target, WorkingSection } from "../types.js";
+import type { ParseInput, PlacedTarget, Target, WorkingSection } from "../types.js";
 import type { TextItem, TextMarkedContent } from "pdfjs-dist/types/src/display/api.js";
 import { numberAt, toNumberWordLike } from "../rules/numberWords.js";
-import { checkRowMultiple, findSpelledRepeats, findTotalMentions } from "../rules/rowRepeats.js";
-import { findYoke } from "../patterns/yoke.js";
-import { type Run, canSplitTo, isFree, isRunTotal, rescalePartCounts, settlePartTotals } from "../rules/partCounts.js";
-import { alignUnderarms, underarmEndMultiples } from "../rules/underarm.js";
-import { readToeUpSock } from "../patterns/toeUpSock.js";
-import { cuffPanelOffsets, findCuffPanel, keepPanelRoundsEven } from "../patterns/cuffPanel.js";
+import { canSplitTo, isFree, isRunTotal } from "../rules/partCounts.js";
 import { findMissedNumbers, keepSuggestion, wordsAround } from "../rules/missedNumbers.js";
 import { buildArmHoleTargets } from "../patterns/armHoles.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
-import { rescaleCount } from "../rules/rescale.js";
-import { claim, claimRanges, claimSizeLists, type MatchContext } from "../rules/matchRules.js";
+import { type MatchContext } from "../rules/matchRules.js";
 import { type StampLayout, characterEdges, fallbackWidth, layoutStamp, placeInMargin, placeNote, readGlyphs, spacesDrawn } from "./stampLayout.js";
 import { findItemStamps, stampedText } from "./itemStamps.js";
 import { InsufficientPatternTextError, MIN_PATTERN_TEXT_LENGTH, NO_TEXT_MESSAGE, buildMatchContext, prepareParse, prompting } from "./parse.js";
 import { type TextItemInfo, extractPatternText, findWordItems } from "./pdfText.js";
 import { fixedTarget } from "./printedNumbers.js";
 import type { StampDiagnostic, StampedNote, StampedPattern } from "./results.js";
-import { alignRibbedEdges } from "./ribbedEdges.js";
 import { computeSectionRanges } from "./sectionRanges.js";
-import { alignShaping, alignShapingEnds, buildShapingTargets, fitSectionShaping } from "./shaping.js";
-import { alignSock, buildHeelTargets, buildToeTargets } from "./sockTargets.js";
-import { alignLoneTotals } from "./loneTotals.js";
+import { buildShapingTargets } from "./shaping.js";
+import { buildHeelTargets, buildToeTargets } from "./sockTargets.js";
+import { alignSections } from "./alignSections.js";
 import { findRepeatSteps, fixRepeatSteps } from "./repeatSteps.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
@@ -32,119 +24,6 @@ export { describeResults } from "./results.js";
 const DEBUG = process.env.DEBUG === "1";
 // How many times a pattern is stamped again to make its repeat steps add up.
 const MOST_STEP_PASSES = 3;
-
-// Every adjustment that makes one section's numbers agree with another's. Later
-// ones build on the counts earlier ones settle.
-//
-// Numbers a stage settles are claimed (claim() in matchRules.ts), so later
-// stages and the general rules leave them alone. Claims start empty, and are
-// made in this order:
-// 1. The yoke or toe-up sock: the whole size list of each number it places
-//    from a size list, and every number in what it settles. A number it
-//    places outside a size list isn't claimed: its new value wins when
-//    stamping anyway.
-// 2. Spelled-out repeats that can't be changed: the total and its later
-//    mentions.
-// 3. Lone totals: the whole size lists of the starts and repeats a total is
-//    rescaled with, and a total left as printed (see loneTotals.ts).
-// 4. The cuff panel's numbers.
-// 5. The underarms: what only they settle.
-// 6. The part lists: their lists and mentions, and the held sleeve counts they
-//    share with the underarms.
-// A claim only holds back what runs after it: the row-repeat check runs
-// between 2 and 3, and part totals, sock, shaping (with underarmEndMultiples)
-// and ribbed edges between 3 and 4, so only 1 to 3 hold them back. Stamping
-// comes last, and every claim holds it back. notParts is separate: it keeps
-// numbers out of the part lists that are placed but not claimed, like a
-// spelled repeat that can change, or a lone total's start and repeats.
-function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knitterGaugeRow: number, ranges: SectionRanges, context: MatchContext, textItems: TextItemInfo[][]): { sectionList: WorkingSection[]; placedTargets: PlacedTarget[]; extraLetters: number[]; notes: YokeNote[]; settled: Range[]; leftAsPrinted: number[]; partRuns: Run[] } {
-    const pattern = { sts: Number(patternResults.stitches_per_4in || 0), rows: Number(patternResults.rows_per_4in || 0) };
-    const knitter = { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) };
-    // A toe-up sock is read here rather than in findYoke(): it isn't a yoke.
-    const yoke = findYoke(context, patternResults.sections.sections.map((s: WorkingSection) => Number(s.stitch_count)), pattern, knitter) ?? readToeUpSock(context, pattern, knitter);
-    context.taken = new Set();
-    claimSizeLists(context, (yoke?.placed ?? []).map(count => count.offset));
-    claimRanges(context, yoke?.settled ?? []);
-    const sectionAt = (offset: number) => [...ranges].find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
-    const spelled = findSpelledRepeats(context.patternText, pattern, knitter).map((repeat, i, all) => {
-        // Later mentions of the total, up to the next repeat.
-        const end = Math.min(ranges.get(sectionAt(repeat.offset) ?? -1)?.end ?? 0, all[i + 1]?.offset ?? Infinity);
-        return { ...repeat, mentions: findTotalMentions(repeat.total, end, context) };
-    }).filter(({ offset, repeatsFrom, word, total, extraS, mentions, canChange }) => {
-        const index = sectionAt(offset) ?? -1;
-        // The rounds it repeats have to be in the same section.
-        const section = repeatsFrom >= (ranges.get(index)?.start ?? Infinity) ? patternResults.sections.sections[index] : undefined;
-        const printed = numberAt(context.patternText, word.offset);
-        const itemsAt = (at: number, length: number) => textItems.map(items => findWordItems(items, at, length)).find(found => found)?.length ?? 0;
-        // A number can be in two pieces of text, but has to be all on one line.
-        const onPage = printed !== undefined && itemsAt(word.offset, printed.length) > 0 && itemsAt(total.offset, String(total.from).length) > 0
-            && (extraS === undefined || itemsAt(extraS, 1) > 0)
-            && mentions.every(at => itemsAt(at, String(total.from).length) > 0);
-        if (canChange && onPage && section && !section.shaping_phases?.length && !section.heel_turns?.length && !/\bheel\b/i.test(section.name ?? "")) return true;
-        // Nothing else may change the total either.
-        claim(context, [total.offset, ...mentions]);
-        return false;
-    });
-    const sections = patternResults.sections.sections.map((s: WorkingSection, i: number) => {
-        const count = yoke?.counts.get(Number(s.stitch_count));
-        const within = yoke?.countsWithin;
-        const range = ranges.get(i);
-        if (count === undefined) return s;
-        if (within && range) {
-            if (range.end <= within.start || range.start >= within.end) return s;
-            // Its count isn't for a piece after this one, either.
-            ranges.set(i, { ...range, end: Math.min(range.end, within.end) });
-        }
-        return { ...s, new_stitch_count: count };
-    }).map((s: WorkingSection, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
-    // Lists of parts and their mentions, without the numbers the yoke, a cuff
-    // panel or a spelled repeat takes.
-    const notParts = new Set([
-        ...(yoke?.placed ?? []).map(({ offset }) => offset),
-        ...cuffPanelOffsets(context),
-        ...spelled.flatMap(({ word, total, mentions }) => [word.offset, total.offset, ...mentions]),
-    ]);
-    const lone = alignLoneTotals(context, sections, ranges, pattern, knitter, notParts);
-    const partRuns = settlePartTotals(context, sections, ranges, pattern, knitter, notParts, new Set(lone.leftAsPrinted));
-    const sock = keepPanelRoundsEven(alignSock(sections, ranges, context), context);
-    // A yoke the underarms split in equal parts ends on a count that splits so.
-    const shaped = alignShapingEnds(alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context), pattern, knitter, ranges, context, underarmEndMultiples(context, sock, ranges, notParts));
-    const sectionList = shaped.sections;
-    // The cast-on's own section, if the parse has it on the right round.
-    const castOnSection = (castOn: Printed) => {
-        const own = sectionList[sectionAt(castOn.offset) ?? -1];
-        return Number(own?.stitch_count) === castOn.value ? own : undefined;
-    };
-    const panel = findCuffPanel(context, castOn => {
-        // Or if the parse has that wrong, another that's worked on the same round.
-        const round = castOnSection(castOn) ?? sectionList.find((s: WorkingSection) => Number(s?.stitch_count) === castOn.value);
-        return round && (round.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, castOn.value, Number(round.repeat_multiple ?? 1) || 1, round.name ?? "", "stitches"));
-    });
-    // The heel can have the same numbers, and a range that covers the cuff, so
-    // the panel's are taken and named after the cuff, not whatever range they're in.
-    const panelNames = new Map(panel.map(({ offset, castOn }) => [offset, castOnSection(castOn)?.name || "cuff"]));
-    claim(context, panelNames.keys());
-    // How a total is split between the yoke's parts, and the parts' later mentions.
-    // The underarms where the sleeves are split off, and the sleeves' held
-    // count, which the part lists then split around.
-    const sleeveStart = (index: number) => {
-        const section = sectionList[index];
-        const phase = section?.shaping_phases?.[0];
-        if (!phase || !fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows)[0]) return undefined;
-        return section.new_start_count ?? rescaleCount(pattern.sts, knitter.sts, Number(phase.start_stitch_count), Number(section.repeat_multiple ?? 1) || 1, section.name ?? "", "shaping-start");
-    };
-    const underarms = alignUnderarms(context, sectionList, ranges, pattern, knitter, partRuns, sleeveStart, notParts);
-    // What only the underarms settle isn't the part lists' to stamp again.
-    claimRanges(context, underarms.taken);
-    const parts = rescalePartCounts(context, sectionList, ranges, pattern, knitter, partRuns, notParts);
-    claimRanges(context, [...parts.taken, ...underarms.shared]);
-    const partOffsets = new Set(parts.placed.map(({ offset }) => offset));
-    const placedTargets: PlacedTarget[] = [...(yoke?.placed ?? []), ...lone.placed, ...panel, ...parts.placed, ...underarms.placed.filter(({ offset }) => !partOffsets.has(offset)), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
-        const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
-        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: panelNames.get(offset) ?? ((index !== undefined && sectionList[index]?.name) || "yoke"), sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
-    });
-    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken, ...underarms.taken, ...underarms.shared], leftAsPrinted: [...(yoke?.leftAsPrinted ?? []), ...lone.leftAsPrinted], partRuns };
-}
 
 export async function extractAndStamp(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput) {
     return (await stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parsed)).pdfBytes;
