@@ -110,7 +110,7 @@ export function plainRoundsToSkip(rows: number, newRows: number, repeats: number
 }
 
 // Step by Step: "k 11 (13, 15), place marker, k2, place marker, k 6 (4, 2), ..."
-function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
+export function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     const gap = ",? place marker, k2, place marker, k";
     const [setup] = readPhrase(context, `k#${gap}#${gap}#${gap}#${gap}#to end`);
     const [castOn] = readPhrase(context, "cast on#stitches");

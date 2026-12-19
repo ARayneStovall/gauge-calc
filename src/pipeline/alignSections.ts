@@ -18,6 +18,7 @@ import { alignShaping, alignShapingEnds, fitSectionShaping } from "./shaping.js"
 import { alignSock } from "./sockTargets.js";
 import { alignLoneTotals } from "./loneTotals.js";
 import { classifyConstruction, constructionReaderEnabled } from "../readers/construction.js";
+import { readTopDownYoke } from "../readers/yoke.js";
 
 export interface AlignedSections {
     sectionList: WorkingSection[];
@@ -64,7 +65,9 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
         const construction = classifyConstruction(context.patternText, patternResults.sections.sections);
         yoke = construction === "sock"
             ? readToeUpSock(context, pattern, knitter) ?? findYoke(context, counts, pattern, knitter)
-            : findYoke(context, counts, pattern, knitter) ?? (construction === "unknown" ? readToeUpSock(context, pattern, knitter) : null);
+            : construction === "top-down-yoke"
+                ? readTopDownYoke(context, pattern, knitter) ?? findYoke(context, counts, pattern, knitter)
+                : findYoke(context, counts, pattern, knitter) ?? (construction === "unknown" ? readToeUpSock(context, pattern, knitter) : null);
     } else {
         yoke = findYoke(context, counts, pattern, knitter) ?? readToeUpSock(context, pattern, knitter);
     }
