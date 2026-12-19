@@ -5,6 +5,7 @@ import { readSetupRaglan } from "../patterns/setupRaglan.js";
 import { readMeasuredRaglan } from "../patterns/measuredRaglan.js";
 import { readShortRowRaglan } from "../patterns/shortRowRaglan.js";
 import { readSlitHemRaglan } from "../patterns/slitHemRaglan.js";
+import { readRibRaglan } from "../patterns/ribRaglan.js";
 
 // Construction entry point for top-down raglans. It delegates to the yoke
 // features while the existing pattern fallback chain remains available.
@@ -13,6 +14,7 @@ export function readTopDownYoke(context: MatchContext, pattern: Gauge, knitter: 
         ? readMarkedYoke(context, pattern, knitter)
             ?? readSetupRaglan(context, pattern, knitter)
             ?? readSlitHemRaglan(context, pattern, knitter)
+            ?? readRibRaglan(context, pattern, knitter)
         : null;
     return sized
         ?? readMeasuredRaglan(context, pattern, knitter)
