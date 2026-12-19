@@ -24,8 +24,8 @@
 //
 // Without the private repo, use --parses with a folder that npm run test:patterns
 // saved (testRuns/<date>-<n>/, or one pattern's folder inside it). Each
-// run-N-parse.json in it is stamped at the gauge it was run with, at that gauge
-// x1.1 and at 20x28, and the PDF is found by name in SAMPLE_PATTERNS_DIR. Make
+// run-N-parse.json in it is stamped at the gauge it was run with, at the
+// pattern's own gauge x1.1 (as the "new" set does) and at 20x28, and the PDF is found by name in SAMPLE_PATTERNS_DIR. Make
 // the parses once (they cost LLM calls), then compare as often as you like.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
@@ -60,10 +60,11 @@ function ownParses(folder) {
         for (const name of fs.readdirSync(dir).sort()) {
             const run = /^run-(\d+)-parse\.json$/.exec(name)?.[1];
             if (!run) continue;
-            const gauges = [[spec?.sts, spec?.row], ...SETS.new(JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")))]
+            const parse = JSON.parse(fs.readFileSync(path.join(dir, name), "utf8"));
+            const gauges = [[spec?.sts, spec?.row], ...SETS.new(parse)]
                 .map(g => g.map(Number))
                 .filter((g, i, all) => g.every(n => n > 0) && all.findIndex(h => h[0] === g[0] && h[1] === g[1]) === i);
-            items.push({ set: "own", file, size: spec?.preferredSize, run: Number(run), parse: JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")), gauges });
+            items.push({ set: "own", file, size: spec?.preferredSize, run: Number(run), parse, gauges });
         }
     }
     return items;
