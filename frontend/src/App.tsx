@@ -151,22 +151,33 @@ function App() {
   const stage = isPastSecondStage ? 2 : isPastFirstStage ? 1 : 0;
 
   // Back from a results screen shows the form as the knitter left it, and
-  // Forward shows the results again.
+  // Forward shows the results again. The listener is added once and reads the
+  // current view through a ref, so a second popstate before the next render
+  // still sees the view the first one set.
+  const viewKind = useRef(view.kind);
+  viewKind.current = view.kind;
   useEffect(() => {
+    let scrollFrame = 0;
     const onHistory = () => {
+      window.cancelAnimationFrame(scrollFrame);
       const last = lastResults.current;
       const isResults = last !== null && resultsId(window.history.state) === last.id;
       if (isResults) {
+        viewKind.current = last.view.kind;
         setView(last.view);
-      } else if (view.kind !== 'form') {
+      } else if (viewKind.current !== 'form') {
+        viewKind.current = 'form';
         setView({ kind: 'form' });
         // The browser restores the history entry's scroll after popstate.
-        window.requestAnimationFrame(() => window.scrollTo(0, 0));
+        scrollFrame = window.requestAnimationFrame(() => window.scrollTo(0, 0));
       }
     };
     window.addEventListener('popstate', onHistory);
-    return () => window.removeEventListener('popstate', onHistory);
-  }, [view.kind]);
+    return () => {
+      window.cancelAnimationFrame(scrollFrame);
+      window.removeEventListener('popstate', onHistory);
+    };
+  }, []);
 
   // A file let go outside the drop area would otherwise be opened by the
   // browser in this tab, losing the form. Those drops are ignored. Dragged
