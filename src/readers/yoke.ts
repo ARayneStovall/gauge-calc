@@ -3,6 +3,7 @@ import type { Gauge, YokeResult } from "../types.js";
 import { readMarkedYoke } from "../patterns/yoke.js";
 import { readSetupRaglan } from "../patterns/setupRaglan.js";
 import { readMeasuredRaglan } from "../patterns/measuredRaglan.js";
+import { readShortRowRaglan } from "../patterns/shortRowRaglan.js";
 
 // Construction entry point for top-down raglans. It currently delegates to the
 // two general marked/setup readers while their exact-pattern readers remain
@@ -11,5 +12,7 @@ export function readTopDownYoke(context: MatchContext, pattern: Gauge, knitter: 
     const sized = context.resolved
         ? readMarkedYoke(context, pattern, knitter) ?? readSetupRaglan(context, pattern, knitter)
         : null;
-    return sized ?? readMeasuredRaglan(context, pattern, knitter);
+    return sized
+        ?? readMeasuredRaglan(context, pattern, knitter)
+        ?? (context.resolved ? readShortRowRaglan(context, pattern, knitter) : null);
 }
