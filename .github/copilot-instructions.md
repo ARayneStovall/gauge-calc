@@ -13,7 +13,7 @@
 - `src/pipeline/parse.ts` sends the text to the LLM (`src/llm/`) and keeps only row counts printed in the pattern (`keepOnlyPrintedRowCounts`).
 - `src/pipeline/extractStampText.ts` is the core. `alignSections` runs each stage, then `stampPattern` draws the numbers and returns the PDF, the stamps and the missed list.
 - Order of precedence: whole-garment modules in `src/patterns/` (`findYoke` in `yoke.ts` tries each), then sock rules, then the general rules in `src/rules/` (rescale, part lists, underarms, row repeats, lone totals, repeat steps). Each module checks the pattern's own arithmetic first and hands back to the general rules if it doesn't add up.
-- `src/db/runs.ts` records each run in Postgres after the response is sent, only if `DATABASE_URL` is set. It stores no IP and no file name, and the PDF only as a sha256. Pattern sentences are purged after 90 days; numbers are kept.
+- `src/db/runs.ts` records each run in Postgres after the response is sent, only if `DATABASE_URL` is set. It stores no IP and no file name, and the PDF only as a sha256. Pattern sentences are purged after 90 days; numbers are kept. The privacy note in `frontend/index.html` says this too; change one, change the other.
 
 ## Rules for the stitch math (the maintainer's decisions)
 - Round rescaled counts to the NEAREST valid count. A valid count fits the stitch pattern's multiple and keeps the original leftover (a 4n+2 count stays 4n+2). If the multiple clashes with shaping, the stitch pattern wins and the shaping adjusts.
@@ -46,7 +46,7 @@
 - Scripts take a `.env` value only if the variable isn't already set in the shell. If Gemini answers 401, check for a key exported in the shell.
 - Use a non-production `DATABASE_URL` locally, or none.
 - The built frontend already needs Safari 15.4+, so don't add fallbacks for older browsers.
-- The server's `console` logs are kept on purpose, to debug beta reports. Don't propose removing them.
+- The server's error logs are kept on purpose, to debug beta reports. Don't propose removing them, but no log may print pattern text or LLM output outside `DEBUG=1`.
 - Page colors are CSS variables in `frontend/src/index.css` (the dark block appears twice). The page background is in 4 places: `index.css`, the theme-color tags and pre-paint script in `index.html`, and `BAR_COLORS` in `ThemeSwitch.tsx`.
 
 ## Working with the maintainer
