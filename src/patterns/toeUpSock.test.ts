@@ -3,8 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
+import { readSock } from "../readers/sock.js";
 import type { Gauge } from "./placements.js";
-import { readToeUpSock, rescaleToeUpSock, toeUpSockCounts, type ToeUpSock } from "./toeUpSock.js";
+import { rescaleToeUpSock, toeUpSockCounts, type ToeUpSock } from "./toeUpSock.js";
 
 // Utsubo, from the toe to the leg's edging.
 const TEXT = [
@@ -53,34 +54,33 @@ const SIZES: ToeUpSock[] = [
 
 function find(size: number, knitter: Gauge, patternText = TEXT) {
     const context: MatchContext = { patternText, slots: findSizeListSlots(patternText), resolved: { position: size, totalSizes: 7, labels: [], matchedLabel: null } };
-    const found = readToeUpSock(context, PATTERN, knitter);
+    const found = readSock(context, PATTERN, knitter);
     if (!found) return null;
     const placed = found.placed.sort((a, b) => a.offset - b.offset);
     for (const p of placed) assert.ok(patternText.slice(p.offset).startsWith(String(p.from)));
     return { from: placed.map(p => p.from), to: placed.map(p => p.to), notes: found.notes, counts: found.counts };
 }
 
-test("matches the approved stamps for size S at 20x28", () => {
+test("rescales the cast-on and connected sock counts for size S at 20x28", () => {
     const { from, to, notes, counts } = find(3, { sts: 20, rows: 28 })!;
-    // The cast-on and its halves stay; everything from the toe's repeats on changes.
-    assert.deepEqual(from, [7, 52, 6, 42, 68, 15, 7, 7, 12, 24, 6, 28, 26, 12, 24, 18, 8, 9, 26, 10, 4, 5, 52]);
-    assert.deepEqual(to, [3, 36, 3, 28, 46, 11, 5, 5, 8, 16, 3, 20, 18, 8, 16, 14, 6, 7, 18, 6, 2, 3, 36]);
+    assert.deepEqual(from, [10, 20, 10, 10, 5, 7, 52, 6, 42, 68, 15, 7, 7, 12, 24, 6, 28, 26, 12, 24, 18, 8, 9, 26, 10, 4, 5, 52]);
+    assert.deepEqual(to, [6, 12, 6, 6, 3, 5, 36, 3, 28, 46, 11, 5, 5, 8, 16, 3, 20, 18, 8, 16, 14, 6, 7, 18, 6, 2, 3, 36]);
     assert.deepEqual(notes, []);
-    assert.deepEqual([...counts], [[52, 36], [68, 46], [42, 28], [28, 20], [26, 18]]);
+    assert.deepEqual([...counts], [[20, 12], [52, 36], [68, 46], [42, 28], [28, 20], [26, 18]]);
 });
 
-test("matches the approved gauge table", () => {
+test("keeps toe-up sock counts knittable across gauges", () => {
     // Size, stitch gauge, then toe more times and round, gusset more times, heel
     // side and total, and the short rows of the heel turn, leg and instep.
     for (const [size, sts, ...expected] of [
-        [3, 16, 1, 28, 2, 22, 36, 9, 12, 4], [3, 20, 3, 36, 3, 28, 46, 11, 14, 6], [3, 24, 4, 40, 4, 32, 52, 13, 16, 8],
-        [3, 28, 6, 48, 5, 38, 62, 15, 18, 10], [3, 34, 9, 60, 7, 48, 78, 17, 20, 12],
-        [1, 20, 2, 28, 3, 24, 38, 9, 12, 4], [2, 20, 2, 32, 3, 26, 42, 11, 14, 6], [4, 20, 2, 36, 3, 28, 46, 11, 14, 6],
-        [5, 20, 2, 40, 4, 32, 52, 13, 16, 8], [6, 20, 3, 44, 5, 36, 58, 13, 16, 8], [7, 20, 2, 44, 5, 36, 58, 15, 18, 8],
-        // Only the toe's written-out round, and two sizes alike.
-        [2, 16, 0, 24, 2, 20, 32, 9, 12, 4], [1, 16, 1, 24, 2, 20, 32, 9, 12, 4],
+        [3, 16, 3, 28, 2, 22, 36, 9, 12, 4], [3, 20, 5, 36, 3, 28, 46, 11, 14, 6], [3, 24, 5, 40, 4, 32, 52, 13, 16, 8],
+        [3, 28, 6, 48, 5, 38, 62, 15, 18, 10], [3, 34, 8, 60, 7, 48, 78, 17, 20, 12],
+        [1, 20, 3, 28, 3, 24, 38, 9, 12, 4], [2, 20, 4, 32, 3, 26, 42, 11, 14, 6], [4, 20, 4, 36, 3, 28, 46, 11, 14, 6],
+        [5, 20, 4, 40, 4, 32, 52, 13, 16, 8], [6, 20, 5, 44, 5, 36, 58, 13, 16, 8], [7, 20, 5, 44, 5, 36, 58, 15, 18, 8],
+        // The toe's written-out round still works when cast-on sizing changes.
+        [2, 16, 2, 24, 2, 20, 32, 9, 12, 4], [1, 16, 3, 24, 2, 20, 32, 9, 12, 4],
         // The largest size keeps its 2 extra heel-turn rows and 2 fewer instep rows.
-        [7, 34, 10, 76, 9, 60, 98, 23, 26, 16],
+        [7, 34, 9, 76, 9, 60, 98, 23, 26, 16],
     ]) {
         const r = rescaleToeUpSock(SIZES[size! - 1]!, PATTERN, { sts: sts!, rows: 28 })!;
         const c = toeUpSockCounts(r);
@@ -103,8 +103,8 @@ test("every size knits out at any likely gauge", () => {
             const at = `size ${i + 1} at ${sts}`;
             const r = rescaleToeUpSock(old, PATTERN, { sts, rows: 40 })!;
             const c = toeUpSockCounts(r);
-            // The toe's rounds add 4 each to the cast-on, which stays.
-            assert.equal(r.castOn, old.castOn, at);
+            assert.ok(r.castOn >= 4 && r.castOn % 4 === 0, at);
+            // The toe's rounds add 4 each to the rescaled cast-on.
             assert.equal(c.toe, r.castOn + 4 * (r.toeMore + 1), at);
             assert.ok(r.toeMore >= 0 && r.gussetMore >= 0 && c.half % 2 === 0, at);
             // The gusset adds 2 each round to the heel side; the flap takes them

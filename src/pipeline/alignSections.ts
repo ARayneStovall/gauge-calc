@@ -21,6 +21,7 @@ import { classifyConstruction, constructionReaderEnabled } from "../readers/cons
 import { readTopDownYoke } from "../readers/yoke.js";
 import { readBottomUpBody } from "../readers/body.js";
 import { readFlatPieces } from "../readers/flat.js";
+import { readSock } from "../readers/sock.js";
 
 export interface AlignedSections {
     sectionList: WorkingSection[];
@@ -66,7 +67,7 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
     if (constructionReaderEnabled()) {
         const construction = classifyConstruction(context.patternText, patternResults.sections.sections);
         yoke = construction === "sock"
-            ? readToeUpSock(context, pattern, knitter) ?? findYoke(context, counts, pattern, knitter)
+            ? readSock(context, pattern, knitter) ?? findYoke(context, counts, pattern, knitter)
             : construction === "top-down-yoke"
                 ? readTopDownYoke(context, pattern, knitter) ?? findYoke(context, counts, pattern, knitter)
                 : construction === "bottom-up-body"

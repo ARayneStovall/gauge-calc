@@ -1,4 +1,5 @@
 import type { MatchContext } from "../rules/matchRules.js";
+import { rescaleCount } from "../rules/rescale.js";
 import { findInText, pick, Placements, result, type Gauge, type Printed, type TextRange, type YokeResult } from "./placements.js";
 
 // Socks knit from the toe up with a short-row heel and a heel flap worked over
@@ -7,9 +8,6 @@ import { findInText, pick, Placements, result, type Gauge, type Printed, type Te
 // side of it every other round, the heel is turned in short rows, the flap
 // decreases the gusset away again, and the leg is shaped in short rows on each
 // half. The toe's round decides the halves; the gusset's rounds decide the rest.
-//
-// The cast-on isn't rescaled (it and its halves would need rules of their own),
-// so the toe's increases start from it as printed.
 
 export interface ToeUpSock {
     castOn: number;
@@ -51,13 +49,15 @@ export function rescaleToeUpSock(old: ToeUpSock, pattern: Gauge, knitter: Gauge)
     if (![pattern, knitter].every(gauge => gauge.sts > 0 && gauge.sts <= MOST_PER_4_IN)) return null;
     const was = toeUpSockCounts(old);
     const wider = (n: number) => n * knitter.sts / pattern.sts;
+    const castOn = rescaleCount(pattern.sts, knitter.sts, old.castOn, 4, "sock", "cast-on");
+    if (castOn < 4 || castOn % 4 !== 0) return null;
     // The toe's increase rounds that come nearest its width, at least the one
     // written out.
-    const toeRounds = Math.max(1, Math.round((wider(was.toe) - old.castOn) / 4));
+    const toeRounds = Math.max(1, Math.round((wider(was.toe) - castOn) / 4));
     // The gusset is the instep's height, around the foot, so it goes by the
     // stitches too: at least round 1 and rounds 3 and 4 once.
     const gussetRounds = Math.max(2, Math.round(wider(was.gussetRounds)));
-    const half = (old.castOn + 4 * toeRounds) / 2;
+    const half = (castOn + 4 * toeRounds) / 2;
     // Each size keeps its own rows on top of the rule (the largest turns 2 more).
     const turnRows = turnRowsFor(half) + old.turnRows - turnRowsFor(was.half);
     const legRows = turnRows + old.legRows - old.turnRows;
@@ -65,7 +65,7 @@ export function rescaleToeUpSock(old: ToeUpSock, pattern: Gauge, knitter: Gauge)
     // least 4 rows (a small sock at a loose gauge would otherwise get 2).
     const instepRows = Math.max(4, legRows + old.instepRows - old.legRows);
     if (turnRows < 3) return null;
-    return { castOn: old.castOn, toeMore: toeRounds - 1, gussetMore: gussetRounds - 2, turnRows, legRows, instepRows };
+    return { castOn, toeMore: toeRounds - 1, gussetMore: gussetRounds - 2, turnRows, legRows, instepRows };
 }
 
 // Utsubo's wording, in the order it comes, each "#" a list with every size.
@@ -95,8 +95,7 @@ const PHRASES = {
 type Found = Record<keyof typeof PHRASES, NonNullable<ReturnType<typeof findInText>>>;
 type Count = (s: ToeUpSock, c: ReturnType<typeof toeUpSockCounts>) => number;
 
-// The numbers the cast-on's lines print, which stay as they are.
-const castOnLines: Array<[keyof typeof PHRASES, number, Count]> = [
+const CAST_ON_LINES: Array<[keyof typeof PHRASES, number, Count]> = [
     ["castOn", 0, s => s.castOn / 2], ["castOn", 1, s => s.castOn],
     ["sides", 0, s => s.castOn / 2], ["needles", 0, s => s.castOn / 2], ["needles", 1, s => s.castOn / 4],
 ];
@@ -115,7 +114,7 @@ const LINES: Array<[keyof typeof PHRASES, number, Count, boolean?]> = [
 
 function readSize(text: string, found: Found, size: number): { old: ToeUpSock; printed: Map<string, Printed> } | null {
     const printed = new Map<string, Printed>();
-    for (const [key, group] of [...castOnLines, ...LINES].map(([key, group]) => [key, group] as const)) {
+    for (const [key, group] of [...CAST_ON_LINES, ...LINES]) {
         const value = pick(text, found[key].groups[group]!, size);
         if (!value) return null;
         printed.set(`${key}/${group}`, value);
@@ -130,7 +129,7 @@ function readSize(text: string, found: Found, size: number): { old: ToeUpSock; p
     // the side the pattern says.
     if (old.castOn % 4 || old.turnRows % 2 === 0 || old.legRows % 2 || old.instepRows % 2) return null;
     const counts = toeUpSockCounts(old);
-    return [...castOnLines, ...LINES].every(([key, group, count]) => value(`${key}/${group}`) === count(old, counts)) ? { old, printed } : null;
+    return [...CAST_ON_LINES, ...LINES].every(([key, group, count]) => value(`${key}/${group}`) === count(old, counts)) ? { old, printed } : null;
 }
 
 export function readToeUpSock(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
@@ -160,16 +159,21 @@ export function readToeUpSock(context: MatchContext, pattern: Gauge, knitter: Ga
     const was = toeUpSockCounts(own.old);
     const now = toeUpSockCounts(fresh);
     const placements = new Placements();
+    for (const [key, group, count] of CAST_ON_LINES) {
+        const from = count(own.old, was);
+        const to = count(fresh, now);
+        if (from !== to) placements.add(own.printed.get(`${key}/${group}`), from, to);
+    }
     for (const [key, group, count, isTimes] of LINES) {
         const printed: Printed | undefined = own.printed.get(`${key}/${group}`);
         if (isTimes) placements.addTimes(printed, count(own.old, was), count(fresh, now));
         else placements.add(printed, count(own.old, was), count(fresh, now));
     }
     const placed = result(placements, [
-        [was.toe, now.toe], [was.total, now.total], [was.heelSide, now.heelSide], [was.flapEnd, now.flapEnd], [was.half, now.half],
+        [own.old.castOn, fresh.castOn], [was.toe, now.toe], [was.total, now.total], [was.heelSide, now.heelSide], [was.flapEnd, now.flapEnd], [was.half, now.half],
     ]);
-    // Everything else from the cast-on to the end of the leg stays: the cast-on,
-    // lengths in inches, and the short rows' examples ("2 sts before marker").
+    // Lengths in inches and the short rows' examples ("2 sts before marker")
+    // stay as printed.
     const settled: TextRange = { start: found.castOn.start, end: found.edging.end };
     return placed && { ...placed, settled: [settled], countsWithin: settled };
 }
