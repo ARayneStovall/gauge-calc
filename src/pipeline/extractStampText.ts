@@ -3,7 +3,7 @@ import type { TextItem, TextMarkedContent } from "pdfjs-dist/types/src/display/a
 import { numberAt, toNumberWordLike } from "../rules/numberWords.js";
 import { canSplitTo, isFree, isRunTotal } from "../rules/partCounts.js";
 import { findMissedNumbers, findUnlistedMissedNumbers, keepSuggestion, wordsAround } from "../rules/missedNumbers.js";
-import { buildArmHoleTargets } from "../patterns/armHoles.js";
+import { buildArmHoleTargets } from "../rules/techniques/openings.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { type MatchContext } from "../rules/matchRules.js";
 import { type StampLayout, characterEdges, fallbackWidth, layoutStamp, placeInMargin, placeNote, readGlyphs, spacesDrawn } from "./stampLayout.js";

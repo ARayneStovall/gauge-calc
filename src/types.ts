@@ -1,6 +1,49 @@
 import type { z } from "zod";
 import type { GaugeSchema } from "./llm/promptShared.js";
-import type { HeelTurn } from "./patterns/heelTurn.js";
+
+export interface Gauge {
+    sts: number;
+    rows: number;
+}
+
+export interface HeelTurn {
+    heel_stitches: number;
+    held_stitches: number;
+    flap_row_stitches: number;
+    flap_rows_before_repeat: number;
+    flap_repeat_count: number;
+    turn_first_knit: number;
+    turn_center_stitches: number;
+    stitches_remaining: number;
+}
+
+export interface PlacedCount {
+    offset: number;
+    from: number;
+    to: number;
+    canBeZero?: boolean;
+}
+
+export interface Printed {
+    value: number;
+    offset: number;
+}
+
+export interface YokeNote {
+    offset: number;
+    text: string;
+    needed?: boolean;
+    noRetry?: boolean;
+}
+
+export interface YokeResult {
+    placed: PlacedCount[];
+    notes: YokeNote[];
+    counts: Map<number, number>;
+    countsWithin?: { start: number; end: number };
+    settled?: Array<{ start: number; end: number }>;
+    leftAsPrinted?: number[];
+}
 
 // What the LLM reads off a pattern (see GaugeSchema in promptShared.ts). A
 // saved parse read back from disk isn't checked against the schema, which is

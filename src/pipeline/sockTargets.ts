@@ -1,7 +1,8 @@
 import type { Range, SectionRanges, Target, WorkingSection } from "../types.js";
 import { rescaleCount } from "../rules/rescale.js";
-import { type Gauge, type HeelTurn, extraTurnCenter, extraTurnHeel, flapRows, gussetFromHeel, rescaleHeelTurn, turnRepeats, turnStyle, unworkedStitches } from "../patterns/heelTurn.js";
-import { rescaleToeEnd, toeRounds } from "../patterns/toe.js";
+import { type HeelTurn, extraTurnCenter, extraTurnHeel, flapRows, gussetFromHeel, rescaleHeelTurn, turnRepeats, turnStyle, unworkedStitches } from "../rules/techniques/heel.js";
+import type { Gauge } from "../types.js";
+import { rescaleToeEnd, toeRounds } from "../rules/techniques/toe.js";
 import type { MatchContext } from "../rules/matchRules.js";
 import { fixedTarget, isPrintedInRange, printedNumbers, uniquePairs } from "./printedNumbers.js";
 

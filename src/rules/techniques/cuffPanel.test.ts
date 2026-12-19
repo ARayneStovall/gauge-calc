@@ -3,8 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { findCuffPanel, keepPanelRoundsEven, rescalePanel } from "./cuffPanel.js";
-import { stampPattern } from "../pipeline/extractStampText.js";
-import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
+import { stampPattern } from "../../pipeline/extractStampText.js";
+import { findSizeListSlots, type MatchContext } from "../matchRules.js";
 
 // RYE, shortened.
 const ROUNDS = [36, 40, 44, 52, 60, 64, 72];

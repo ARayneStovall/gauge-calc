@@ -1,7 +1,7 @@
 import type { YokeNote } from "../patterns/placements.js";
 import type { SectionRanges, ShapingOffsets, Target, WorkingSection, WorkingShapingPhase } from "../types.js";
 import { LONGEST_KEPT_INTERVAL, type ShapingPhaseOut, fitShaping, ordinal, rescaleCount } from "../rules/rescale.js";
-import type { Gauge } from "../patterns/heelTurn.js";
+import type { Gauge } from "../types.js";
 import type { MatchContext } from "../rules/matchRules.js";
 import { REPEAT_REACH, findPrintedOffset, findPrintedOffsets, isPrintedInRange } from "./printedNumbers.js";
 import { toeEnds } from "./sockTargets.js";

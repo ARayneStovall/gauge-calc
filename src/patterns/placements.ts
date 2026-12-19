@@ -1,27 +1,10 @@
 import { isAcceptableMatch, type MatchContext } from "../rules/matchRules.js";
+export type { Gauge, PlacedCount, Printed, YokeNote, YokeResult } from "../types.js";
+import type { Gauge, PlacedCount, Printed, YokeNote, YokeResult } from "../types.js";
 
 // Reading a pattern's numbers by the wording around them, and collecting their
 // replacements, for the parts of a pattern that are rescaled as a whole (see
 // yoke.ts and vNeckYoke.ts).
-
-export interface Gauge {
-    sts: number;
-    rows: number;
-}
-
-// A number at a known place on the page, and what replaces it.
-export interface PlacedCount {
-    offset: number;
-    from: number;
-    to: number;
-    // Set for a number of times, which can come out as none.
-    canBeZero?: boolean;
-}
-
-export interface Printed {
-    value: number;
-    offset: number;
-}
 
 const LIST = String.raw`(\d+(?:[\s,()]+\d+)+\)?)`;
 
@@ -45,19 +28,6 @@ function knittersNumber(context: MatchContext, start: number, end: number): Prin
     return null;
 }
 
-// Something to tell the knitter that no printed number can say, shown by the
-// number at `offset`.
-export interface YokeNote {
-    offset: number;
-    text: string;
-    // The new number makes no sense without it, so with no room close by it goes
-    // in the page's margin. With none there either, the rows are kept instead.
-    needed?: boolean;
-    // Keeping a yoke's rows can't make room for it, so a page without room
-    // isn't worked out again for it.
-    noRetry?: boolean;
-}
-
 // Fewer than this is too little depth to matter.
 export const FEWEST_PLAIN_ROUNDS = 2;
 
@@ -67,21 +37,6 @@ export const FEWEST_PLAIN_ROUNDS = 2;
 export function plainRoundsToAdd(rows: number, newRows: number, pattern: Gauge, knitter: Gauge): number {
     const missing = Math.round(rows * knitter.rows / pattern.rows - newRows);
     return missing >= FEWEST_PLAIN_ROUNDS ? missing : 0;
-}
-
-export interface YokeResult {
-    placed: PlacedCount[];
-    notes: YokeNote[];
-    // New counts for the sections that sit on one of the yoke's totals.
-    counts: Map<number, number>;
-    // The part of the text those counts are for, when there can be other pieces.
-    countsWithin?: { start: number; end: number };
-    // Stretches of the text where every number has been dealt with, including
-    // the ones that stay as they are ("K3, P to the last 3 sts").
-    settled?: Array<{ start: number; end: number }>;
-    // Numbers in those stretches that don't add up with the rest, left as printed
-    // for the knitter to check.
-    leftAsPrinted?: number[];
 }
 
 // Collects replacements, refusing the lot if a number isn't what the pattern's

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { alignSock, buildHeelTargets, buildToeTargets } from "./sockTargets.js";
 import { buildShapingTargets } from "./shaping.js";
 import { computeSectionRanges } from "./sectionRanges.js";
-import type { HeelTurn } from "../patterns/heelTurn.js";
+import type { HeelTurn } from "../rules/techniques/heel.js";
 import { findSizeListSlots, isAcceptableMatch, type MatchContext } from "../rules/matchRules.js";
 
 // Petty Harbour, shortened.
