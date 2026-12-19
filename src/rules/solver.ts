@@ -32,3 +32,8 @@ export function bestCandidate<T>(candidates: Iterable<Candidate<T>>, tolerance =
     }
     return best;
 }
+
+export function considerCandidate<T>(best: Candidate<T> | null, value: T, error: number, tolerance = 1e-9): Candidate<T> | null {
+    if (!Number.isFinite(error)) return best;
+    return !best || error < best.error - tolerance ? { value, error } : best;
+}

@@ -1,6 +1,6 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { Placements, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
-import { evenRange } from "../rules/solver.js";
+import { considerCandidate, evenRange } from "../rules/solver.js";
 import { stitchesToInches, rowsToInches } from "../rules/units.js";
 
 // Cardigans that start with a garter collar, like Harvest: the yoke is picked up
@@ -94,6 +94,7 @@ export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gaug
     const search = (fewestFast: number, mostFast: number): CollarYoke | null => {
         let best: CollarYoke | null = null;
         let bestError = Infinity;
+        let ranked: { value: CollarYoke; error: number } | null = null;
         for (let slow = 1; slow <= mostRepeats; slow++) {
             for (let fast = fewestFast; fast <= Math.min(mostFast, mostRepeats - slow); fast++) {
                 const depth = rowsOff(ROWS_PER_REPEAT * (slow + fast), was.yokeRows);
@@ -114,13 +115,14 @@ export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gaug
                                 // Two sleeves and the back, rounded the same way, add up.
                                 + (2 * tooFar(stsOff(now.pickUp, was.pickUp))) ** 2
                                 + stsOff(backStart, old.backStart) ** 2 + (0.7 * underarmOff) ** 2 + (2 * tooFar(underarmOff)) ** 2;
-                            if (error < bestError - 1e-9) [best, bestError] = [option, error];
+                            ranked = considerCandidate(ranked, option, error);
+                            if (ranked?.value === option) bestError = ranked.error;
                         }
                     }
                 }
             }
         }
-        return best;
+        return ranked?.value ?? best;
     };
 
     // Child sizes have no rows 5-8 to work.

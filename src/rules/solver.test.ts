@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bestCandidate, evenRange, integerRange, nearestIntegers } from "./solver.js";
+import { bestCandidate, considerCandidate, evenRange, integerRange, nearestIntegers } from "./solver.js";
 
 test("bounded integer candidates stay around the ideal", () => {
     assert.deepEqual(integerRange(8.4, 2, 5), [6, 7, 8, 9, 10]);
@@ -17,4 +17,10 @@ test("the shared candidate choice picks the lowest finite error", () => {
         { value: "B", error: 2 },
         { value: "C", error: 1 },
     ])?.value, "C");
+});
+
+test("incremental construction search keeps a strict lower-error candidate", () => {
+    let best = considerCandidate<number>(null, 3, 4);
+    best = considerCandidate(best, 5, 2);
+    assert.deepEqual(best, { value: 5, error: 2 });
 });
