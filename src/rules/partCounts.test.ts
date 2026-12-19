@@ -542,3 +542,35 @@ test("a regrouped list keeps its parts in a pass without the list before", () =>
     const later = findPartLists(context, [], new Map(), from, to, runs.slice(1));
     assert.deepEqual([...later[0]!.newValues.values()], [109, 51, 1]);
 });
+
+test("a list with no total isn't cut short by a part named in the next or last sentence", () => {
+    // "Place 44 sleeve sts on hold" is the next step's, not a part the list
+    // left out: a full stop ends the list.
+    const list = "[62 (70, 78, 86, 92) sts (front), 42 (44, 44, 46, 48) sts (each sleeve), 62 (70, 78, 86, 92) sts (back)]";
+    assert.deepEqual(changes(`${BEACH_SIZES}Knit 1 rnd. ${list}. Place 42 (44, 44, 46, 48) sleeve sts on hold.`, "M"), ["78>86", "44>48", "78>86", "44>48"]);
+    const after = `${BEACH_SIZES}A total of 168 (176, 184, 192, 200) sts: 40 (42, 44, 46, 48) sts (each front), 88 (92, 96, 100, 104) sts (back). Knit 1 row. Now [80 (84, 88, 92, 96) sts (front), 88 (92, 96, 100, 104) sts (back)] Next`;
+    // (The front and back: the list before has no part this one lacks.)
+    assert.equal(changes(after, "M").length, 5);
+});
+
+test("a list isn't regrouped when a part counts a different number of times in it", () => {
+    // Each front's 44 is 48, so the front, both fronts together, is 96, not
+    // 88 + 48 - 44 = 92, nor 94 with the back taking the rest: a part
+    // counted twice before and once now isn't moved by the first list's shift.
+    const text = `${BEACH_SIZES}A total of 168 (176, 184, 192, 200) sts: 40 (42, 44, 46, 48) sts for each front and 88 (92, 96, 100, 104) sts for the back. Knit 1 row and mark the raglan-sts. Now 80 (84, 88, 92, 96) sts for the front, 86 (90, 94, 98, 102) sts for the back and 1 raglan-st between all parts. Next`;
+    const placed = changes(text, "M");
+    assert.deepEqual(placed.slice(0, 3), ["44>48", "96>106", "184>202"]);
+    // The front, both fronts at 48 each, is at least 96.
+    assert.ok(Number(placed[3]!.split(">")[1]) >= 96, String(placed[3]));
+});
+
+test("a list with no total is left alone when a part's size list doesn't cover every size", () => {
+    // Under a heading for some sizes, the sleeve's list is those sizes' and the
+    // front's and back's every size's: the sleeve isn't the same in every
+    // size, nor known to change with it. Held as printed, the front and back
+    // would take all the growth.
+    const text = `${BEACH_SIZES}S (M, L, XL) only: Knit 1 rnd. [62 (70, 78, 86, 92) sts (front), 44 (44, 46, 48) sts (each sleeve), 62 (70, 78, 86, 92) sts (back)] Separating`;
+    const base = contextFor(text, "M");
+    const context = { ...base, partHeadings: findPartHeadings(text, base.resolved!) };
+    assert.deepEqual(rescalePartCounts(context, [], new Map(), pattern, knitter).placed, []);
+});

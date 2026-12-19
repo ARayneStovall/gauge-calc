@@ -304,10 +304,16 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
             // shoulder)") stays none: a part can't go below 1 once it moves.
             const moves = (n: PartNumber) => everySize(n) && n.value > 0;
             if (!run.some(n => !n.fixed && moves(n))) continue;
+            // A part in a list for only some sizes is neither the same in
+            // every size nor known to change with it: leave the list.
+            if (run.some(n => !n.fixed && context.slots.has(n.offset) && !everySize(n))) continue;
             const namesPart = (n: typeof numbers[number], until: number) => NAMES_PART.test(text.slice(n.listEnd, Math.min(until, n.listEnd + NEAR)).split(/[.;]/)[0]!);
+            // A number in the sentence before or after is another step's
+            // ("...]. Place 44 sleeve sts on hold"), not one the list left out.
+            const sameSentence = (from: number, to: number) => !/[.;]/.test(text.slice(from, to));
             const cutShort = numbers.some(n => !inRun.has(n.offset) && (
-                (n.listStart >= end && n.listStart - end <= NEAR && namesPart(n, Infinity))
-                || (n.listEnd <= start && start - n.listEnd <= NEAR && namesPart(n, start))));
+                (n.listStart >= end && n.listStart - end <= NEAR && sameSentence(end, n.listStart) && namesPart(n, Infinity))
+                || (n.listEnd <= start && start - n.listEnd <= NEAR && sameSentence(n.listEnd, start) && namesPart(n, start))));
             if (cutShort) continue;
             parts = run.map(n => moves(n) ? n : { ...n, fixed: true });
         }
@@ -536,7 +542,12 @@ function regrouped(lists: PartList[], run: Run, newTotal: number): ((n: PartNumb
     const kept = run.regrouped?.total === newTotal ? run.regrouped.ideals : undefined;
     if (!before) return kept && (n => kept.get(n.offset) ?? n.value);
     if (before.total !== run.sum || before.newTotal !== newTotal) return undefined;
+    // A part counted a different number of times ("40 sts for each front",
+    // then "80 sts for the front", both fronts) doesn't move by the same
+    // stitches: split the total afresh.
+    const weightOf = (list: PartNumber[], part: string) => list.filter(b => !b.fixed && b.parts.includes(part)).reduce((s, b) => s + b.weight / b.parts.length, 0);
     const counts = (part: string) => {
+        if (weightOf(before.numbers, part) !== weightOf(run.numbers, part)) return undefined;
         const numbers = before.numbers.filter(b => !b.fixed && b.parts.includes(part));
         const olds = new Set(numbers.map(b => b.value)), news = new Set(numbers.map(b => before.newValues.get(b.offset)));
         return olds.size === 1 && news.size === 1 ? { old: [...olds][0]!, now: [...news][0]! } : undefined;
