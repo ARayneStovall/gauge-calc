@@ -168,7 +168,15 @@ npm run compare -- main --set new      # only the patterns without a module (abo
 npm run compare -- main my-branch      # two git refs, or a checkout folder in place of either
 ```
 
-It uses two sets of saved parses, so it makes no LLM calls and gives the same answer every time. `sample` is 78 parses of the 26 sample patterns, each stamped at 16x22, 20x28, 24x32 and 28x40 (312 runs). `new` is one parse each of 23 patterns without a module, stamped at the pattern's gauge x1.1 and at 20x28 (46 runs). For every run that differs it lists stamps lost, added or moved, notes that changed, and numbers newly missed or no longer missed, then totals for each set. It exits with 1 when anything differs. A git ref is built once into the system temp folder and reused.
+To check against your own patterns (no private repo needed), save parses with `npm run test:patterns` and point `--parses` at the run folder:
+
+```
+npm run compare -- main --parses testRuns/2026-12-19-01
+```
+
+Each `run-N-parse.json` is stamped at the gauge it was run with, at the pattern's own gauge x1.1 and at 20x28, and the PDF is found by name in `SAMPLE_PATTERNS_DIR`. Pass one pattern's folder inside the run folder to check just that pattern.
+
+Otherwise it uses two sets of saved parses, so it makes no LLM calls and gives the same answer every time. `sample` is 78 parses of the 26 sample patterns, each stamped at 16x22, 20x28, 24x32 and 28x40 (312 runs). `new` is one parse each of 23 patterns without a module, stamped at the pattern's gauge x1.1 and at 20x28 (46 runs). For every run that differs it lists stamps lost, added or moved, notes that changed, and numbers newly missed or no longer missed, then totals for each set. It exits with 1 when anything differs. A git ref is built once into the system temp folder and reused.
 
 `evalData/` (answer keys, stamp keys, and the compare parses in `evalData/compare/`) is a separate private repo, since the files quote the patterns. It's gitignored here.
 
