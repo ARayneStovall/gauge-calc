@@ -66,7 +66,7 @@ export function findPartHeadings(text: string, resolved: ResolvedSize): PartHead
 
 const RANGE_REGEX = /\d+[-–—]\d+/g;
 const RANGE_LIST_REGEX = /(?<![\d–—-])\d+[-–—]\d+(?:[\s,()[\]]+\d+[-–—]\d+)+(?![\d–—-])/g;
-const UNLISTED_COUNT_REGEX = /(?<![\d.])\d+(?:\.\d+)?(?:[-–—]\d+(?:\.\d+)?)?(?![\d.])/g;
+const UNLISTED_COUNT_REGEX = /(?<![\d.A-Za-z])\d+(?:\.\d+)?(?:[-–—]\d+(?:\.\d+)?)?(?![\d.])/g;
 const isRange = (original: string) => /[-–—]/.test(original);
 
 // The knitter's number in every size list.
@@ -271,6 +271,7 @@ export function findUnlistedMissedNumbers(context: MatchContext, stamped: Set<nu
     const listRanges = new Map<number, number>();
     for (const { listStart, listEnd } of slots.values()) listRanges.set(listStart, listEnd);
     for (const match of text.matchAll(RANGE_LIST_REGEX)) listRanges.set(match.index, match.index + match[0].length);
+    const headings = resolved ? findPartHeadings(text, resolved) : [];
     const unlisted: Array<{ number: OwnNumber; kind: MissedKind; left: number[] }> = [];
 
     for (const match of text.matchAll(UNLISTED_COUNT_REGEX)) {
@@ -278,6 +279,9 @@ export function findUnlistedMissedNumbers(context: MatchContext, stamped: Set<nu
         const original = match[0];
         if ([...listRanges].some(([start, end]) => offset >= start && offset < end)) continue;
         const number = { offset, original, listStart: offset, listEnd: offset + original.length };
+        // Under a heading for other sizes ("XL (XXL) cuff:"), it isn't the knitter's.
+        const heading = headings.filter(h => h.end <= offset).at(-1);
+        if (resolved && heading && knitterSlot(resolved, headings, offset, heading.length, context.sectionStarts, text) === 0) continue;
         if (isRowLabel(text, offset, number.listEnd) || isNotACount(text, number) || isGaugeCount(text, number) || isBareSizeList(text, number)) continue;
         const kind = kindOf(text, number);
         if (kind === "other" || isOrdinal(text, number.listEnd, original)) continue;

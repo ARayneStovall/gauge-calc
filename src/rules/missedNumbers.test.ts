@@ -119,6 +119,24 @@ test("the broad check finds likely single-count instructions without changing th
     assert.equal(missed[0]!.text.slice(missed[0]!.textIndex, missed[0]!.textIndex + 2), "56");
 });
 
+test("the broad check only matches whole numbers, not knitting notation", () => {
+    const text = "Work k1, k2tog, p3 and k4. Cast on 56 sts.";
+    const context = { patternText: text, slots: findSizeListSlots(text), resolved: null };
+    assert.deepEqual(findUnlistedMissedNumbers(context, new Set(), PATTERN, KNITTER).map(({ original }) => original), ["56"]);
+});
+
+test("the broad check respects size-specific headings", () => {
+    const text = "XL (XXL) cuff: knit 40 sts.";
+    const labels = ["S", "M", "L", "XL", "XXL"];
+    const at = (position: number) => {
+        const resolved = { position, totalSizes: labels.length, labels, matchedLabel: labels[position - 1]! };
+        const context = { patternText: text, slots: findSizeListSlots(text), resolved };
+        return findUnlistedMissedNumbers(context, new Set(), PATTERN, KNITTER).map(({ original }) => original);
+    };
+    assert.deepEqual(at(1), []);
+    assert.deepEqual(at(4), ["40"]);
+});
+
 test("the broad check ignores size-list values, row labels, and counts already stamped", () => {
     const text = "Cast on 56 (60, 64) sts. Work 20 rounds. Round 1: knit.";
     const context = { patternText: text, slots: findSizeListSlots(text), resolved: THREE };
