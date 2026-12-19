@@ -7,6 +7,8 @@
 //   npm run compare -- ../other-checkout    against another checkout's dist/
 //   npm run compare -- main --set new       only one set of parses
 //   npm run compare -- main --jobs 2        processes per build (default: half the CPUs)
+//   npm run compare -- main --parses testRuns/2026-12-19-01
+//                                           your own saved parses (see below)
 //
 // A git ref is built once into the system temp folder and reused. This
 // checkout is rebuilt first. Exits 1 when anything differs.
@@ -19,6 +21,12 @@
 //            heldOut/, untested/), at the middle size, stamped at the
 //            pattern's gauge x1.1 and at 20x28.
 // PDFs come from the sample pattern folder (scripts/sampleDir.mjs).
+//
+// Without the private repo, use --parses with a folder that npm run test:patterns
+// saved (testRuns/<date>-<n>/, or one pattern's folder inside it). Each
+// run-N-parse.json in it is stamped at the gauge it was run with, at that gauge
+// x1.1 and at 20x28, and the PDF is found by name in SAMPLE_PATTERNS_DIR. Make
+// the parses once (they cost LLM calls), then compare as often as you like.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -37,20 +45,46 @@ const SETS = {
     }
 };
 
+// Saved parses from npm run test:patterns: a run folder holding one folder per
+// pattern, or one pattern's folder. summary.json says which PDF and size.
+function ownParses(folder) {
+    const dirs = fs.readdirSync(folder).some(n => /^run-\d+-parse\.json$/.test(n))
+        ? [folder]
+        : fs.readdirSync(folder, { withFileTypes: true }).filter(e => e.isDirectory()).map(e => path.join(folder, e.name)).sort();
+    const items = [];
+    for (const dir of dirs) {
+        const summaryPath = path.join(dir, "summary.json");
+        if (!fs.existsSync(summaryPath)) continue;
+        const { file, spec } = JSON.parse(fs.readFileSync(summaryPath, "utf8"));
+        if (!file) continue;
+        for (const name of fs.readdirSync(dir).sort()) {
+            const run = /^run-(\d+)-parse\.json$/.exec(name)?.[1];
+            if (!run) continue;
+            const gauges = [[spec?.sts, spec?.row], ...SETS.new(JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")))]
+                .map(g => g.map(Number))
+                .filter((g, i, all) => g.every(n => n > 0) && all.findIndex(h => h[0] === g[0] && h[1] === g[1]) === i);
+            items.push({ set: "own", file, size: spec?.preferredSize, run: Number(run), parse: JSON.parse(fs.readFileSync(path.join(dir, name), "utf8")), gauges });
+        }
+    }
+    return items;
+}
+
 // ---- collecting: one build, run in its own process ----
 
 // Shard `shard` of `shards`: every shards-th parse file, so processes split the work.
-async function collect(buildDir, setNames, outFile, shard, shards) {
+async function collect(buildDir, setNames, outFile, shard, shards, ownFolder) {
     const { stampPattern } = await import(pathToFileURL(path.join(buildDir, ENTRY)).href);
-    const files = setNames.flatMap(set =>
-        fs.readdirSync(path.join(parsesDir, set)).filter(n => n.endsWith(".json")).sort().map(name => [set, name]));
+    const items = ownFolder
+        ? ownParses(ownFolder)
+        : setNames.flatMap(set =>
+            fs.readdirSync(path.join(parsesDir, set)).filter(n => n.endsWith(".json")).sort().map(name =>
+                ({ set, ...JSON.parse(fs.readFileSync(path.join(parsesDir, set, name), "utf8")) })));
     const runs = [];
-    for (const [index, [set, name]] of files.entries()) {
+    for (const [index, { set, file, size, run, parse, gauges }] of items.entries()) {
         if (index % shards !== shard) continue;
-        const { file, size, run, parse } = JSON.parse(fs.readFileSync(path.join(parsesDir, set, name), "utf8"));
         const pdfPath = await findSamplePdf(file);
         const pdf = pdfPath ? fs.readFileSync(pdfPath) : null;
-        for (const [sts, rows] of SETS[set](parse)) {
+        for (const [sts, rows] of gauges ?? SETS[set](parse)) {
             const key = [set, file, run ? `run ${run}` : null, `${sts}x${rows}`].filter(Boolean).join(" | ");
             if (!pdf) {
                 runs.push({ key, missingPdf: true });
@@ -112,9 +146,9 @@ function resolveBuild(spec) {
     return { dir, label: `${spec} (${sha.slice(0, 7)})` };
 }
 
-function runShard(buildDir, setNames, outFile, shard, shards) {
+function runShard(buildDir, setNames, outFile, shard, shards, ownFolder) {
     return new Promise((resolve, reject) => {
-        const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--collect", buildDir, setNames.join(","), outFile, String(shard), String(shards)], { stdio: ["ignore", "ignore", "pipe"] });
+        const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--collect", buildDir, setNames.join(","), outFile, String(shard), String(shards), ownFolder ?? ""], { stdio: ["ignore", "ignore", "pipe"] });
         // pdf.js warns about fonts it can't fully read ("Warning: TT: ..."); keep the rest.
         let errors = "";
         child.stderr.on("data", chunk => { errors += chunk; });
@@ -127,9 +161,9 @@ function runShard(buildDir, setNames, outFile, shard, shards) {
 }
 
 // Every run for one build, in the same order whatever the number of shards.
-async function collectAll(buildDir, setNames, tmp, label, shards) {
+async function collectAll(buildDir, setNames, tmp, label, shards, ownFolder) {
     const outs = Array.from({ length: shards }, (_, shard) => path.join(tmp, `${label}-${shard}.json`));
-    await Promise.all(outs.map((out, shard) => runShard(buildDir, setNames, out, shard, shards)));
+    await Promise.all(outs.map((out, shard) => runShard(buildDir, setNames, out, shard, shards, ownFolder)));
     return outs.flatMap(out => JSON.parse(fs.readFileSync(out, "utf8")));
 }
 
@@ -227,20 +261,27 @@ function compare(beforeRuns, afterRuns, labels) {
 async function main() {
     const argv = process.argv.slice(2);
     if (argv[0] === "--collect") {
-        await collect(argv[1], argv[2].split(","), argv[3], Number(argv[4]), Number(argv[5]));
+        await collect(argv[1], argv[2].split(","), argv[3], Number(argv[4]), Number(argv[5]), argv[6]);
         return;
     }
     const specs = [];
     let setNames = Object.keys(SETS);
+    let ownFolder = null;
     let jobs = Math.max(1, Math.floor(os.availableParallelism() / 2));
     for (let i = 0; i < argv.length; i++) {
         if (argv[i] === "--set" && argv[i + 1]) setNames = argv[++i].split(",");
+        else if (argv[i] === "--parses" && argv[i + 1]) ownFolder = path.resolve(argv[++i]);
         else if (argv[i] === "--jobs" && Number(argv[i + 1]) >= 1) jobs = Math.floor(Number(argv[++i]));
         else if (argv[i].startsWith("--")) throw new Error(`Unknown option ${argv[i]}`);
         else specs.push(argv[i]);
     }
     if (specs.length < 1 || specs.length > 2) throw new Error("Usage: npm run compare -- <base> [<head>]   (a git ref or a checkout folder; head defaults to this checkout)");
-    for (const set of setNames) {
+    if (ownFolder) {
+        if (!fs.existsSync(ownFolder)) throw new Error(`No folder at ${ownFolder}`);
+        if (!ownParses(ownFolder).length) throw new Error(`No run-N-parse.json files with a summary.json in ${ownFolder}. Make them with npm run test:patterns.`);
+        setNames = ["own"];
+    }
+    for (const set of ownFolder ? [] : setNames) {
         if (!SETS[set]) throw new Error(`Unknown set "${set}" (sets: ${Object.keys(SETS).join(", ")})`);
         if (!fs.existsSync(path.join(parsesDir, set))) throw new Error(`No parses at ${path.join(parsesDir, set)}. Clone the private gauge-calc-evaldata repo into evalData/.`);
     }
@@ -251,7 +292,7 @@ async function main() {
     const started = Date.now();
     let beforeRuns, afterRuns;
     try {
-        [beforeRuns, afterRuns] = await Promise.all([collectAll(base.dir, setNames, tmp, "base", jobs), collectAll(head.dir, setNames, tmp, "head", jobs)]);
+        [beforeRuns, afterRuns] = await Promise.all([collectAll(base.dir, setNames, tmp, "base", jobs, ownFolder), collectAll(head.dir, setNames, tmp, "head", jobs, ownFolder)]);
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }
