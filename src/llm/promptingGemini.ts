@@ -48,7 +48,7 @@ export async function prompting(context: string, preferredSizeLabel: string = "3
             responseJsonSchema: z.toJSONSchema(GaugeSchema),
         },
     }));
-    const parsed = GaugeSchema.parse(JSON.parse(response.text ?? ""));
+    let parsed; try { parsed = GaugeSchema.parse(JSON.parse(response.text ?? "")); } catch (error) { const replyText = response.text ?? ""; const hint = replyText.trim() === "" ? "empty reply" : replyText.trimStart().startsWith("{") ? "JSON reply that did not match the gauge schema" : "non-JSON reply"; console.warn("Gemini reply could not be parsed: " + hint + " (length " + replyText.length + ")."); throw error; }
     // Off on the live server, so what Gemini read from a knitter's pattern
     // doesn't end up in the hosting logs (the site's privacy note says
     // nothing is kept).
