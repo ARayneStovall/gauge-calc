@@ -219,8 +219,7 @@ export function ReadyScreen({ recalculation, results, download }: {
   }
   if (notes.length) lede += ` ${notesWord}, so read the ${notes.length === 1 ? 'note' : 'notes'} before you start.`;
 
-  let summary = 'New numbers are printed in red over the old ones.';
-  if (sameCount) summary += ` ${countWord(sameCount)} ${sameCount === 1 ? 'comes' : 'come'} out the same at your gauge.`;
+  const sameSummary = sameCount ? ` ${countWord(sameCount)} ${sameCount === 1 ? 'comes' : 'come'} out the same at your gauge.` : '';
 
   return (
     <Layout
@@ -257,7 +256,7 @@ export function ReadyScreen({ recalculation, results, download }: {
         <section className="updated">
           <div className="updated-intro">
             <h2>Updated in your PDF</h2>
-            <p>{summary}</p>
+            <p><span className="screen-only">New numbers are printed in red over the old ones.</span><span className="print-only">New numbers are bold and underlined.</span>{sameSummary}</p>
           </div>
           <div className="columns">
             {[left, right].filter(column => column.length).map((column, index) => (

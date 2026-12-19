@@ -91,6 +91,26 @@
   color-scheme: dark;
 }
 
+/* Paper always uses ink colours, regardless of the screen theme. */
+@media print {
+  :root,
+  :root[data-theme='dark'],
+  :root:not([data-theme='light']) {
+    --bg: #fff;
+    --surface: #fff;
+    --line: #bbb;
+    --line-strong: #777;
+    --text: #000;
+    --text-soft: #000;
+    --text-muted: #333;
+    --accent: #000;
+    --chip: #fff;
+    --new: #000;
+    --shadow: transparent;
+    color-scheme: light;
+  }
+}
+
 a {
   color: var(--accent);
 }
