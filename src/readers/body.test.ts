@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 import type { Gauge } from "../types.js";
-import { readBottomUpBody } from "./body.js";
+import { readBottomUpBody, readStitchRepeat } from "./body.js";
 import { classifyConstruction } from "./construction.js";
 import { readSplitBody as readLegacySplitBody } from "../patterns/splitBody.js";
 
@@ -56,4 +56,11 @@ test("the construction reader handles common bottom-up wording variants", () => 
         placed(readBottomUpBody(context(GENERAL_TEXT, 1), PATTERN, { sts: 22, rows: 30 })),
         [112, 11, 56, 56, 50, 7, 112, 3],
     );
+});
+
+test("a bare k or p in a stitch repeat counts as one stitch", () => {
+    const read = (text: string) => readStitchRepeat({ patternText: text } as MatchContext, 0, text.length);
+    assert.equal(read("*k, p2*"), 3);
+    assert.equal(read("*k2, p2*"), 4);
+    assert.equal(read("*k1, yo, k1*"), 2);
 });

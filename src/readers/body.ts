@@ -64,15 +64,17 @@ function readRepeats(context: MatchContext, from: number, to: number): { rows: R
     return { rows: { before, repeated, times: list.printed.value }, printed: list.printed };
 }
 
-function readStitchRepeat(context: MatchContext, from: number, to: number): number | null {
+export function readStitchRepeat(context: MatchContext, from: number, to: number): number | null {
     const part = context.patternText.slice(from, to);
     for (const match of part.matchAll(/\*([^*]+)\*/g)) {
         const instructions = match[1]!.trim();
         const tokens = instructions.match(/\b(?:knit|purl|k|p)\s*\d*|\byo\b/gi) ?? [];
         if (!tokens.length || instructions.replace(/\b(?:knit|purl|k|p)\s*\d*|\byo\b/gi, "").replace(/[\s,]+/g, "")) continue;
         const width = tokens.reduce((sum, token) => {
+            // A yarn-over takes no stitch from the row below; a bare k or p takes one.
+            if (/^yo$/i.test(token)) return sum;
             const count = /\d+/.exec(token)?.[0];
-            return sum + (count ? Number(count) : 0);
+            return sum + (count ? Number(count) : 1);
         }, 0);
         if (width > 0) return width;
     }

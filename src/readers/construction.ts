@@ -7,7 +7,7 @@ export type Construction =
     | "sock"
     | "unknown";
 
-const SOCK = /\b(?:sock|heel|gusset|toe|cuff)\b/i;
+const SOCK = /\b(?:socks?|heel|toe)\b/i;
 const TOP_DOWN_YOKE = /\b(?:top[- ]down|from the neck|neck down|raglan|yoke)\b/i;
 const BOTTOM_UP_BODY = /\b(?:bottom[- ]up|from the hem|hem and split|split for (?:the )?(?:body|arm)|cast on(?: for)? (?:the )?(?:body|back))\b/i;
 const FLAT_PIECES = /\b(?:worked flat|flat pieces?|left front|right front|both (?:front|back) pieces?|join(ed)? at the shoulder)\b/i;

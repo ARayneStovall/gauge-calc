@@ -9,6 +9,10 @@ test("construction phrases identify common garment families", () => {
     assert.equal(classifyConstruction("Work the heel, gusset and toe."), "sock");
 });
 
+test("sleeve cuffs and underarm gussets do not make a sweater a sock", () => {
+    assert.equal(classifyConstruction("Knit from the neck down. Work the sleeve cuff in rib; add an underarm gusset."), "top-down-yoke");
+});
+
 test("uncertain text falls through to manual or existing readers", () => {
     assert.equal(classifyConstruction("Cast on and work the main pattern."), "unknown");
 });
