@@ -59,9 +59,9 @@ export interface AlignedSections {
 export function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knitterGaugeRow: number, ranges: SectionRanges, context: MatchContext, textItems: TextItemInfo[][]): AlignedSections {
     const pattern = { sts: Number(patternResults.stitches_per_4in || 0), rows: Number(patternResults.rows_per_4in || 0) };
     const knitter = { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) };
-    // The construction switch routes by general construction first; until it is
-    // on, this is the existing yoke-then-sock fallback chain. The toe-up sock
-    // cast-on rescaling applies on both paths; only the routing is gated.
+    // Routes by general construction first (on by default). With
+    // CONSTRUCTION_READERS=0 this is the legacy yoke-then-sock fallback chain.
+    // The toe-up sock cast-on rescaling applies on both paths.
     const counts = patternResults.sections.sections.map((s: WorkingSection) => Number(s.stitch_count));
     let yoke: YokeResult | null = null;
     if (constructionReaderEnabled()) {

@@ -23,5 +23,6 @@ export function classifyConstruction(patternText: string, sections: WorkingSecti
 }
 
 export function constructionReaderEnabled(): boolean {
-    return process.env.CONSTRUCTION_READERS === "1";
+    // On by default; set CONSTRUCTION_READERS=0 to fall back to the legacy yoke-then-sock chain.
+    return process.env.CONSTRUCTION_READERS !== "0";
 }

@@ -17,9 +17,11 @@ test("uncertain text falls through to manual or existing readers", () => {
     assert.equal(classifyConstruction("Cast on and work the main pattern."), "unknown");
 });
 
-test("the construction reader switch is default off", () => {
+test("the construction readers are on by default and CONSTRUCTION_READERS=0 turns them off", () => {
     const previous = process.env.CONSTRUCTION_READERS;
     delete process.env.CONSTRUCTION_READERS;
+    assert.equal(constructionReaderEnabled(), true);
+    process.env.CONSTRUCTION_READERS = "0";
     assert.equal(constructionReaderEnabled(), false);
     if (previous === undefined) delete process.env.CONSTRUCTION_READERS;
     else process.env.CONSTRUCTION_READERS = previous;

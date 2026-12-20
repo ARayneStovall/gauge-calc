@@ -52,7 +52,7 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `flatVest.ts`: legacy fallback for vests knit flat from the shoulders (See My Vest).
 - `vNeckTank.ts`: tanks knit bottom up in two halves (Tip Top Tank).
 
-**`src/readers/`: construction readers** generalize those construction-specific calculations across patterns. `flat.ts` reads flat-knit shoulder vests and keeps the legacy flat-vest reader as a fallback.
+**`src/readers/`: construction readers** generalize those construction-specific calculations across patterns. `flat.ts` reads flat-knit shoulder vests and keeps the legacy flat-vest reader as a fallback. The readers are on by default; set `CONSTRUCTION_READERS=0` to switch back to the legacy yoke-then-sock chain.
 
 **`src/llm/`: reading the pattern with an LLM**
 - `promptingGemini.ts`: sends pattern text to Gemini and returns structured gauge and section data. `promptingClaude.ts` does the same with Claude (`LLM_PROVIDER=claude`).
