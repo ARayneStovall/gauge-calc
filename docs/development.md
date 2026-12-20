@@ -49,8 +49,10 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `shortRowRaglan.ts`: raglans with short rows at the back neck (Real Easy Raglan).
 - `setupRaglan.ts`: raglans whose first round sets up the parts (Summer Lotus).
 - `slitHemRaglan.ts`: raglans from a ribbed collar down to slit hems (Umber Cloud).
-- `flatVest.ts`: vests knit flat from the shoulders (See My Vest).
+- `flatVest.ts`: legacy fallback for vests knit flat from the shoulders (See My Vest).
 - `vNeckTank.ts`: tanks knit bottom up in two halves (Tip Top Tank).
+
+**`src/readers/`: construction readers** generalize those construction-specific calculations across patterns. `flat.ts` reads flat-knit shoulder vests and keeps the legacy flat-vest reader as a fallback.
 
 **`src/llm/`: reading the pattern with an LLM**
 - `promptingGemini.ts`: sends pattern text to Gemini and returns structured gauge and section data. `promptingClaude.ts` does the same with Claude (`LLM_PROVIDER=claude`).
