@@ -1,6 +1,6 @@
 import type { SectionRanges, WorkingSection } from "../types.js";
 import { rescaleCount } from "../rules/rescale.js";
-import type { Gauge } from "../patterns/heelTurn.js";
+import type { Gauge } from "../types.js";
 import type { MatchContext } from "../rules/matchRules.js";
 import { SIZE_LIST, printedNumbers } from "./printedNumbers.js";
 

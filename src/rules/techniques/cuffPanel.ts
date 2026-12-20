@@ -2,9 +2,10 @@
 // tin can knits' RYE). It sits in the middle of the half that becomes the top of
 // the foot, so it's worked out from the new cast-on: scaled on its own it could
 // end up off-center, or wider than the half it's on.
-import { everySize, readPhrase, type PlacedCount, type Printed } from "./placements.js";
-import type { MatchContext } from "../rules/matchRules.js";
-import type { SectionCounts } from "../types.js";
+import { everySize, readPhrase } from "../../patterns/placements.js";
+import type { PlacedCount, Printed } from "../../types.js";
+import type { MatchContext } from "../matchRules.js";
+import type { SectionCounts } from "../../types.js";
 
 // The stitches on each side of the panel, and the panel itself. The two sides
 // have to match, so the panel takes the rounding. Null if there's no room.

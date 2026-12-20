@@ -1,5 +1,7 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { Placements, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
+import { considerCandidate, evenRange } from "../rules/solver.js";
+import { stitchesToInches, rowsToInches } from "../rules/units.js";
 
 // Cardigans that start with a garter collar, like Harvest: the yoke is picked up
 // along the collar's edge, increased at four raglan markers and the neck edges,
@@ -67,12 +69,6 @@ const MOST_OFF = 2.2;
 const MOST_OFF_WITH_FAST_ROWS = 0.4;
 const LEAST_GAIN = 0.1;
 
-const evenNear = (ideal: number, spread: number, smallest: number) => {
-    const found: number[] = [];
-    for (let n = Math.max(smallest, Math.round(ideal) - spread); n <= Math.round(ideal) + spread; n++) if (n % 2 === 0) found.push(n);
-    return found;
-};
-
 // The yoke nearest the pattern's size at the knitter's gauge. Stitch counts stay
 // even, so the sleeves can be decreased two at a time and the underarm halves.
 // The depth and the sleeves count double, since those are the least forgiving.
@@ -83,14 +79,14 @@ export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gaug
     const stitches = knitter.sts / pattern.sts;
     const rows = knitter.rows / pattern.rows;
     const was = collarYokeCounts(old);
-    const stsOff = (count: number, printed: number) => (count - printed * stitches) / knitter.sts * 4;
-    const rowsOff = (count: number, printed: number) => (count - printed * rows) / knitter.rows * 4;
+    const stsOff = (count: number, printed: number) => stitchesToInches(count, knitter) - stitchesToInches(printed * stitches, knitter);
+    const rowsOff = (count: number, printed: number) => rowsToInches(count, knitter) - rowsToInches(printed * rows, knitter);
     const collar = Math.max(4, 2 * Math.round(old.collar * stitches / 2));
     const ridges = Math.max(1, Math.round((was.collarRows * rows - 1) / 2));
 
-    const sleeveStarts = evenNear(old.sleeveStart * stitches, 4, 4);
-    const backStarts = evenNear(old.backStart * stitches, 6, 6);
-    const underarms = evenNear(old.underarm * stitches, 5, 2);
+    const sleeveStarts = evenRange(old.sleeveStart * stitches, 4, 4);
+    const backStarts = evenRange(old.backStart * stitches, 6, 6);
+    const underarms = evenRange(old.underarm * stitches, 5, 2);
     const idealNeck = Math.round(old.neck * rows);
     const mostRepeats = Math.ceil((was.yokeRows * rows + MOST_OFF * knitter.rows / 4) / ROWS_PER_REPEAT);
 
@@ -98,6 +94,7 @@ export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gaug
     const search = (fewestFast: number, mostFast: number): CollarYoke | null => {
         let best: CollarYoke | null = null;
         let bestError = Infinity;
+        let ranked: { value: CollarYoke; error: number } | null = null;
         for (let slow = 1; slow <= mostRepeats; slow++) {
             for (let fast = fewestFast; fast <= Math.min(mostFast, mostRepeats - slow); fast++) {
                 const depth = rowsOff(ROWS_PER_REPEAT * (slow + fast), was.yokeRows);
@@ -118,13 +115,14 @@ export function rescaleCollarYoke(old: CollarYoke, pattern: Gauge, knitter: Gaug
                                 // Two sleeves and the back, rounded the same way, add up.
                                 + (2 * tooFar(stsOff(now.pickUp, was.pickUp))) ** 2
                                 + stsOff(backStart, old.backStart) ** 2 + (0.7 * underarmOff) ** 2 + (2 * tooFar(underarmOff)) ** 2;
-                            if (error < bestError - 1e-9) [best, bestError] = [option, error];
+                            ranked = considerCandidate(ranked, option, error);
+                            if (ranked?.value === option) bestError = ranked.error;
                         }
                     }
                 }
             }
         }
-        return best;
+        return ranked?.value ?? best;
     };
 
     // Child sizes have no rows 5-8 to work.

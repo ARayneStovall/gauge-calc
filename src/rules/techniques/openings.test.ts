@@ -1,9 +1,9 @@
 // Arm holes that add up to their round. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addsUp, rescaleArmHoles } from "./armHoles.js";
-import { buildArmHoleTargets } from "./armHoles.js";
-import { findSizeListSlots, isAcceptableMatch, type MatchContext } from "../rules/matchRules.js";
+import { addsUp, rescaleArmHoles } from "./openings.js";
+import { buildArmHoleTargets } from "./openings.js";
+import { findSizeListSlots, isAcceptableMatch, type MatchContext } from "../matchRules.js";
 
 // Edinburgh Seamless Dog Sweater.
 const TEXT =

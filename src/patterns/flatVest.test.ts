@@ -5,6 +5,7 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { stampPattern } from "../pipeline/extractStampText.js";
 import { rescaleFlatVest, vestCounts, type FlatVest } from "./flatVest.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
+import { readFlatPieces } from "../readers/flat.js";
 import type { Gauge } from "./placements.js";
 import { findYoke } from "./yoke.js";
 
@@ -62,6 +63,11 @@ function findResult(size: number, knitter: Gauge, patternText = TEXT) {
     return findYoke(context, [], PATTERN, knitter);
 }
 
+function findByConstruction(size: number, knitter: Gauge, patternText = TEXT) {
+    const context: MatchContext = { patternText, slots: findSizeListSlots(patternText), resolved: { position: size, totalSizes: 9, labels: [], matchedLabel: null } };
+    return readFlatPieces(context, PATTERN, knitter);
+}
+
 function find(size: number, knitter: Gauge, patternText = TEXT) {
     const found = findResult(size, knitter, patternText);
     if (!found) return null;
@@ -75,6 +81,36 @@ test("matches the approved stamps for size S at 20x28", () => {
     assert.deepEqual(from, [60, 2, 66, 14, 14, 8, 23, 14, 8, 23, 14, 60, 2, 66, 10, 5, 5, 152, 74, 75, 32, 9, 14, 14, 14, 9, 90, 92, 10, 5, 44, 44, 5, 106, 108]);
     assert.deepEqual(to, [66, 2, 72, 15, 15, 9, 25, 15, 9, 25, 16, 66, 2, 72, 12, 6, 6, 168, 82, 83, 36, 10, 15, 16, 15, 10, 100, 102, 12, 5, 49, 49, 5, 118, 120]);
     assert.deepEqual(notes, []);
+});
+
+test("the construction reader matches the previous flat-vest results", () => {
+    for (let size = 1; size <= 9; size++) {
+        for (const knitter of [{ sts: 20, rows: 28 }, { sts: 12, rows: 16 }]) {
+            const previous = findResult(size, knitter)!;
+            const current = findByConstruction(size, knitter)!;
+            const pairs = (result: typeof previous) => result.placed
+                .sort((a, b) => a.offset - b.offset)
+                .map(({ from, to }) => [from, to]);
+            assert.deepEqual(pairs(current), pairs(previous), `${NAMES[size - 1]} at ${knitter.sts}x${knitter.rows}`);
+            assert.deepEqual(current.notes, previous.notes);
+        }
+    }
+});
+
+test("the construction reader accepts common flat-piece wording variants", () => {
+    const variant = TEXT
+        .replace("Back Using 4.50mm needles, cast on", "Back section, cast on")
+        .replaceAll("Work R1 and R2", "Repeat the paired rows")
+        .replaceAll("Work flat in Stocking Stitch until work measures", "Continue flat until the piece measures");
+    const context: MatchContext = { patternText: variant, slots: findSizeListSlots(variant), resolved: { position: 2, totalSizes: 9, labels: [], matchedLabel: null } };
+    assert.equal(findYoke(context, [], PATTERN, { sts: 20, rows: 28 }), null);
+    const result = readFlatPieces(context, PATTERN, { sts: 20, rows: 28 });
+    assert.ok(result);
+    const previous = findResult(2, { sts: 20, rows: 28 })!;
+    assert.deepEqual(
+        result.placed.sort((a, b) => a.offset - b.offset).map(({ from, to }) => [from, to]),
+        previous.placed.sort((a, b) => a.offset - b.offset).map(({ from, to }) => [from, to]),
+    );
 });
 
 test("matches the approved gauge table", () => {

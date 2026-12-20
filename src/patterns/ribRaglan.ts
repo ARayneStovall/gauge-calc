@@ -1,6 +1,7 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { Placements, result, type Gauge, type Printed, type YokeNote, type YokeResult } from "./placements.js";
 import { ordinal } from "../rules/rescale.js";
+import { considerCandidate } from "../rules/solver.js";
 
 // Sweaters knit top down in k2, p2 rib throughout, like Copper Crest. Each
 // section has to start and end on the right stitch for the rib to run on into
@@ -69,6 +70,7 @@ export function rescaleRibRaglan(old: RibRaglan, pattern: Gauge, knitter: Gauge,
 
     let best: RibRaglan | null = null;
     let bestError = Infinity;
+    let ranked: { value: RibRaglan; error: number } | null = null;
     const mostRepeats = Math.ceil((was.castOn * stitches + MOST_OFF * knitter.sts / 4) / RIB);
     const mostIncreases = (was.yokeRounds * rows + MOST_OFF * knitter.rows / 4) / 2;
     const mostUnderarm = old.underarm * stitches + MOST_OFF * knitter.sts / 4;
@@ -89,9 +91,11 @@ export function rescaleRibRaglan(old: RibRaglan, pattern: Gauge, knitter: Gauge,
                     const underarmOff = off(underarm, old.underarm);
                     if ([bodyOff, sleeveOff, underarmOff].some(inches => Math.abs(inches) > MOST_OFF)) continue;
                     const error = neckError + bodyOff ** 2 + (2 * sleeveOff) ** 2 + (2 * depth) ** 2 + 3 * underarmOff ** 2;
-                    if (error < bestError - 1e-9) [best, bestError] = [option, error];
+                    ranked = considerCandidate(ranked, option, error);
+                    if (ranked?.value === option) bestError = ranked.error;
                 }
             }
+            best = ranked?.value ?? null;
         }
     }
     if (!best) return null;

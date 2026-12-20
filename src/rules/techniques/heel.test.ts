@@ -1,8 +1,8 @@
 // Working out a sock heel's numbers together. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gussetFromHeel, rescaleHeelTurn, turnStyle, type HeelTurn } from "./heelTurn.js";
-import { rescaleCount } from "../rules/rescale.js";
+import { gussetFromHeel, rescaleHeelTurn, turnStyle, type HeelTurn } from "./heel.js";
+import { rescaleCount } from "../rescale.js";
 
 // Atherley Basic Ribbed Sock, all six sizes as printed.
 const ROUND = [56, 60, 64, 68, 72, 76];

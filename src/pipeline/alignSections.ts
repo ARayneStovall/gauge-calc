@@ -1,4 +1,4 @@
-import type { PlacedCount, Printed, YokeNote } from "../patterns/placements.js";
+import type { PlacedCount, Printed, YokeNote, YokeResult } from "../patterns/placements.js";
 import type { ParseInput, PlacedTarget, Range, SectionRanges, WorkingSection } from "../types.js";
 import type { TextItemInfo } from "./pdfText.js";
 import { findWordItems } from "./pdfText.js";
@@ -6,8 +6,7 @@ import { numberAt } from "../rules/numberWords.js";
 import type { MatchContext } from "../rules/matchRules.js";
 import type { Run } from "../rules/partCounts.js";
 import { findYoke } from "../patterns/yoke.js";
-import { readToeUpSock } from "../patterns/toeUpSock.js";
-import { cuffPanelOffsets, findCuffPanel, keepPanelRoundsEven } from "../patterns/cuffPanel.js";
+import { cuffPanelOffsets, findCuffPanel, keepPanelRoundsEven } from "../rules/techniques/cuffPanel.js";
 import { rescalePartCounts, settlePartTotals } from "../rules/partCounts.js";
 import { alignUnderarms, underarmEndMultiples } from "../rules/underarm.js";
 import { rescaleCount } from "../rules/rescale.js";
@@ -17,6 +16,11 @@ import { alignRibbedEdges } from "./ribbedEdges.js";
 import { alignShaping, alignShapingEnds, fitSectionShaping } from "./shaping.js";
 import { alignSock } from "./sockTargets.js";
 import { alignLoneTotals } from "./loneTotals.js";
+import { classifyConstruction, constructionReaderEnabled } from "../readers/construction.js";
+import { readTopDownYoke } from "../readers/yoke.js";
+import { readBottomUpBody } from "../readers/body.js";
+import { readFlatPieces } from "../readers/flat.js";
+import { readSock, readToeUpSock } from "../readers/sock.js";
 
 export interface AlignedSections {
     sectionList: WorkingSection[];
@@ -55,8 +59,25 @@ export interface AlignedSections {
 export function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knitterGaugeRow: number, ranges: SectionRanges, context: MatchContext, textItems: TextItemInfo[][]): AlignedSections {
     const pattern = { sts: Number(patternResults.stitches_per_4in || 0), rows: Number(patternResults.rows_per_4in || 0) };
     const knitter = { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) };
-    // A toe-up sock is read here rather than in findYoke(): it isn't a yoke.
-    const yoke = findYoke(context, patternResults.sections.sections.map((s: WorkingSection) => Number(s.stitch_count)), pattern, knitter) ?? readToeUpSock(context, pattern, knitter);
+    // Routes by general construction first (on by default). With
+    // CONSTRUCTION_READERS=0 this is the legacy yoke-then-sock fallback chain.
+    // The toe-up sock cast-on rescaling applies on both paths.
+    const counts = patternResults.sections.sections.map((s: WorkingSection) => Number(s.stitch_count));
+    let yoke: YokeResult | null = null;
+    if (constructionReaderEnabled()) {
+        const construction = classifyConstruction(context.patternText, patternResults.sections.sections);
+        yoke = construction === "sock"
+            ? readSock(context, pattern, knitter) ?? findYoke(context, counts, pattern, knitter)
+            : construction === "top-down-yoke"
+                ? readTopDownYoke(context, pattern, knitter) ?? findYoke(context, counts, pattern, knitter)
+                : construction === "bottom-up-body"
+                    ? readBottomUpBody(context, pattern, knitter) ?? findYoke(context, counts, pattern, knitter)
+                : construction === "flat-pieces"
+                    ? readFlatPieces(context, pattern, knitter) ?? findYoke(context, counts, pattern, knitter)
+                : findYoke(context, counts, pattern, knitter) ?? (construction === "unknown" ? readToeUpSock(context, pattern, knitter) : null);
+    } else {
+        yoke = findYoke(context, counts, pattern, knitter) ?? readToeUpSock(context, pattern, knitter);
+    }
     context.taken = new Set();
     claimSizeLists(context, (yoke?.placed ?? []).map(count => count.offset));
     claimRanges(context, yoke?.settled ?? []);

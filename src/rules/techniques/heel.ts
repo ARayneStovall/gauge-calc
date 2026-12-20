@@ -1,4 +1,6 @@
-import { rescaleCount } from "../rules/rescale.js";
+import { rescaleCount } from "../rescale.js";
+import type { Gauge, HeelTurn } from "../../types.js";
+export type { Gauge, HeelTurn } from "../../types.js";
 
 // A sock heel worked flat: a heel flap over part of the round, then a heel
 // turn of short rows. Its numbers all depend on each other, so rescaling them
@@ -11,29 +13,6 @@ import { rescaleCount } from "../rules/rescale.js";
 //   Atherley's Basic Ribbed Sock.
 // - "extra": they work one more stitch after it ("K15, ssk, k1, turn"), as in
 //   Petty Harbour, so each row reaches two stitches further than the last.
-export interface HeelTurn {
-    // Stitches in the flap, and those left on hold for the instep.
-    heel_stitches: number;
-    held_stitches: number;
-    // Stitches worked after the slipped one in each flap row, or 0 if the
-    // pattern gives no number ("sl1, purl to end").
-    flap_row_stitches: number;
-    // Flap rows written out before "repeat the last two rows N more times", or
-    // 0 for "work rows 1-2 a total of N times".
-    flap_rows_before_repeat: number;
-    flap_repeat_count: number;
-    // Stitches knit before the first decrease, and between the slipped stitch
-    // and the decrease in the second one.
-    turn_first_knit: number;
-    turn_center_stitches: number;
-    stitches_remaining: number;
-}
-
-export interface Gauge {
-    sts: number;
-    rows: number;
-}
-
 const ROWS_PER_FLAP_REPEAT = 2;
 
 export type TurnStyle = "plain" | "extra";

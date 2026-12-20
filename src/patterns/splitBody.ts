@@ -1,26 +1,14 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { everySize, Placements, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
 import { rescaleCount } from "../rules/rescale.js";
+import { rescaleTimes, type RepeatedRows } from "../rules/rowRepeats.js";
+export { rescaleTimes } from "../rules/rowRepeats.js";
 
 // Tops worked in the round from the hem and split in half under the arms, like
 // the Maddy Top. The two halves have to make up the body, each one has to fit
 // the stitch pattern, and the edging is picked up from the same stitches, so
 // they're all worked out from one half. Read from the text in every size; a
 // pattern that doesn't add up this way is left to the general rules.
-
-// A part's length: the rows written out before the ones it repeats, how many are
-// repeated, and how many times in all.
-export interface RepeatedRows {
-    before: number;
-    repeated: number;
-    times: number;
-}
-
-// Only the repeats can change, so they make up the rest of the length.
-export function rescaleTimes({ before, repeated, times }: RepeatedRows, pattern: Gauge, knitter: Gauge): number {
-    const rows = (before + repeated * times) * knitter.rows / pattern.rows;
-    return Math.max(1, Math.round((rows - before) / repeated));
-}
 
 const isSame = (a: number[], b: number[]) => a.length === b.length && a.every((n, i) => n === b[i]);
 

@@ -1,6 +1,7 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { Placements, readNumber, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
 import { rescaleCount } from "../rules/rescale.js";
+import { crownFor, CROWN_STITCHES_PER_SECTION, CROWN_FEWEST_STITCHES_PER_SECTION, type Crown } from "../rules/techniques/crown.js";
 
 // Hats worked up from the brim and closed with a square crown, like My Baker's
 // Hat: the round is split into equal sections, and each one loses a stitch at
@@ -8,29 +9,6 @@ import { rescaleCount } from "../rules/rescale.js";
 // to how many stitches are left at the top. Only for patterns in one size; one
 // that doesn't add up this way is left to the general rules.
 
-// "k1, k2tog, ... ssk": a section loses two stitches at a time, and needs the
-// five it takes to work that.
-const PER_SECTION = 2;
-const FEWEST_TO_DECREASE = 5;
-
-export interface HatCrown {
-    castOn: number;
-    sections: number;
-    // Plain stitches between the decreases of the set-up round.
-    plain: number;
-    // Left when no section can be decreased again.
-    left: number;
-}
-
-// The crown a cast-on leads to, or null if its sections are too small for one
-// decrease round after the set-up round.
-export function crownFor(castOn: number, sections: number): HatCrown | null {
-    const section = castOn / sections;
-    if (!Number.isInteger(section) || section - PER_SECTION < FEWEST_TO_DECREASE) return null;
-    // Odd sections end on 3 stitches and even ones on 4.
-    const last = section % 2 ? FEWEST_TO_DECREASE - PER_SECTION : FEWEST_TO_DECREASE - 1;
-    return { castOn, sections, plain: section - FEWEST_TO_DECREASE, left: sections * last };
-}
 
 const divisor = (a: number, b: number): number => b ? divisor(b, a % b) : a;
 
@@ -95,10 +73,10 @@ export function readHatCrown(context: MatchContext, pattern: Gauge, knitter: Gau
     if (!group) return null;
     const castOn: Printed = { value: Number(patternText.slice(...group)), offset: group[0] };
 
-    const old = crownFor(castOn.value, castOn.value / (plain.value + FEWEST_TO_DECREASE));
+    const old = crownFor(castOn.value, castOn.value / (plain.value + CROWN_FEWEST_STITCHES_PER_SECTION));
     if (!old || !Number.isInteger(old.sections)) return null;
     const decreased = [...patternText.slice(plain.offset, left.offset).matchAll(/(\d+)\s+(?:sts|stitches)\s+dec/gi)].map(m => Number(m[1]));
-    if (decreased.some(n => n !== PER_SECTION * old.sections)) return null;
+    if (decreased.some(n => n !== CROWN_STITCHES_PER_SECTION * old.sections)) return null;
 
     // Both the rib and the crown have to fit the cast-on.
     const setUp = patternText.lastIndexOf("[", plain.offset);
@@ -115,7 +93,7 @@ export function readHatCrown(context: MatchContext, pattern: Gauge, knitter: Gau
     placements.add(left, old.left, fresh.left);
     // Totals along the way: the cast-on up to the crown, then less a decrease
     // round each time. One that's none of those means this isn't what was read.
-    const afterRounds = (crown: HatCrown, rounds: number) => crown.castOn - rounds * PER_SECTION * crown.sections;
+    const afterRounds = (crown: Crown, rounds: number) => crown.castOn - rounds * CROWN_STITCHES_PER_SECTION * crown.sections;
     [[group[1], setUp], [plain.offset, secondRound.index], [secondRound.index, left.offset]].forEach(([from, to], rounds) => {
         for (const total of readTotals(patternText, from!, to!)) placements.add(total, afterRounds(old, rounds), afterRounds(fresh, rounds));
     });

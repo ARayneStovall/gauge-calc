@@ -6,7 +6,18 @@
 import { isAcceptableMatch, type MatchContext } from "./matchRules.js";
 import { NUMBER_WORD, readNumber } from "./numberWords.js";
 import { rescaleCount } from "./rescale.js";
-import type { Gauge, PlacedCount } from "../patterns/placements.js";
+import type { Gauge, PlacedCount } from "../types.js";
+
+export interface RepeatedRows {
+    before: number;
+    repeated: number;
+    times: number;
+}
+
+export function rescaleTimes({ before, repeated, times }: RepeatedRows, pattern: Gauge, knitter: Gauge): number {
+    const rows = (before + repeated * times) * knitter.rows / pattern.rows;
+    return Math.max(1, Math.round((rows - before) / repeated));
+}
 
 const gcd = (a: number, b: number): number => b === 0 ? a : gcd(b, a % b);
 

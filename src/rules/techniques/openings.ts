@@ -1,7 +1,7 @@
-import type { SectionRanges, Target, WorkingSection } from "../types.js";
-import { rescaleCount } from "../rules/rescale.js";
-import type { MatchContext } from "../rules/matchRules.js";
-import { SIZE_LIST, fixedTarget, isPrintedInRange, printedNumbers, uniquePairs } from "../pipeline/printedNumbers.js";
+import type { SectionRanges, Target, WorkingSection } from "../../types.js";
+import { rescaleCount } from "../rescale.js";
+import type { MatchContext } from "../matchRules.js";
+import { SIZE_LIST, fixedTarget, isPrintedInRange, printedNumbers, uniquePairs } from "../../pipeline/printedNumbers.js";
 // Openings worked into a round and cast back on ("Knit 4, CO 12, Knit 40, CO
 // 12, Knit 4"), as in the Edinburgh Seamless Dog Sweater: two arm holes with
 // the start of the round between them, then one harness hole in the middle of
