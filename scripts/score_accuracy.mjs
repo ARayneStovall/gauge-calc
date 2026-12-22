@@ -317,7 +317,8 @@ function summarize(fileResults) {
 // Below this share of checks passed, a pattern counts as not handled.
 const NOT_HANDLED_BELOW = 0.5;
 
-// Fully: every parse check and every stamp passed on every run. Not handled:
+// Fully: every parse check and every stamp passed on every run, and no stamp
+// key was skipped (an unchecked stamp isn't a passed one). Not handled:
 // skipped, a failed run, or under NOT_HANDLED_BELOW of its checks passed.
 // Partly: anything between.
 function handledCounts(fileResults) {
@@ -328,7 +329,7 @@ function handledCounts(fileResults) {
     const mean = scored.length ? scored.reduce((acc, r) => acc + r.score.accuracy, 0) / scored.length : 0;
     const failedRun = f.runs.some(r => r.error) || f.stamps.some(s => s.runs.some(r => r.error));
     if (f.skipped || failedRun || mean < NOT_HANDLED_BELOW) counts.notHandled++;
-    else if (scored.every(r => r.score.mistakes.length === 0) && stampScores.every(s => s.wrong + s.missing + s.extra === 0)) counts.fully++;
+    else if (scored.every(r => r.score.mistakes.length === 0) && !f.stamps.some(s => s.skipped) && stampScores.every(s => s.wrong + s.missing + s.extra === 0)) counts.fully++;
     else counts.partly++;
   }
   return counts;
