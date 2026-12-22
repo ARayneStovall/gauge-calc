@@ -21,8 +21,3 @@ export function classifyConstruction(patternText: string, sections: WorkingSecti
     if (FLAT_PIECES.test(text)) return "flat-pieces";
     return "unknown";
 }
-
-export function constructionReaderEnabled(): boolean {
-    // On by default; set CONSTRUCTION_READERS=0 to fall back to the legacy yoke-then-sock chain.
-    return process.env.CONSTRUCTION_READERS !== "0";
-}
