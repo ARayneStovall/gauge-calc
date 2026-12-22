@@ -17,6 +17,10 @@ import { findSamplePdf, hasSampleDir, missingMessage, sampleDir } from "./sample
 //   npm run score -- --from scoreRuns/2026-11-24-01
 //                                         re-score saved parses without calling the LLM
 //                                         (a testRuns/ folder works too)
+//   npm run score -- --aggregate          print only totals and how many patterns are fully,
+//                                         partly and not handled. No per-pattern lines and no
+//                                         mistakes file, for scoring a held-out set the person
+//                                         fixing the code must not see failures from.
 //
 // It also stamps each pattern that has a stamp key in evalData/stamps/ (see
 // build_stamp_key.mjs) and scores the numbers on the PDF. That's reported
@@ -38,12 +42,13 @@ const SECTION_FIELDS = ["stitch_count", "row_count", "repeat_multiple", "row_rep
 
 function parseArgs() {
   const argv = process.argv.slice(2);
-  const opts = { repeat: 1, files: null, from: null };
+  const opts = { repeat: 1, files: null, from: null, aggregate: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--repeat" && argv[i + 1]) opts.repeat = Math.max(1, Number(argv[++i]));
     else if (a === "--files" && argv[i + 1]) opts.files = argv[++i].split(",").map(s => s.trim()).filter(Boolean);
     else if (a === "--from" && argv[i + 1]) opts.from = path.resolve(argv[++i]);
+    else if (a === "--aggregate") opts.aggregate = true;
     else {
       console.error(`Unknown or incomplete argument: ${a}`);
       process.exit(1);
@@ -309,6 +314,49 @@ function summarize(fileResults) {
   };
 }
 
+// Below this share of checks passed, a pattern counts as not handled.
+const NOT_HANDLED_BELOW = 0.5;
+
+// Fully: every parse check and every stamp passed on every run, and no stamp
+// key was skipped (an unchecked stamp isn't a passed one). Not handled:
+// skipped, a failed run, or under NOT_HANDLED_BELOW of its checks passed.
+// Partly: anything between.
+function handledCounts(fileResults) {
+  const counts = { fully: 0, partly: 0, notHandled: 0 };
+  for (const f of fileResults) {
+    const scored = f.runs.filter(r => r.score);
+    const stampScores = f.stamps.flatMap(s => s.runs.filter(r => r.score).map(r => r.score));
+    const mean = scored.length ? scored.reduce((acc, r) => acc + r.score.accuracy, 0) / scored.length : 0;
+    const failedRun = f.runs.some(r => r.error) || f.stamps.some(s => s.runs.some(r => r.error));
+    if (f.skipped || failedRun || mean < NOT_HANDLED_BELOW) counts.notHandled++;
+    else if (scored.every(r => r.score.mistakes.length === 0) && !f.stamps.some(s => s.skipped) && stampScores.every(s => s.wrong + s.missing + s.extra === 0)) counts.fully++;
+    else counts.partly++;
+  }
+  return counts;
+}
+
+function formatAggregateReport(fileResults, overall, source) {
+  const { fully, partly, notHandled } = handledCounts(fileResults);
+  const total = fully + partly + notHandled;
+  const rate = n => (total ? pct(n / total) : "-");
+  return [
+    `Source: ${source}`,
+    "",
+    `Patterns: ${total}`,
+    `Fully handled:     ${fully}  (${rate(fully)})`,
+    `Partly handled:    ${partly}  (${rate(partly)})`,
+    `Not handled:       ${notHandled}  (${rate(notHandled)})`,
+    "",
+    `Overall accuracy:  ${pct(overall.accuracy)}`,
+    `Sections found:    ${pct(overall.sectionsFoundRate)}`,
+    `Extra sections:    ${pct(overall.extraSectionRate)}`,
+    `Numbers right:     ${pct(overall.numbersRightRate)}`,
+    `Runs scored: ${overall.runsScored}, failed: ${overall.runsFailed}, files skipped: ${overall.filesSkipped}`,
+    `Stamps right:      ${stampPercent(overall.stamps)}  (${overall.stamps.right} of ${overall.stamps.expected})`,
+    `Stamps wrong: ${overall.stamps.wrong}, missing: ${overall.stamps.missing}, extra: ${overall.stamps.extra}`,
+  ].join("\n");
+}
+
 function formatReport(fileResults, stampResults, overall, source) {
   const lines = [];
   lines.push(`Source: ${source}`);
@@ -440,6 +488,8 @@ async function main() {
   }
 
   console.log(`Scoring ${entries.length} reviewed pattern(s): ${source}\n`);
+  // In aggregate mode nothing per pattern is printed.
+  const show = opts.aggregate ? () => {} : console.log;
   const fileResults = [];
   for (const entry of entries) {
     const main = await getRuns(entry);
@@ -448,14 +498,14 @@ async function main() {
     if (skipped) {
       result.skipped = skipped;
       result.runs = [];
-      console.log(`[${entry.file}] skipped: ${skipped}`);
+      show(`[${entry.file}] skipped: ${skipped}`);
     } else {
       result.runs = runs.map(r => (r.error ? { run: r.run, error: r.error } : { run: r.run, score: scoreParse(applyRowRule(entry, entry.expected), applyRowRule(entry, r.parse)) }));
       const summary = result.runs.map(r => (r.error ? "failed" : pct(r.score.accuracy))).join(", ");
-      console.log(`[${entry.file}] ${summary}`);
+      show(`[${entry.file}] ${summary}`);
     }
     result.stamps = await scoreEntryStamps(entry, main);
-    for (const s of result.stamps) console.log(`    stamps, ${s.label}: ${s.skipped ? "skipped" : s.runs.map(r => (r.score ? stampPercent(r.score) : "failed")).join(", ")}`);
+    for (const s of result.stamps) show(`    stamps, ${s.label}: ${s.skipped ? "skipped" : s.runs.map(r => (r.score ? stampPercent(r.score) : "failed")).join(", ")}`);
     fileResults.push(result);
   }
 
@@ -466,6 +516,20 @@ async function main() {
     .map(key => ({ ...describeKey(key), runs: [], skipped: "the pattern has no reviewed answer key" }));
   const stampResults = [...fileResults.flatMap(f => f.stamps), ...noAnswerKey, ...unreadable.filter(u => matchesFilters(u.file, opts.files))];
   const overall = { ...summarize(fileResults), stamps: summarizeStamps(stampResults) };
+
+  if (opts.aggregate) {
+    const report = formatAggregateReport(fileResults, overall, source);
+    console.log(`\n${report}`);
+    // Only the totals are written. report.json keeps just the sizes, which
+    // --from needs to re-score these parses. The parses themselves are still
+    // saved in the folder, so keep it away from whoever is fixing the code.
+    await fs.writeFile(path.join(outDir, `${opts.from ? "rescore-" : ""}aggregate.txt`), report + "\n");
+    if (!opts.from) {
+      await fs.writeFile(path.join(outDir, "report.json"), JSON.stringify({ overall, files: fileResults.map(f => ({ file: f.file, preferredSizeLabel: f.preferredSizeLabel })) }, null, 2));
+    }
+    return;
+  }
+
   const report = formatReport(fileResults, stampResults, overall, source);
   console.log(`\n${report}`);
 
