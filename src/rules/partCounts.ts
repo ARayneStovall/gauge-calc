@@ -55,7 +55,7 @@ const PART = String.raw`(front|back|sleeve|shoulder|raglan)s?(?![a-z])`;
 // "sts (each front)", "sts for each sleeve", "stitches per sleeve", "right
 // sleeve stitches", "sts (Back)", "sts each Back and Front", "sts (front/back)",
 // "sts for the right sleeve", "raglan st", "raglan-st between all parts".
-const PART_AFTER = new RegExp(String.raw`^[)\]]?(?:,(?=\s*(?:(?:right|left)\s+)?(?:front|back|sleeve|shoulder|raglan)s?\s+(?:sts?|stitches)\b))?\s*(?:sts?\.?|stitches)?\s*\(?\s*(?:(?:for|of)\s+(?:the\s+)?)?(?:(each|per)\s+)?(?:(?:right|left)\s+)?${PART}(?:\s*(?:and|&|\/)\s*${PART})?(?:[\s-]*(?:sts?|stitches)\b)?(\s+seam)?(\s+between\s+(?:all\s+|the\s+|each\s+)?(?:parts|pieces|sections))?\)?`, "i");
+const PART_AFTER = new RegExp(String.raw`^[)\]]?(?:,(?=\s*(?:(?:right|left)\s+)?(?:front|back|sleeve|shoulder|raglan)s?\s+(?:sts?|stitches)\b(?!\s*:)))?\s*(?:sts?\.?|stitches)?\s*\(?\s*(?:(?:for|of)\s+(?:the\s+)?)?(?:(each|per)\s+)?(?:(?:right|left)\s+)?${PART}(?:\s*(?:and|&|\/)\s*${PART})?(?:[\s-]*(?:sts?|stitches)\b)?(\s+seam)?(\s+between\s+(?:all\s+|the\s+|each\s+)?(?:parts|pieces|sections))?\)?`, "i");
 // "Fronts : 50 sts each", "Each shoulder: 14 sts", "Back: 60 sts".
 const PART_BEFORE = new RegExp(String.raw`(?:^|[^a-z])((?:each\s+)?(?:(?:right|left)\s+)?${PART}\s*:\s*)$`, "i");
 // "each" in lower case: a capital "Each" starts the next label ("Back: 60 sts
