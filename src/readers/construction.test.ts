@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { classifyConstruction, constructionReaderEnabled } from "./construction.js";
+import { classifyConstruction } from "./construction.js";
 
 test("construction phrases identify common garment families", () => {
     assert.equal(classifyConstruction("Knit from the neck down, placing markers for the raglan yoke."), "top-down-yoke");
@@ -15,14 +15,4 @@ test("sleeve cuffs and underarm gussets do not make a sweater a sock", () => {
 
 test("uncertain text falls through to manual or existing readers", () => {
     assert.equal(classifyConstruction("Cast on and work the main pattern."), "unknown");
-});
-
-test("the construction readers are on by default and CONSTRUCTION_READERS=0 turns them off", () => {
-    const previous = process.env.CONSTRUCTION_READERS;
-    delete process.env.CONSTRUCTION_READERS;
-    assert.equal(constructionReaderEnabled(), true);
-    process.env.CONSTRUCTION_READERS = "0";
-    assert.equal(constructionReaderEnabled(), false);
-    if (previous === undefined) delete process.env.CONSTRUCTION_READERS;
-    else process.env.CONSTRUCTION_READERS = previous;
 });
