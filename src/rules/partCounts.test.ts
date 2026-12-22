@@ -514,6 +514,10 @@ test("a comma after a part's size list doesn't end the list", () => {
     assert.equal(changes(text, "M").length, 4);
     // The same list with the comma gone reads the same way.
     assert.deepEqual(changes(text.replace("9), left", "9) left"), "M"), changes(text, "M"));
+    // A comma before the next instruction, or a label with no unit, isn't one.
+    for (const next of [", front: k25 (26, 26, 28, 28), back: done", ", back k25 (26, 26, 28, 28), front done", ", back loop"]) {
+        assert.deepEqual(changes(`${BEACH_SIZES}Next round: k8 (8, 8, 9, 9)${next}. Shape neckline`, "M"), [], next);
+    }
 });
 
 test("in a list with no total, a part none of in this size stays none", () => {
