@@ -1,6 +1,6 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import type { Gauge, YokeResult } from "../types.js";
-import { readCardigan, readMarkedYoke, readPanelYoke } from "../patterns/yoke.js";
+import { readCardigan, readSharedYoke } from "../patterns/yoke.js";
 import { readSetupRaglan } from "../patterns/setupRaglan.js";
 import { readMeasuredRaglan } from "../patterns/measuredRaglan.js";
 import { readShortRowRaglan } from "../patterns/shortRowRaglan.js";
@@ -14,8 +14,7 @@ import { readChartYoke } from "../patterns/chartYoke.js";
 // features while the existing pattern fallback chain remains available.
 export function readTopDownYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     const sized = context.resolved
-        ? readMarkedYoke(context, pattern, knitter)
-            ?? readPanelYoke(context, pattern, knitter)
+        ? readSharedYoke(context, pattern, knitter)
             ?? readVNeckYoke(context, pattern, knitter)
             ?? readSetupRaglan(context, pattern, knitter)
             ?? readSlitHemRaglan(context, pattern, knitter)
