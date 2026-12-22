@@ -501,15 +501,19 @@ test("the same stitches grouped another way keep each part where the list before
 });
 
 test("a list with no total that may be cut short is left alone", () => {
-    // Metropolis: a stray comma before "left sleeve" ends the list after the
-    // front, and Kumulus misprints the front's "sts" as "m". Read as they
-    // stand, the right sleeve and front would change and the rest wouldn't.
-    const comma = `${BEACH_SIZES}Next round: k8 (8, 8, 9, 9) right sleeve stitches, pm, k25 (26, 26, 28, 28) front stitches, pm, k8 (8, 8, 9, 9), left sleeve stitches, pm, k25 (26, 26, 28, 28) back stitches. Shape neckline`;
-    assert.deepEqual(changes(comma, "M"), []);
+    // Kumulus misprints the front's "sts" as "m", which ends the list there.
+    // Read as it stands, the left sleeve and front would change and the rest wouldn't.
     const misprint = `${BEACH_SIZES}Distribution: 1 raglan st, 80 (80, 84, 84, 86) sts (left sleeve), 1 raglan st, 110 (110, 116, 116, 116) sts (back), 1 raglan st, 110 (110, 116, 116, 116) m (front). Work`;
     assert.deepEqual(changes(misprint, "M"), []);
-    // Precondition: with the comma gone, the same list is read.
-    assert.notDeepEqual(changes(comma.replace("9), left", "9) left"), "M"), []);
+});
+
+test("a comma after a part's size list doesn't end the list", () => {
+    // Metropolis: "k8 (...), left sleeve stitches". The parts are in size lists for every size.
+    const list = "k8 (8, 8, 9, 9) right sleeve stitches, pm, k25 (26, 26, 28, 28) front stitches, pm, k8 (8, 8, 9, 9), left sleeve stitches, pm, k25 (26, 26, 28, 28) back stitches.";
+    const text = `${BEACH_SIZES}Next round: ${list} Shape neckline`;
+    assert.equal(changes(text, "M").length, 4);
+    // The same list with the comma gone reads the same way.
+    assert.deepEqual(changes(text.replace("9), left", "9) left"), "M"), changes(text, "M"));
 });
 
 test("in a list with no total, a part none of in this size stays none", () => {
