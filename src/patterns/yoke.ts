@@ -4,7 +4,7 @@ import { readCollarYoke } from "./collarYoke.js";
 import { readFlatVest } from "./flatVest.js";
 import { readHatCrown } from "./hatCrown.js";
 import { readMeasuredRaglan } from "./measuredRaglan.js";
-import { FEWEST_PLAIN_ROUNDS, Placements, plainRoundsToAdd, readPhrase, result, type Gauge, type Printed, type YokeResult } from "./placements.js";
+import { FEWEST_PLAIN_ROUNDS, Placements, plainRoundsToAdd, readPhrase, result, type Gauge, type Printed, type YokeNote, type YokeResult } from "./placements.js";
 import { ordinal, rescaleCount } from "../rules/rescale.js";
 import { readRibRaglan } from "./ribRaglan.js";
 import { readSetupRaglan } from "./setupRaglan.js";
@@ -109,8 +109,34 @@ export function plainRoundsToSkip(rows: number, newRows: number, repeats: number
     return best;
 }
 
+// A yoke as one wording prints it: the numbers it gives, the fewest stitches a
+// sleeve can start on, and where each printed number goes. `place` returns null
+// if a printed number isn't what the arithmetic says it should be.
+interface YokeReading {
+    yoke: Yoke;
+    smallestSleeve: number;
+    place: (p: Placements, fresh: Yoke, pattern: Gauge, knitter: Gauge) => { pairs: Array<[number, number]>; notes?: YokeNote[]; settled?: YokeResult["settled"] } | null;
+}
+
+// Each wording reads its own phrases. They share the yoke arithmetic and the
+// rescaling, so a new wording is one more entry here.
+const YOKE_WORDINGS = [markedWording, panelWording];
+
+export function readSharedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
+    for (const wording of YOKE_WORDINGS) {
+        const reading = wording(context);
+        if (!reading) continue;
+        const fresh = rescaleYoke(reading.yoke, pattern, knitter, reading.smallestSleeve);
+        const p = new Placements();
+        const placed = fresh && reading.place(p, fresh, pattern, knitter);
+        const found = placed && result(p, placed.pairs, placed.notes);
+        if (found) return placed.settled ? { ...found, settled: placed.settled } : found;
+    }
+    return null;
+}
+
 // Step by Step: "k 11 (13, 15), place marker, k2, place marker, k 6 (4, 2), ..."
-export function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
+function markedWording(context: MatchContext): YokeReading | null {
     const gap = ",? place marker, k2, place marker, k";
     const [setup] = readPhrase(context, `k#${gap}#${gap}#${gap}#${gap}#to end`);
     const [castOn] = readPhrase(context, "cast on#stitches");
@@ -128,46 +154,48 @@ export function readMarkedYoke(context: MatchContext, pattern: Gauge, knitter: G
 
     const seam = 8;
     const yoke = build(setup[1]!.value, setup[2]!.value, plain[0]!.value, seam, underarms[0][0]!.value);
-    const fresh = rescaleYoke(yoke, pattern, knitter);
-    if (!fresh || fresh.frontStart % 2 || yoke.frontStart % 2) return null;
-
-    const p = new Placements();
-    p.add(castOn[0], yoke.start, fresh.start);
-    [0, 4].forEach(i => p.add(setup[i], yoke.frontStart / 2, fresh.frontStart / 2));
-    [1, 3].forEach(i => p.add(setup[i], yoke.sleeveStart, fresh.sleeveStart));
-    p.add(setup[2], yoke.frontStart, fresh.frontStart);
-    // With the short-row neck, its own increase rows replace some rounds.
-    const repeats = everyRepeat.map(([repeat]) => fresh.rounds - (yoke.rounds - repeat!.value));
-    everyRepeat.forEach(([repeat], i) => p.add(repeat, repeat!.value, repeats[i]!));
-    const skip = plainRoundsToSkip(2 * yoke.rounds, 2 * fresh.rounds, repeats, pattern, knitter);
-    p.add(plain[1], 2 * yoke.rounds, 2 * fresh.rounds - (skip?.skipped[0] ?? 0));
-    p.add(total[0], yoke.total, fresh.total);
-    for (const [sleeve] of held) p.add(sleeve, yoke.sleeve, fresh.sleeve);
-    for (const [underarm] of underarms) p.add(underarm, yoke.underarm, fresh.underarm);
-    p.add(body[0], yoke.body, fresh.body);
-    p.add(transfer[0], yoke.sleeve, fresh.sleeve);
-    p.add(pickUp[0], yoke.underarm, fresh.underarm);
-    const sleeve = rescaleSleeve(yoke.arm, fresh.arm, decreases[0]!.value, every[0]!.value, pattern, knitter);
-    p.add(every[0], every[0]!.value, sleeve.every);
-    p.add(decreases[0], decreases[0]!.value, sleeve.decreases);
-    // FLAX needs no note either way: it says to work on until the yoke measures
-    // enough, and its increases don't go past that depth.
-    const plainRounds = plainRoundsToAdd(2 * yoke.rounds, 2 * fresh.rounds, pattern, knitter);
-    const notes = plainRounds ? [{ offset: total[0]!.offset, text: `+ ${plainRounds} plain rounds before dividing` }]
-        : skip ? everyRepeat.map(([repeat]) => ({ offset: repeat!.offset, text: `skip round 2 every ${ordinal(skip.every)} time` }))
-        : [];
-    const found = result(p, [[yoke.start, fresh.start], [yoke.total, fresh.total], [yoke.body, fresh.body], [yoke.sleeve, fresh.sleeve]], notes);
-    // Every row of the short-row neck is an increase row, so rows 1-2 and each
-    // repeat of rows 3-4 stand in for a round. They were taken off the rounds
-    // after them, so they're worked as often as before.
-    const [shortRows] = readPhrase(context, "work rows 3-4 a total of#times");
-    const isCounted = shortRows && everyRepeat.some(([repeat]) => yoke.rounds - repeat!.value === 1 + shortRows[0]!.value);
-    return found && isCounted ? { ...found, settled: [{ start: shortRows[0]!.offset, end: shortRows[0]!.offset + String(shortRows[0]!.value).length }] } : found;
+    return { yoke, smallestSleeve: 1, place: (p, fresh, pattern, knitter) => {
+        if (fresh.frontStart % 2 || yoke.frontStart % 2) return null;
+        p.add(castOn[0], yoke.start, fresh.start);
+        [0, 4].forEach(i => p.add(setup[i], yoke.frontStart / 2, fresh.frontStart / 2));
+        [1, 3].forEach(i => p.add(setup[i], yoke.sleeveStart, fresh.sleeveStart));
+        p.add(setup[2], yoke.frontStart, fresh.frontStart);
+        // With the short-row neck, its own increase rows replace some rounds.
+        const repeats = everyRepeat.map(([repeat]) => fresh.rounds - (yoke.rounds - repeat!.value));
+        everyRepeat.forEach(([repeat], i) => p.add(repeat, repeat!.value, repeats[i]!));
+        const skip = plainRoundsToSkip(2 * yoke.rounds, 2 * fresh.rounds, repeats, pattern, knitter);
+        p.add(plain[1], 2 * yoke.rounds, 2 * fresh.rounds - (skip?.skipped[0] ?? 0));
+        p.add(total[0], yoke.total, fresh.total);
+        for (const [sleeve] of held) p.add(sleeve, yoke.sleeve, fresh.sleeve);
+        for (const [underarm] of underarms) p.add(underarm, yoke.underarm, fresh.underarm);
+        p.add(body[0], yoke.body, fresh.body);
+        p.add(transfer[0], yoke.sleeve, fresh.sleeve);
+        p.add(pickUp[0], yoke.underarm, fresh.underarm);
+        const sleeve = rescaleSleeve(yoke.arm, fresh.arm, decreases[0]!.value, every[0]!.value, pattern, knitter);
+        p.add(every[0], every[0]!.value, sleeve.every);
+        p.add(decreases[0], decreases[0]!.value, sleeve.decreases);
+        // FLAX needs no note either way: it says to work on until the yoke measures
+        // enough, and its increases don't go past that depth.
+        const plainRounds = plainRoundsToAdd(2 * yoke.rounds, 2 * fresh.rounds, pattern, knitter);
+        const notes = plainRounds ? [{ offset: total[0]!.offset, text: `+ ${plainRounds} plain rounds before dividing` }]
+            : skip ? everyRepeat.map(([repeat]) => ({ offset: repeat!.offset, text: `skip round 2 every ${ordinal(skip.every)} time` }))
+            : [];
+        // Every row of the short-row neck is an increase row, so rows 1-2 and each
+        // repeat of rows 3-4 stand in for a round. They were taken off the rounds
+        // after them, so they're worked as often as before.
+        const [shortRows] = readPhrase(context, "work rows 3-4 a total of#times");
+        const isCounted = shortRows && everyRepeat.some(([repeat]) => yoke.rounds - repeat!.value === 1 + shortRows[0]!.value);
+        return {
+            pairs: [[yoke.start, fresh.start], [yoke.total, fresh.total], [yoke.body, fresh.body], [yoke.sleeve, fresh.sleeve]],
+            notes,
+            settled: isCounted ? [{ start: shortRows[0]!.offset, end: shortRows[0]!.offset + String(shortRows[0]!.value).length }] : undefined,
+        };
+    } };
 }
 
 // FLAX: "[k2, p8 (8, 10), k2, PM, k22 (26, 28), PM] twice", with a purled panel
 // down the middle of each sleeve.
-export function readPanelYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
+function panelWording(context: MatchContext): YokeReading | null {
     const [setup] = readPhrase(context, String.raw`\[k2, p#, k2, PM, k#, PM\] twice`);
     const [castOn] = readPhrase(context, "cast on#sts, place BOR");
     const [increase] = readPhrase(context, String.raw`knit increasing#sts evenly spaced\. \[#sts\]`);
@@ -183,40 +211,39 @@ export function readPanelYoke(context: MatchContext, pattern: Gauge, knitter: Ga
 
     const edges = 4;
     const yoke = build(setup[0]!.value + edges, setup[1]!.value, rounds[0]!.value, 0, underarm[0]!.value);
-    const fresh = rescaleYoke(yoke, pattern, knitter, edges + 2);
-    if (!fresh) return null;
-    const newCastOn = rescaleCount(pattern.sts, knitter.sts, castOn[0]!.value, 2, "neckline", "stitches");
+    return { yoke, smallestSleeve: edges + 2, place: (p, fresh, pattern, knitter) => {
+        const newCastOn = rescaleCount(pattern.sts, knitter.sts, castOn[0]!.value, 2, "neckline", "stitches");
 
-    const p = new Placements();
-    const castOns = [castOn, ...readPhrase(context, "cast-on, this is#sts")];
-    for (const [printed] of castOns) p.add(printed, yoke.start - increase[0]!.value, newCastOn);
-    p.add(increase[0], yoke.start - castOn[0]!.value, fresh.start - newCastOn);
-    p.add(increase[1], yoke.start, fresh.start);
-    for (const [panel] of [setup, ...readPhrase(context, "the central#sts purled")]) p.add(panel, yoke.sleeveStart - edges, fresh.sleeveStart - edges);
-    p.add(setup[1], yoke.frontStart, fresh.frontStart);
-    const roundValues = (y: Yoke) => [y.rounds, 2 * y.rounds, y.total, y.sleeve, y.front];
-    roundValues(yoke).forEach((value, i) => p.add(rounds[i], value, roundValues(fresh)[i]!));
-    for (const [sleeve] of [...held, heldBack]) p.add(sleeve, yoke.sleeve, fresh.sleeve);
-    p.add(underarm[0], yoke.underarm, fresh.underarm);
-    p.add(front[0], yoke.front, fresh.front);
-    p.add(body[0], yoke.body, fresh.body);
-    for (const [pickUp] of pickUps) p.add(pickUp, yoke.underarm / 2, fresh.underarm / 2);
-    p.add(arm[0], yoke.arm, fresh.arm);
+        const castOns = [castOn, ...readPhrase(context, "cast-on, this is#sts")];
+        for (const [printed] of castOns) p.add(printed, yoke.start - increase[0]!.value, newCastOn);
+        p.add(increase[0], yoke.start - castOn[0]!.value, fresh.start - newCastOn);
+        p.add(increase[1], yoke.start, fresh.start);
+        for (const [panel] of [setup, ...readPhrase(context, "the central#sts purled")]) p.add(panel, yoke.sleeveStart - edges, fresh.sleeveStart - edges);
+        p.add(setup[1], yoke.frontStart, fresh.frontStart);
+        const roundValues = (y: Yoke) => [y.rounds, 2 * y.rounds, y.total, y.sleeve, y.front];
+        roundValues(yoke).forEach((value, i) => p.add(rounds[i], value, roundValues(fresh)[i]!));
+        for (const [sleeve] of [...held, heldBack]) p.add(sleeve, yoke.sleeve, fresh.sleeve);
+        p.add(underarm[0], yoke.underarm, fresh.underarm);
+        p.add(front[0], yoke.front, fresh.front);
+        p.add(body[0], yoke.body, fresh.body);
+        for (const [pickUp] of pickUps) p.add(pickUp, yoke.underarm / 2, fresh.underarm / 2);
+        p.add(arm[0], yoke.arm, fresh.arm);
 
-    const cuffs: Array<[number, number]> = [];
-    for (const [even, every, times, cuff] of readPhrase(context, String.raw`work#rounds even\. work these#rounds a total of#times\. \[#sts\]`)) {
-        const sleeve = rescaleSleeve(yoke.arm, fresh.arm, times!.value, every!.value, pattern, knitter);
-        p.add(even, every!.value - 1, sleeve.every - 1);
-        p.add(every, every!.value, sleeve.every);
-        p.add(times, times!.value, sleeve.decreases);
-        p.add(cuff, yoke.arm - 2 * times!.value, sleeve.cuff);
-        cuffs.push([cuff!.value, sleeve.cuff]);
-    }
-    placeBackNeck(context, yoke, fresh, pattern, knitter, p);
-    return result(p, [
-        [castOn[0]!.value, newCastOn], [yoke.start, fresh.start], [yoke.total, fresh.total], [yoke.sleeve, fresh.sleeve],
-        [yoke.body, fresh.body], [yoke.arm, fresh.arm], ...cuffs,
-    ]);
+        const cuffs: Array<[number, number]> = [];
+        for (const [even, every, times, cuff] of readPhrase(context, String.raw`work#rounds even\. work these#rounds a total of#times\. \[#sts\]`)) {
+            const sleeve = rescaleSleeve(yoke.arm, fresh.arm, times!.value, every!.value, pattern, knitter);
+            p.add(even, every!.value - 1, sleeve.every - 1);
+            p.add(every, every!.value, sleeve.every);
+            p.add(times, times!.value, sleeve.decreases);
+            p.add(cuff, yoke.arm - 2 * times!.value, sleeve.cuff);
+            cuffs.push([cuff!.value, sleeve.cuff]);
+        }
+        placeBackNeck(context, yoke, fresh, pattern, knitter, p);
+        return { pairs: [
+            [castOn[0]!.value, newCastOn], [yoke.start, fresh.start], [yoke.total, fresh.total], [yoke.sleeve, fresh.sleeve],
+            [yoke.body, fresh.body], [yoke.arm, fresh.arm], ...cuffs,
+        ] };
+    } };
 }
 
 // Optional short rows either side of the middle of the back, each turning five
@@ -437,5 +464,5 @@ function findSized(context: MatchContext, counts: number[], pattern: Gauge, knit
     const size = context.resolved ?? sizeFromCounts(context, counts);
     if (!size) return null;
     const sized = { ...context, resolved: { ...context.resolved, ...size } as MatchContext["resolved"] };
-    return readMarkedYoke(sized, pattern, knitter) ?? readPanelYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter) ?? readSplitBody(sized, pattern, knitter) ?? readCollarYoke(sized, pattern, knitter) ?? readRibRaglan(sized, pattern, knitter) ?? readChartYoke(sized, pattern, knitter) ?? readShortRowRaglan(sized, pattern, knitter) ?? readFlatVest(sized, pattern, knitter) ?? readVNeckTank(sized, pattern, knitter) ?? readSetupRaglan(sized, pattern, knitter) ?? readSlitHemRaglan(sized, pattern, knitter);
+    return readSharedYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter) ?? readSplitBody(sized, pattern, knitter) ?? readCollarYoke(sized, pattern, knitter) ?? readRibRaglan(sized, pattern, knitter) ?? readChartYoke(sized, pattern, knitter) ?? readShortRowRaglan(sized, pattern, knitter) ?? readFlatVest(sized, pattern, knitter) ?? readVNeckTank(sized, pattern, knitter) ?? readSetupRaglan(sized, pattern, knitter) ?? readSlitHemRaglan(sized, pattern, knitter);
 }
