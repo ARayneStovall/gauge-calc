@@ -321,8 +321,9 @@ function raglanWording(context: MatchContext): YokeReading | null {
                         // The spacing stays if the stitches still fit it, or moves by
                         // the least that lets the last gap be no longer than the rest.
                         // If the cast-on and the count are unchanged, so is what's printed.
-                        let newBetween = castOn === cast.castOn.value && newTimes === times.value ? between.value : 0;
-                        for (let gap = 1; !newBetween && gap <= castOn; gap++) {
+                        const unchanged = castOn === cast.castOn.value && newTimes === times.value;
+                        let newBetween = unchanged ? between.value : 0;
+                        for (let gap = 1; !unchanged && gap <= castOn; gap++) {
                             const left = castOn - gap * newTimes;
                             if (left < 0 || left > gap) continue;
                             if (!newBetween || Math.abs(gap - between.value) < Math.abs(newBetween - between.value)) newBetween = gap;

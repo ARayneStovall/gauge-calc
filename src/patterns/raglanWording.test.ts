@@ -265,6 +265,28 @@ test("increases whose last stretch is longer than the rest stay as printed at th
     assert.deepEqual(found.placed.filter(p => p.to !== p.from && [5, 12, 16].includes(p.from) && text.slice(0, p.offset).includes("K 5")).map(p => [p.from, p.to]), []);
 });
 
+test("when the increases move, the gap stays as near the printed one as the stitches allow", () => {
+    // Cast on 84 is a gap of 18 four times, then 12 to end: 88 stitches to start. At
+    // other gauges the cast-on changes, and several gaps may fit it.
+    const text = PLAIN.replace("Cast on 70 (76,", "Cast on 70 (84,").replace("[80", "K -- (18, 18), m1L, rep from * -- (4, 4) times, K -- (12, 12) to end of round. [80");
+    const before = text.indexOf("[80");
+    let several = 0;
+    for (const sts of [16, 17, 18, 19, 20, 21, 22, 24, 26, 28, 30]) {
+        const found = yoke(text, PATTERN_GAUGE, { sts, rows: 28 });
+        if (!found) continue;
+        const early = found.placed.filter(p => p.offset < before);
+        const castOn = early.find(p => p.from === 84)?.to;
+        const gap = early.find(p => p.from === 18)?.to;
+        const times = early.find(p => p.from === 4)?.to;
+        if (castOn === undefined || gap === undefined || times === undefined) continue;
+        const fits = Array.from({ length: castOn }, (_, i) => i + 1).filter(g => castOn - g * times >= 0 && castOn - g * times <= g);
+        if (fits.length > 1) several++;
+        assert.ok(fits.includes(gap), `gauge ${sts}: gap ${gap} not in ${fits}`);
+        assert.equal(Math.abs(gap - 18), Math.min(...fits.map(g => Math.abs(g - 18))), `gauge ${sts}: gap ${gap} of ${fits}`);
+    }
+    assert.ok(several > 0, "no gauge had more than one gap that fits");
+});
+
 test("increases that don't make the start from the cast-on are left alone", () => {
     const text = PLAIN.replace("[80", EVEN_WORDINGS[0]!.replace("(12, 14)", "(13, 14)") + "[80");
     const found = yoke(text, PATTERN_GAUGE, { sts: 22, rows: 30 })!;
