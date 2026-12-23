@@ -1,8 +1,8 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { findInText, pick, Placements, result, type Gauge, type Printed, type TextRange, type YokeResult } from "./placements.js";
 
-// Raglans knit from the neck down whose first round sets up the parts, like
-// Summer Lotus: two back halves, two sleeves and the front, with a raglan stitch
+// Raglans knit from the neck down whose first round sets up the parts: two back
+// halves, two sleeves and the front, with a raglan stitch
 // between each. Every increase round adds one stitch to each back half and two
 // to each sleeve and to the front. At the division the raglan stitches join the
 // body, and each underarm is cast on and later picked up for the sleeve. Lengths

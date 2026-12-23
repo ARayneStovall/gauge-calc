@@ -1,7 +1,7 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { findInText, pick, Placements, result, type Gauge, type Printed, type TextRange, type YokeNote, type YokeResult } from "./placements.js";
 
-// Round yokes worked from a chart, like Lavender Field: cast on, increase to
+// Round yokes worked from a chart: cast on, increase to
 // whole repeats of the chart, work it, increase again, then split into body and
 // sleeves. The chart is a picture, so it can't be changed, only worked a
 // different number of times. The two increase rounds are written out for each

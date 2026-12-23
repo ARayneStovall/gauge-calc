@@ -175,7 +175,7 @@ export function buildHeelTargets(sections: WorkingSection[], index: number, patt
         if (!original || !replacement || !isPrinted(original.pickup, "heel_pickup")) continue;
         // Besides the pick-up count itself, either the total or both halves
         // of the round have to agree. The total alone isn't required, since
-        // printed totals can be wrong: Atherley's two largest sizes say 86
+        // printed totals can be wrong: one sock's two largest sizes say 86
         // and 90 where their own parts add up to 90 and 94.
         const halvesAgree = isPrinted(original.round_start_to_instep, "heel_stitches") && isPrinted(original.instep_to_round_end, "heel_stitches");
         if (!isPrinted(original.total, "heel_stitches") && !halvesAgree) continue;

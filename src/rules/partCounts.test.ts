@@ -18,7 +18,7 @@ function changes(text: string, size = "", sections: any[] = [], ranges = new Map
 }
 
 test("a total split into parts is split the same way at the new gauge", () => {
-    // Pleione: "each" after a number ends it, and raglan lines stay as printed.
+    // A sample pattern: "each" after a number ends it, and raglan lines stay as printed.
     const text = "Work rows 1 to 4 a total of 16 times. Fronts : 50 sts each Back : 102 sts Sleeves : 68 sts each Raglan : 3 sts each, 12 total Total : 350 sts Joining";
     const lists = findPartLists(contextFor(text), [], new Map(), pattern, knitter);
     assert.equal(lists.length, 1);
@@ -36,7 +36,7 @@ test("a capital Each starts the next part", () => {
 });
 
 test("parts in a set-up round add up to their section's count", () => {
-    // Laura: no total printed, so the parts have to make the section's own count.
+    // A sample pattern: no total printed, so the parts have to make the section's own count.
     const text = "Set-up Round: K20 sts (Back), PM, K4 sts (Sleeve), PM, K40 sts (Front), PM, K4 sts (Sleeve), PM, K20 sts (Back). SHORT ROWS";
     const sections = [{ name: "MOCK NECK", stitch_count: 88 }];
     const ranges = new Map([[0, { start: 0, end: text.length }]]);
@@ -56,7 +56,7 @@ test("parts that don't add up are left alone", () => {
 });
 
 test("parts in pairs make an even total", () => {
-    // Laura's 120 would be 132 at this gauge, which two fronts and two backs can make.
+    // A sample pattern's 120 would be 132 at this gauge, which two fronts and two backs can make.
     const text = "(32 sts inc'd; 120 sts); 48 sts each Front/Back, 12 sts each sleeve. WORK RAGLAN";
     const sections = [{ name: "SHORT ROWS", stitch_count: 120 }];
     const ranges = new Map([[0, { start: 0, end: text.length }]]);
@@ -67,7 +67,7 @@ test("parts in pairs make an even total", () => {
 });
 
 test("later lists of the same parts grow by what the shaping adds", () => {
-    // Turtle Dove: 8 sts increased a row, 2 to each part.
+    // A sample cardigan: 8 sts increased a row, 2 to each part.
     const text = "[101 sts: 16 sts for each front, 17 sts for each sleeve, and 35 sts for back] Row 1: inc. Rep 4 times. [133 sts: 20 sts for each front, 21 sts for each sleeve, and 51 sts for back] Next";
     const lists = findPartLists(contextFor(text), [], new Map(), pattern, knitter);
     assert.equal(lists.length, 2);
@@ -338,13 +338,13 @@ test("only a total kept in the list's own section keeps the list", () => {
     assert.deepEqual(placedWith(text, sections(), new Map([[0, { start: 0, end: text.length }]]), new Set([text.indexOf("200")])), []);
 });
 
-// Turtle Dove, size 5 of 9.
+// A sample cardigan, size 5 of 9.
 const SIZES = "Sizes: 1 (2, 3, 4, 5) (6, 7, 8, 9). ";
 const LIST_137 = "[101 (115, 121, 133, 137) (141, 147, 149, 155) sts: 16 (18, 21, 23, 23) (24, 24, 24, 25) sts for each front, 17 (20, 19, 22, 23) (23, 25, 26, 28) sts for each sleeve, and 35 (39, 41, 43, 45) (47, 49, 49, 49) sts for back]";
 const LIST_145 = "[109 (123, 129, 141, 145) (149, 155, 157, 163) sts: 17 (19, 22, 24, 24) (25, 25, 25, 26) sts for each front, 19 (22, 21, 24, 25) (25, 27, 28, 30) sts for each sleeve, and 37 (41, 43, 45, 47) (49, 51, 51, 51) sts for back]";
 
 test("a page number before a list isn't one of its sizes", () => {
-    const text = `${SIZES}Turtle Dove Cardigan | Page 4 ${LIST_145} Continue`;
+    const text = `${SIZES}Sample Cardigan | Page 4 ${LIST_145} Continue`;
     const slots = findSizeListSlots(text);
     assert.equal(slots.get(text.indexOf("4 ["))?.length, undefined);
     assert.deepEqual(slots.get(text.indexOf("109")), { slot: 1, length: 9, listStart: text.indexOf("109"), listEnd: text.indexOf(") sts:") });
@@ -428,7 +428,7 @@ test("a total isn't carried across its section's shaping", () => {
     // Decreases from 149 to 137, given unsigned.
     const down = findPartLists(contextFor(text, "5"), yoke({ start_stitch_count: 149, stitches_per_event: 2, event_count: 6 }), ranges, pattern, knitter);
     assert.equal(down[1]!.newTotal, 160);
-    // Shaping before them (Turtle Dove's 101 to 125) isn't.
+    // Shaping before them (a sample cardigan's 101 to 125) isn't.
     const outside = findPartLists(contextFor(text, "5"), yoke({ start_stitch_count: 101, stitches_per_event: 8, event_count: 3 }), ranges, pattern, knitter);
     assert.equal(outside[1]!.newTotal, outside[0]!.newTotal + 8);
 });
@@ -471,7 +471,7 @@ test("a total isn't carried past a list between with no total of its own", () =>
 const BEACH_SIZES = "Sizes: XS (S, M, L, XL). ";
 
 test("a list with no total is read when its parts are in size lists", () => {
-    // On the Beach: a status line after the yoke increases, with no total and
+    // A sample pattern: a status line after the yoke increases, with no total and
     // no count of the parse's. 78 + 2 x 44 + 78 = 244 is 268 at this gauge.
     const text = `${BEACH_SIZES}Rep last 2 rounds 2 (3, 3, 4, 5) more times. [62 (70, 78, 86, 92) sts (front), 42 (44, 44, 46, 48) sts (each sleeve), 62 (70, 78, 86, 92) sts (back)] Separating sleeves and body`;
     assert.deepEqual(changes(text, "M"), ["78>86", "44>48", "78>86"]);
@@ -487,7 +487,7 @@ test("in a list with no total, parts the same in every size stay and only the re
 });
 
 test("the same stitches grouped another way keep each part where the list before put it", () => {
-    // Rosie at its own gauge, 21 to 23 sts: marking a raglan stitch at each
+    // A sample pattern at its own gauge, 21 to 23 sts: marking a raglan stitch at each
     // edge of the back and front takes 2 from each, and the sleeves stay.
     // Split afresh, the second list would be 108 and 52, which a knitter
     // with 111 and 51 on the needles can't get to by marking stitches.
@@ -501,14 +501,14 @@ test("the same stitches grouped another way keep each part where the list before
 });
 
 test("a list with no total that may be cut short is left alone", () => {
-    // Kumulus misprints the front's "sts" as "m", which ends the list there.
+    // A sample pattern misprints the front's "sts" as "m", which ends the list there.
     // Read as it stands, the left sleeve and front would change and the rest wouldn't.
     const misprint = `${BEACH_SIZES}Distribution: 1 raglan st, 80 (80, 84, 84, 86) sts (left sleeve), 1 raglan st, 110 (110, 116, 116, 116) sts (back), 1 raglan st, 110 (110, 116, 116, 116) m (front). Work`;
     assert.deepEqual(changes(misprint, "M"), []);
 });
 
 test("a comma after a part's size list doesn't end the list", () => {
-    // Metropolis: "k8 (...), left sleeve stitches". The parts are in size lists for every size.
+    // A sample sweater: "k8 (...), left sleeve stitches". The parts are in size lists for every size.
     const list = "k8 (8, 8, 9, 9) right sleeve stitches, pm, k25 (26, 26, 28, 28) front stitches, pm, k8 (8, 8, 9, 9), left sleeve stitches, pm, k25 (26, 26, 28, 28) back stitches.";
     const text = `${BEACH_SIZES}Next round: ${list} Shape neckline`;
     assert.equal(changes(text, "M").length, 4);

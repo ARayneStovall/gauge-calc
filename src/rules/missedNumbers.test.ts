@@ -24,7 +24,7 @@ function find(text: string, { resolved = EIGHT as ResolvedSize | null, stamped =
 }
 const brief = (missed: ReturnType<typeof find>) => missed!.map(({ original, kind, suggestion }) => [original, kind, suggestion]);
 
-// Umber Cloud, shortened.
+// A slit-hem raglan, shortened.
 const UMBER = "COLLAR CO 88 (92) 96 (100) 100 (104) 104 (108) sts. YOKE "
     + "Short row 1 (increase round): M1R, PM, SM, k3, PM, M1L, k11 (12) 13 (14) 14 (15) 15 (16), M1R, PM, k1, turn. 8 sts increased. "
     + "Short row 2: Slip first stitch and create Double stitch, p1, SM, p13 (14) 15 (16) 16 (17) 17 (18), SM, p2, turn. "
@@ -241,18 +241,18 @@ test("a number outside any size list gets the words around it", () => {
 });
 
 test("web addresses and page headers before a number are left out", () => {
-    const text = "Nadir | www.example.ca PETTY HARBOUR Cast on 56 stitches. Then https://youtu.be/abc You will now have a total of 188 sts.";
+    const text = "Nadir | www.example.ca EXAMPLE SOCK Cast on 56 stitches. Then https://youtu.be/abc You will now have a total of 188 sts.";
     const words = wordsAround({ patternText: text, slots: findSizeListSlots(text), resolved: null });
     const first = words(text.indexOf("56"), "56");
-    assert.equal(first.text.slice(0, first.textIndex), "PETTY HARBOUR Cast on ");
+    assert.equal(first.text.slice(0, first.textIndex), "EXAMPLE SOCK Cast on ");
     const second = words(text.indexOf("188"), "188");
     assert.equal(second.text.slice(0, second.textIndex), "You will now have a total of ");
 });
 
 test("a missed number's words leave out page headers and links too", () => {
-    const text = "Nadir | www.example.ca PETTY HARBOUR Cast on 56 (56) 56 (56) 56 (56) 56 (56) stitches.";
+    const text = "Nadir | www.example.ca EXAMPLE SOCK Cast on 56 (56) 56 (56) 56 (56) 56 (56) stitches.";
     const [missed] = find(text)!;
-    assert.equal(missed!.text.slice(0, missed!.textIndex), "PETTY HARBOUR Cast on ");
+    assert.equal(missed!.text.slice(0, missed!.textIndex), "EXAMPLE SOCK Cast on ");
 });
 
 test("a rough count is given only in a part with no stitch repeat", () => {

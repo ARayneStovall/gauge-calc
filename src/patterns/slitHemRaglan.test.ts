@@ -1,5 +1,5 @@
 // Raglans from a ribbed collar down with short rows at the back neck and split
-// hems, like Umber Cloud. Run with `npm test`.
+// hems. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument, StandardFonts } from "pdf-lib";
@@ -9,7 +9,7 @@ import type { Gauge } from "./placements.js";
 import { rescaleSlitHemRaglan, slitHemCounts, type SlitHemRaglan } from "./slitHemRaglan.js";
 import { findYoke } from "./yoke.js";
 
-// Umber Cloud, from the collar to the cuff.
+// A slit-hem raglan, from the collar to the cuff.
 const TEXT = [
     "SIZE 1 (2) 3 (4) 5 (6) 7 (8) MEASUREMENTS Chest circumference: 113 (120) 127 (134.5) 143 (150) 158.5 (165.5) cm / 45.25 (48) 50.75 (53.75) 57.25 (60) 63.50 (66.25) inches.",
     "COLLAR The collar is worked in rounds using 5 mm / US 8 needles. CO 88 (92) 96 (100) 100 (104) 104 (108) sts. Work in rib stitch pattern as follows: Round 1:",
@@ -31,7 +31,7 @@ const TEXT = [
     "In every even round, knit all stitches and slip the markers. Continue in this way until the yoke is complete. The stitch distribution:",
     "front – 67 (70) 73 (76) 78 (81) 83 (86) sts, 3 raglan sts, left sleeve – 51 (54) 57 (60) 62 (65) 67 (70) sts, 3 raglan sts, back – 67 (70) 73 (76) 78 (81) 83 (86) sts, 3 raglan sts, right sleeve – 51 (54) 57 (60) 62 (65) 67 (70) sts, 3 raglan sts.",
     "BODY The body is worked in rounds using 5 mm / US 8 needles. Place one closed stitch marker at the middle of the left armpit to mark the beginning and end of the round.",
-    "In the first body Umber Cloud - Sweater | No. 2591-254-3582 | © Hobbii 2026 |  hobbii-pattern-sku:2591-254-3582 Powered by TCPDF (www.tcpdf.org) round:",
+    "In the first body Example Pattern - Top | No. 1000-000-0000 | © Hobbii 2026 |  hobbii-pattern-sku:1000-000-0000 Powered by TCPDF (www.tcpdf.org) round:",
     "work in knit stitches, place 51 (54) 57 (60) 62 (65) 67 (70) sleeve stitches on a strand of contrasting yarn on both sides, include the raglan stitches into the body, CO 6 (8) 10 (12) 16 (18) 22 (24) sts under each sleeve.",
     "Work in knit stitches straight until 42 (44) 46 (48) 50 (52) 54 (56) rounds have been completed, counting from the first body round. Video how to work Body first round:",
     "https://youtu.be/nhw1AgVHDic You will now have a total of 158 (168) 178 (188) 200 (210) 222 (232) sts on your needles.",
@@ -48,8 +48,8 @@ const TEXT = [
     "SLEEVES The sleeve is worked in rounds using 5 mm / US 8 needles.",
     "Place 51 (54) 57 (60) 62 (65) 67 (70) sleeve stitches from the holder onto the needle and pick up the same 6 (8) 10 (12) 16 (18) 22 (24) stitches that were cast on under the sleeve.",
     "Place a marker between these stitches to mark the beginning and end of the round. Video of Sleeve first round beginning:",
-    "https://youtu.be/4F_5N3YNHeU Umber Cloud - Sweater | No.",
-    "2591-254-3582 | © Hobbii 2026 |  hobbii-pattern-sku:2591-254-3582 Powered by TCPDF (www.tcpdf.org) Video of Sleeve first round end:",
+    "https://youtu.be/4F_5N3YNHeU Example Pattern - Top | No.",
+    "1000-000-0000 | © Hobbii 2026 |  hobbii-pattern-sku:1000-000-0000 Powered by TCPDF (www.tcpdf.org) Video of Sleeve first round end:",
     "https://youtu.be/enLaXgzWqYI You will now have a total of 57 (62) 67 (72) 78 (83) 89 (94) sts on your needles.",
     "Continue in knit stitches until 80 (82) 84 (86) 88 (90) 92 (94) rounds have been completed, counting from the first sleeve round.",
     "The sleeve should measure 35 (36) 37 (37) 38 (39) 40 (41) cm / 13.75 (14.25) 14.5 (14.5) 15 (15.25) 15.75 (16.25) inches Cuffs The cuff is worked in rounds using 5 mm / US 8 needles.",

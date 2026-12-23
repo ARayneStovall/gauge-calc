@@ -1,7 +1,7 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { findInText, pick, Placements, result, type Gauge, type Printed, type TextRange, type YokeResult } from "./placements.js";
 
-// Raglans knit from a ribbed collar down, like Umber Cloud: short rows raise the
+// Raglans knit from a ribbed collar down: short rows raise the
 // back neck, every odd round adds a stitch each side of four 3-stitch raglans,
 // and the body ends in a front and a back hem knit flat, with slits at the sides.
 // The first short row sets up each sleeve and the front; the yoke's rounds,

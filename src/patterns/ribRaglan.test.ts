@@ -6,7 +6,7 @@ import type { Gauge } from "./placements.js";
 import { rescaleRibRaglan, ribRaglanCounts, type RibRaglan } from "./ribRaglan.js";
 import { findYoke } from "./yoke.js";
 
-// Copper Crest, shortened.
+// A rib raglan, shortened.
 const THREES = "3 (3) 3 (3) 4 (4) 4 (4) times", FIVES = "5 (5) 5 (5) 6 (6) 6 (6) times", HELD = "70 (70) 78 (78) 90 (90) 98 (98)", PANEL = "78 (78) 86 (86) 98 (98) 106 (106)", UNDERARM = "6 (14) 14 (22) 22 (30) 30 (38)";
 const TEXT =
     "GAUGE 21 sts x 26 r = 10 x 10 cm / 4 x 4 inches in Rib stitch PATTERN COLLAR The collar is worked in rounds using 4 mm / US 6 needles in rib stitch pattern (k2, p2). CO 80 (80) 80 (80) 96 (96) 96 (96) sts. Video CO: https://youtu.be/7X4pY87fZaE " +
@@ -17,7 +17,7 @@ const TEXT =
     `Round 4: SM, k2, SM, [k2, p2] ${THREES}, k2, SM, k2, SM, [k2, p2] ${FIVES}, k2, SM, k2, SM, [k2, p2] ${THREES}, k2, SM, k2, SM, [k2, p2] ${FIVES}, k2, p1. ` +
     `Round 5 (increase round): M1R, SM, k2, SM, M1L, [k2, p2] ${THREES}, k2, M1R, SM, k2, SM, M1L, [k2, p2] ${FIVES}, k2, M1R, SM, k2, SM, M1L, [k2, p2] ${THREES}, k2, M1R, SM, k2, SM, M1L, [k2, p2] 6 (6) 6 (6) 7 (7) 7 (7) times. 8 sts increased. ` +
     "Continue in rib stitch pattern until 56 (56) 64 (64) 72 (72) 80 (80) rounds have been completed from Round 1. Increase with M1R and M1L in every odd round, adding 8 stitches in total per increase round. " +
-    `The stitch distribution: ${PANEL} sts on the front panel, 2 raglan sts, ${HELD} sts on the left sleeve, 2 raglan sts, ${PANEL} sts on the back panel, 2 raglan sts, and ${HELD} sts on the right sleeve, 2 raglan sts. Copper Crest - Sweater | No. 2591-254-1408 | © Hobbii 2026 |  hobbii-pattern-sku:2591-254-1408 ` +
+    `The stitch distribution: ${PANEL} sts on the front panel, 2 raglan sts, ${HELD} sts on the left sleeve, 2 raglan sts, ${PANEL} sts on the back panel, 2 raglan sts, and ${HELD} sts on the right sleeve, 2 raglan sts. Example Pattern - Top | No. 1000-000-0000 | © Hobbii 2026 |  hobbii-pattern-sku:1000-000-0000 ` +
     `BODY Round 1: Continue in established rib stitch pattern (k2, p2). Place ${HELD} sleeve sts on scrap yarn on both sides. Add the raglan sts to the body. CO ${UNDERARM} sts under each sleeve. ` +
     "The stitch distribution: 176 (192) 208 (224) 248 (264) 280 (296) sts. Work in rib stitch pattern straight until 66 (70) 74 (78) 82 (86) 90 (94) rounds have been completed, counting from Round 1. Cast off: Cut the yarn, leaving a tail 4 times longer than the body width. " +
     `SLEEVES The sleeve is worked in rounds using 4 mm / US 6 needles in rib stitch pattern (k2, p2). Place ${HELD} sleeve sts from the holder back onto the needle and pick up the same ${UNDERARM} sts that were CO under the sleeve. Please note that the sleeve will begin and end with p2. ` +

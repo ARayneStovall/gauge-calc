@@ -9,7 +9,7 @@ const check = (patternText: string, rows: number, multiple: number, position = 3
 });
 
 test("sizes that end at different points of the repeat rule it out", () => {
-    // Edinburgh, size S: 5 and 7 rows can't be 2-row repeats.
+    // The dog sweater, size S: 5 and 7 rows can't be 2-row repeats.
     const ribbing = "Back ribbing Work 5 (5) 6 (6) 7 (7) rows in rib (K1, P1)";
     assert.equal(check(ribbing, 6, 2), 1);
     assert.equal(check(ribbing, 6, 1), 1);
@@ -36,9 +36,9 @@ test("only lists of rows or repeats say how long the repeat is", () => {
     assert.equal(first("Place a marker after 24 (28, 30), then work the lace chart for 24 (32, 40) rounds", 24, 8), 8);
     assert.equal(first("Place a marker after 24 (28, 30), then work the lace chart", 24, 8), 8);
     assert.equal(first("Work 24 (28, 32) rounds of the chart", 24, 8), 4);
-    // Maddy counts repeats, not rows. A count of rows comes first.
+    // A split-body top counts repeats, not rows. A count of rows comes first.
     assert.equal(first("Repeat from row 9 to row 12 a total of 11 (12, 13) times", 11, 4), 1);
-    assert.equal(first("Repeat from round 5 to round 8 a total of 16 (17, 18) Maddy - Top | Hobbii 2026 times", 16, 4), 1);
+    assert.equal(first("Repeat from round 5 to round 8 a total of 16 (17, 18) Example Pattern - Top | Hobbii 2026 times", 16, 4), 1);
     assert.equal(first("Repeat 24 (25, 26) times. Work 24 (32, 40) rounds", 24, 8), 8);
 });
 
@@ -72,7 +72,7 @@ const repeats = (text: string, rows: number) => findSpelledRepeats(text, GAUGE, 
 });
 
 test("a spelled-out repeat agrees with the total beside it", () => {
-    // Broken Record, with the "ti" of "times" missing from its font.
+    // Sock C, with the "ti" of "times" missing from its font.
     const cuff = "Round 1: *k1, p1; repeat from * across round. Repeat Round 1 nineteen more \uFFFDmes (20 rounds total).";
     const leg = "Round 1: k2, *p1, k3; repeat from *. Round 2: Knit. Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total), or until";
     assert.deepEqual(repeats(cuff, 28), [[19, 11, 20, 12]]);

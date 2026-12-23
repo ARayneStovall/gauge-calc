@@ -58,7 +58,7 @@ test("size lists: slash-separated", () => {
 });
 
 test("size lists: slashes inside brackets", () => {
-    // Ananke and Pleione: two groups of sizes, slashes between the bracketed ones.
+    // Two sample patterns: two groups of sizes, slashes between the bracketed ones.
     assert.deepEqual(slotsOf("Hem CO 202 (242 / 242 / 282 / 282), 322 (362 / 402 / 402 / 442) sts"),
         ["202@1/10", "242@2/10", "242@3/10", "282@4/10", "282@5/10", "322@6/10", "362@7/10", "402@8/10", "402@9/10", "442@10/10"]);
     assert.deepEqual(slotsOf("CO 8 (6 / 7 / 9 / 12 / 11), 13 (15 / 15 / 17 / 17 / 21) sts, rm, k3").length, 12);
@@ -70,7 +70,7 @@ test("size lists: slashes inside brackets", () => {
     assert.deepEqual(slotsOf("measures 7 (7 1/2, 8, 8 1/2) inches"), ["7@1/3", "7@2/3", "1@3/3"]);
     assert.deepEqual(slotsOf("(6) 1/2 inch"), ["6@1/2", "1@2/2"]);
     assert.deepEqual(slotsOf("(6 / 7 / 8) sts, then 1/2 inch"), ["6@1/3", "7@2/3", "8@3/3"]);
-    // Dashes for sizes a line skips count toward the run (Ananke, Pleione).
+    // Dashes for sizes a line skips count toward the run (two sample patterns).
     assert.deepEqual(slotsOf("*k25 (- / 30 / - / 14), 40 (- / - / 67 / -), m1L*"), ["25@1/10", "30@3/10", "14@5/10", "40@6/10", "67@9/10"]);
     assert.equal(slotsOf("a total of 7 (5 / 5 / 5 / 3 / 2), 2 (2 / - / - / - / -) times").length, 8);
     // Two numbers with a spaced slash are prose or a fraction, not sizes.
@@ -195,7 +195,7 @@ test("findAcceptableNumberIndex returns the first acceptable occurrence in an it
 });
 
 test("a count's own unit decides between stitches and rows", () => {
-    // Broken Record's heel flap has 28 stitches and 28 rows.
+    // Sock C's heel flap has 28 stitches and 28 rows.
     const rows = "for a total of 28 (32, 36) rows worked";
     assert.deepEqual(accepted(rows, "28", "rows", sizes(1, 3)), [rows.indexOf("28")]);
     assert.deepEqual(accepted(rows, "28", "stitches", sizes(1, 3)), []);
@@ -211,7 +211,7 @@ test("a row label after a count isn't its unit", () => {
 });
 
 test("needle sizes and measurements aren't counts", () => {
-    // Edinburgh: its 6-row ribbing turned a US6 needle into a US8.
+    // The dog sweater: its 6-row ribbing turned a US6 needle into a US8.
     const text = "Change to 4 mm [US6] needles. Work 6 rows.";
     assert.deepEqual(accepted(text, "6", "rows", null), [text.lastIndexOf("6")]);
     assert.deepEqual(accepted("With 4mm needles", "4", "rows", null), []);
@@ -268,7 +268,7 @@ test("an ordinal is never a row or stitch count, but can be a shaping interval",
 
 test("the number in a size's name isn't a count", () => {
     const ok = (text: string, number: string, at = text.indexOf(number)) => ["rows", "stitches"].map(type => isAcceptableMatch({ patternText: text, slots: findSizeListSlots(text), resolved: null }, at, number, type));
-    // Harvest, where 4XL became 6XL.
+    // A collar-yoke cardigan, where 4XL became 6XL.
     const heading = "3XL (4XL, 5XL, 6XL): Row 1 (RS): knit to marker";
     for (const number of ["3", "4", "5", "6"]) assert.deepEqual(ok(heading, number), [false, false], number);
     for (const [text, number] of [["Sizes 2XS and XS", "2"], ["0-6 mo (6-12 mo, 1-2 yrs)", "12"], ["0-6 mo (6-12 mo, 1-2 yrs)", "1"], ["Sizes 2-4 yrs:", "4"], ["Sizes 2 – 4 years:", "2"], ["NB (6 Month, 12 Month)", "12"]] as const) {
@@ -283,7 +283,7 @@ test("the number in a size's name isn't a count", () => {
 
 test("a marker's name isn't a count", () => {
     const ok = (text: string, number: string) => ["rows", "stitches"].map(type => isAcceptableMatch({ patternText: text, slots: findSizeListSlots(text), resolved: null }, text.indexOf(number), number, type));
-    // Roomy Raglan, where M4 became M5 at 20x28.
+    // A measured raglan, where M4 became M5 at 20x28.
     for (const text of ["P to M4 remove marker", "stopping 2 stitches before M4. Using", "K14, place M4, K13", "(M4)", "M4: slip it"]) assert.deepEqual(ok(text, "4"), [false, false], text);
     assert.deepEqual(ok("K13, M1R, K2", "1"), [false, false]);
     // A count after a size, or one that only follows a word ending in m.

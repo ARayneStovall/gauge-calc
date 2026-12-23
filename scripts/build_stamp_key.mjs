@@ -8,7 +8,7 @@ import { listSamplePdfs, sampleDir } from "./sampleDir.mjs";
 // Drafts a stamp key: every number that gets changed on one pattern's PDF, for
 // one size and gauge, for you to check. npm run score compares stamps with it.
 //
-//   npm run stamp-key -- --file Petty --size S --sts 20 --row 28 --from testRuns/2026-12-12-06
+//   npm run stamp-key -- --file Sock --size S --sts 20 --row 28 --from testRuns/2026-12-12-06
 //
 // It stamps from a saved parse made at that size, so there are no LLM calls.
 // Nothing counts until its "approved" is set to true. Running it again only adds

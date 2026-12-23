@@ -7,7 +7,7 @@ import { computeSectionRanges } from "./sectionRanges.js";
 import type { HeelTurn } from "../rules/techniques/heel.js";
 import { findSizeListSlots, isAcceptableMatch, type MatchContext } from "../rules/matchRules.js";
 
-// Petty Harbour, shortened.
+// Sock B, shortened.
 const TEXT =
     "RIBBING Cast on 56 (64, 72) stitches. Work 12 rounds. " +
     "LEG Round 1: K all stitches. Repeat rounds 1-4 an additional 15 times. " +
@@ -82,14 +82,14 @@ test("a toe worked at two rates shares its rounds out between them", () => {
 });
 
 test("a misread center or instep is corrected from the other numbers", () => {
-    // Gemini's answer for Petty Harbour in size L had both wrong.
+    // Gemini's answer for sock B in size L had both wrong.
     const { sections } = sock({ heel_stitches: 28, held_stitches: 0, ...NO_FLAP, turn_first_knit: 15, turn_center_stitches: 7, stitches_remaining: 16 });
     assert.equal(sections[3]!.heel_turns![0]!.held_stitches, 28);
     assert.equal(sections[3]!.heel_turns![0]!.turn_center_stitches, 5);
 });
 
 test("a shaping count printed as 'N more times' stays one short of the total", () => {
-    // See My Vest: one decrease row, then 8 more, takes 18 stitches.
+    // A flat vest: one decrease row, then 8 more, takes 18 stitches.
     const section = { name: "Front", stitch_count: 23, repeat_multiple: 1, row_count: 0, shaping_phases: [{ start_stitch_count: 41, stitches_per_event: 2, event_count: 8, interval_rows: 2 }] };
     const count = (sts: number) => buildShapingTargets(section, 0, 18, sts, 25, 25).find(t => t.type === "shaping_event_count")!.precomputedRescaled;
     assert.equal(count(18), 8);

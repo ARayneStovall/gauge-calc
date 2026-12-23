@@ -5,7 +5,7 @@ import { findWordItems } from "./pdfText.js";
 const item = (text: string, offset: number, y = 100) => ({ text, offset, y });
 
 test("a word is found across the pieces it's printed in", () => {
-    // Broken Record prints "nineteen" as "nine" and "teen".
+    // Sock C prints "nineteen" as "nine" and "teen".
     assert.deepEqual(findWordItems([item("Round 1 ", 0), item("nine", 8), item("teen", 12), item(" more", 16)], 8, 8), [1, 2]);
     assert.deepEqual(findWordItems([item("and 2 twenty-nine", 4)], 10, 11), [0]);
 });

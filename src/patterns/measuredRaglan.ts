@@ -1,7 +1,7 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { Placements, readNumber, result, type Gauge, type Printed, type YokeNote, type YokeResult } from "./placements.js";
 
-// One-size raglans whose yoke is knit to a length, like the Roomy Raglan. The
+// One-size raglans whose yoke is knit to a length. The
 // number of increase rounds is never printed: it's however many fit in that
 // length at the knitter's gauge, and the sleeves and body follow from it. What
 // the increases leave the body short of, the underarms make up.

@@ -55,7 +55,7 @@ function useLongerThan(active: boolean, ms: number, restartKey: unknown = null) 
 }
 
 // Names the new PDF after the pattern, size and gauge, so a knitter who tries
-// more than one can tell them apart: "Harvest-S-22x31.pdf".
+// more than one can tell them apart: "Example-S-22x31.pdf".
 function downloadName(file: File, size: string, sts: string, rows: string) {
   const pattern = file.name.replace(/\.pdf$/i, '');
   // Sizes like "6-12 mo" or "S/M" have characters that don't suit a file name.
@@ -96,7 +96,7 @@ function resultsId(state: unknown) {
   return (state as ResultsEntry | null)?.gaugeCalcResults ?? null;
 }
 
-// "HARVEST-tincanknits.pdf" is shown as "HARVEST tincanknits".
+// "EXAMPLE-brand.pdf" is shown as "EXAMPLE brand".
 function patternName(file: File) {
   return file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
 }

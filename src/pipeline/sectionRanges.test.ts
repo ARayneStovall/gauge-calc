@@ -18,15 +18,15 @@ function rangesOf(text: string, sections: any[]): string[] {
     });
 }
 
-// Edinburgh Seamless Dog Sweater: each quote is the checkpoint at the END of
+// A seamless dog sweater: each quote is the checkpoint at the END of
 // its section. Ranges used to start at the quote, so "Work 10 rounds" fell
 // outside Neck Ribbing and the chest's instructions fell inside it.
-const EDINBURGH =
+const DOG_SWEATER =
     "Neck Ribbing Cast on 48 Sts. Work 10 rounds in rib (K1, P1) You should still have 48 Sts on your needles. " +
     "Chest Round 1: K entire round, Kfb. There are now a total of 72 Sts on your needles.";
 
 test("a section starts at its heading, not at an end-of-section quote", () => {
-    const [neck, chest] = rangesOf(EDINBURGH, [
+    const [neck, chest] = rangesOf(DOG_SWEATER, [
         section("Neck Ribbing", "You should still have 48 Sts on your needles."),
         section("Chest", "There are now a total of 72 Sts on your needles."),
     ]);
@@ -37,7 +37,7 @@ test("a section starts at its heading, not at an end-of-section quote", () => {
 });
 
 test("a heading split by an unreadable ligature still matches", () => {
-    // Broken Record socks: the PDF's "ti" comes out as U+FFFD.
+    // Sock C: the PDF's "ti" comes out as U+FFFD.
     const text = "Leg Knit 60 rounds. Slip-s�tch Heel Flap Work across 28 sts. Repeat rows 1 and 2 for a total of 28 rows worked.";
     const [, flap] = rangesOf(text, [
         section("Leg", "Knit 60 rounds."),
@@ -53,7 +53,7 @@ test("a heading with a ligature split by a space still matches", () => {
 });
 
 test("a quote that opens the section, before its heading word, stays the start", () => {
-    // Petty Harbour: "Cast on 56 stitches" comes before the word "RIBBING".
+    // Sock B: "Cast on 56 stitches" comes before the word "RIBBING".
     const text = "Cast on 56 stitches. RIBBING Work 12 rounds of 1x1 ribbing. LEG Round 1: K all stitches.";
     const [ribbing] = rangesOf(text, [section("RIBBING", "Cast on 56 stitches."), section("LEG", "Round 1: K all stitches.")]);
     assert.ok(ribbing!.startsWith("Cast on 56 stitches."));

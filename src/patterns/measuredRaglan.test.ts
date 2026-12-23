@@ -6,7 +6,7 @@ import { raglanCounts, readMeasuredRaglan, rescaleMeasuredRaglan, shortRowNote }
 import type { Gauge } from "./placements.js";
 import { findYoke } from "./yoke.js";
 
-// The Roomy Raglan, shortened.
+// A measured raglan, shortened.
 const TEXT =
     "One unique, 4 for raglan increases and 7 for sleeve decreases Gauge- 14 stitches x 22 rows on 6.5 mm needles. Or do decrease every (7) rows instead of (6) to gain an extra 1.25” in the sleeve. " +
     "Collar- Using the long tail cast on method C/O 80 stitches on 4.5 mm needles. Knit in 1x1 rib until the ribbing measures 2.5”. K13, place M1, K14, place M2, K26, place M3, K14, place M4, K13 to return to the BOR. " +

@@ -9,7 +9,7 @@ import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 import type { Gauge } from "./placements.js";
 import { findYoke } from "./yoke.js";
 
-// My Baker's Hat, shortened.
+// A hat, shortened.
 const TEXT =
     'Gauge 20 sts & 27 rounds / 4" in stockinette. Adult: 7.5" tall. Instructions: CO 92 sts, PM, and join for working in the round. ' +
     'Brim: [k1, p1] around for 3". Knit 1 round. [p1, k1] around for 2". Body: Knit around until hat measures 8.5" from cast-on edge. ' +

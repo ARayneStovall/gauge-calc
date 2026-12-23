@@ -9,7 +9,7 @@ const list = (values: number[], start = 0): SizeList => ({ start, end: start + 1
 
 // The size lists of the patterns the study found, as printed.
 test("a total is a start plus repeats, the same way in every size", () => {
-    // Margarita: cast on, then 4 increases each time.
+    // A sample pattern: cast on, then 4 increases each time.
     const relation = findRelation(list([122, 130, 142, 154, 166]), [[list([74, 82, 90, 98, 106])]], [[list([10, 10, 11, 12, 13])]]);
     assert.equal(relation?.perRepeat, 4);
     assert.ok(relation?.start && relation.repeats);
@@ -18,7 +18,7 @@ test("a total is a start plus repeats, the same way in every size", () => {
 });
 
 test("a second set of repeats can add to the total too", () => {
-    // Tide Lace's back: "another 7 (8) times, then Row 1 another 1 (0) time".
+    // A lace pattern's back: "another 7 (8) times, then Row 1 another 1 (0) time".
     const relation = findRelation(
         list([78, 86, 94, 110, 118, 126, 134, 146, 154]),
         [[list([44, 48, 52, 60, 64, 68, 72, 78, 82])]],
@@ -28,14 +28,14 @@ test("a second set of repeats can add to the total too", () => {
 });
 
 test("a start that's the same in every size isn't a list", () => {
-    // Tide Lace's front triangle casts on 4 in every size.
+    // A lace pattern's front triangle casts on 4 in every size.
     const relation = findRelation(list([39, 43, 47, 55, 59, 63, 67, 73, 77]), [], [[list([16, 18, 20, 24, 26, 28, 30, 33, 35])]]);
     assert.equal(relation?.start, null);
     assert.equal(relation?.perRepeat, 2);
 });
 
 test("repeats that are the same in every size leave the total a fixed distance from the start", () => {
-    // Laura's short rows add 32 stitches in every size.
+    // A sample pattern's short rows add 32 stitches in every size.
     const relation = findRelation(list([112, 116, 116, 120, 120, 124, 128, 128, 128]), [[list([80, 84, 84, 88, 88, 92, 96, 96, 96])]], []);
     assert.ok(relation?.start);
     assert.equal(relation?.repeats, null);

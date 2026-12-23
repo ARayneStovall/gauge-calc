@@ -5,7 +5,7 @@ import { addsUp, rescaleArmHoles } from "./openings.js";
 import { buildArmHoleTargets } from "./openings.js";
 import { findSizeListSlots, isAcceptableMatch, type MatchContext } from "../matchRules.js";
 
-// Edinburgh Seamless Dog Sweater.
+// A seamless dog sweater.
 const TEXT =
     "Round 1: Knit 2 (2) 3 (3) 4 (4), Kfb, BO 10 (11) 12 (14) 15 (17) Sts, K2tog, Knit to the last 14 (15) 17 (19) 21 (23) Sts in the round, Kfb, BO 10 (11) 12 (14) 15 (17) Sts, K2tog, Knit 2 (2) 3 (3) 4 (4) " +
     "Round 2: Knit 3 (3) 4 (4) 5 (5), CO 10 (11) 12 (14) 15 (17) Sts, Knit 28 (34) 40 (44) 50 (56), CO 10 (11) 12 (14) 15 (17) Sts, Knit 3 (3) 4 (4) 5 (5) Round 3: K entire round " +

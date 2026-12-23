@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { gussetFromHeel, rescaleHeelTurn, turnStyle, type HeelTurn } from "./heel.js";
 import { rescaleCount } from "../rescale.js";
 
-// Atherley Basic Ribbed Sock, all six sizes as printed.
+// A basic ribbed sock, all six sizes as printed.
 const ROUND = [56, 60, 64, 68, 72, 76];
 const COLUMNS = {
     heel_stitches: [27, 27, 31, 35, 35, 39],
@@ -82,16 +82,16 @@ test("size S at 20 x 28 gives the gusset worked out by hand", () => {
     });
 });
 
-// Petty Harbour, all three sizes as printed: "ssk, k1, turn" short rows.
-const PETTY = [
+// Sock B, all three sizes as printed: "ssk, k1, turn" short rows.
+const SOCK_B = [
     { round: 56, pickup: 16, total: 76, heel: { heel_stitches: 28, held_stitches: 28, flap_row_stitches: 27, flap_rows_before_repeat: 2, flap_repeat_count: 14, turn_first_knit: 15, turn_center_stitches: 5, stitches_remaining: 16 } },
     { round: 64, pickup: 18, total: 86, heel: { heel_stitches: 32, held_stitches: 32, flap_row_stitches: 31, flap_rows_before_repeat: 2, flap_repeat_count: 16, turn_first_knit: 17, turn_center_stitches: 5, stitches_remaining: 18 } },
     { round: 72, pickup: 19, total: 94, heel: { heel_stitches: 36, held_stitches: 36, flap_row_stitches: 35, flap_rows_before_repeat: 2, flap_repeat_count: 17, turn_first_knit: 19, turn_center_stitches: 5, stitches_remaining: 20 } },
 ];
-const PETTY_GAUGE = { sts: 32, rows: 48 };
+const SOCK_B_GAUGE = { sts: 32, rows: 48 };
 
-test("the other style of turn holds for Petty Harbour, Broken Record and RYE", () => {
-    for (const { heel, pickup, total } of PETTY) {
+test("the other style of turn holds for sock B, sock C and sock E", () => {
+    for (const { heel, pickup, total } of SOCK_B) {
         assert.equal(turnStyle(heel), "extra");
         const gusset = gussetFromHeel(heel, 1)!;
         assert.equal(gusset.pickup, pickup);
@@ -105,8 +105,8 @@ test("the other style of turn holds for Petty Harbour, Broken Record and RYE", (
     assert.equal(gussetFromHeel(rye, 2)!.total, 80);
 });
 
-test("Petty Harbour size S at 20 x 28 gives the heel and gusset worked out by hand", () => {
-    const heel = rescaleHeelTurn(PETTY[0]!.heel, 36, 4, PETTY_GAUGE, { sts: 20, rows: 28 })!;
+test("Sock B size S at 20 x 28 gives the heel and gusset worked out by hand", () => {
+    const heel = rescaleHeelTurn(SOCK_B[0]!.heel, 36, 4, SOCK_B_GAUGE, { sts: 20, rows: 28 })!;
     assert.deepEqual(heel, {
         heel_stitches: 18, held_stitches: 18, flap_row_stitches: 17, flap_rows_before_repeat: 2, flap_repeat_count: 8,
         turn_first_knit: 9, turn_center_stitches: 3, stitches_remaining: 10,
@@ -115,8 +115,8 @@ test("Petty Harbour size S at 20 x 28 gives the heel and gusset worked out by ha
     assert.deepEqual([gusset.pickup, gusset.total, gusset.round], [10, 48, 36]);
 });
 
-test("Petty Harbour at its own gauge doesn't change", () => {
-    for (const { heel, round } of PETTY) assert.deepEqual(rescaleHeelTurn(heel, round, 4, PETTY_GAUGE, PETTY_GAUGE), heel);
+test("Sock B at its own gauge doesn't change", () => {
+    for (const { heel, round } of SOCK_B) assert.deepEqual(rescaleHeelTurn(heel, round, 4, SOCK_B_GAUGE, SOCK_B_GAUGE), heel);
 });
 
 // Works an "extra" turn row by row, as a knitter would.
@@ -135,10 +135,10 @@ function knitTurn(heel: number, firstKnit: number, center: number): number {
 }
 
 test("every rescaled turn really leaves the stitches it says", () => {
-    for (const { heel, round } of PETTY) {
+    for (const { heel, round } of SOCK_B) {
         assert.equal(knitTurn(heel.heel_stitches, heel.turn_first_knit, heel.turn_center_stitches), heel.stitches_remaining);
         for (let sts = 18; sts <= 44; sts++) {
-            const r = rescaleHeelTurn(heel, rescaleCount(32, sts, round, 4, "", "stitches"), 4, PETTY_GAUGE, { sts, rows: sts * 1.5 });
+            const r = rescaleHeelTurn(heel, rescaleCount(32, sts, round, 4, "", "stitches"), 4, SOCK_B_GAUGE, { sts, rows: sts * 1.5 });
             assert.ok(r, `${round} at ${sts}`);
             assert.equal(knitTurn(r.heel_stitches, r.turn_first_knit, r.turn_center_stitches), r.stitches_remaining);
         }

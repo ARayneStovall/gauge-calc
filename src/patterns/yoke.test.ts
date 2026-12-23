@@ -5,15 +5,15 @@ import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 import { plainRoundsToAdd, type Gauge } from "./placements.js";
 import { findYoke, plainRoundsToSkip, rescaleCardigan, rescaleDeepCardigan, rescaleSleeve, rescaleYoke, type Cardigan, type Yoke } from "./yoke.js";
 
-// Step by Step Sweater, shortened: sizes A (B, C, D) (E, F, G).
+// A step-by-step sweater, shortened: sizes A (B, C, D) (E, F, G).
 const gap = "place marker, k2, place marker,";
 const STEP =
     `Cast on 64 (68, 72, 80) (84, 88, 88) stitches. k 11 (13, 15, 17) (18, 19, 19), ${gap} k 6 (4, 2, 2) (2, 2, 2), ${gap} k 22 (26, 30, 34) (36, 38, 38), ${gap} k 6 (4, 2, 2) (2, 2, 2), ${gap} k 11 (13, 15, 17) (18, 19, 19) to end of round. ` +
     "Work rounds 1 and 2 a total of 21 (23, 25, 27) (29, 32, 35) times, so you have worked 42 (46, 50, 54) (58, 64, 70) rows in total. Work rows 3-4 a total of 1 (2, 2, 2) (2, 2, 2) times. Work rounds 1 and 2 a total of 19 (20, 22, 24) (26, 29, 32) times. " +
     "When finished you should have 232 (252, 272, 296) (316, 344, 368) stitches. put the next 48 (50, 52, 56) (60, 66, 72) stitches onto scrap yarn, cast on 4 (6, 6, 6) (8, 8, 10) underarm stitches. You should now have 144 (164, 180, 196) (212, 228, 244) stitches. " +
     "Transfer the 48 (50, 52, 56) (60, 66, 72) stitches. Pick up 4 (6, 6, 6) (8, 8, 10) stitches from the underarm. knitting a decrease round once every 23 (15, 16, 12) (8, 6, 4) rounds until you have knitted a total of 2 (3, 3, 4) (6, 8, 11) decrease rounds.";
-// FLAX, shortened to four of its sizes: 8-10 yrs, XS, S and L.
-const FLAX =
+// A panel yoke, shortened to four of its sizes: 8-10 yrs, XS, S and L.
+const PANEL =
     "cast on 78 (80, 82, 90) sts, place BOR marker. Knit increasing 26 (24, 26, 34) sts evenly spaced. [104 (104, 108, 124) sts] [k2, p12 (12, 12, 14), k2, PM, k36 (36, 38, 44), PM] twice. " +
     "Work rounds 1-2 a total of 13 (14, 15, 20) times. This is 26 (28, 30, 40) rounds. [208 (216, 228, 284) total sts, 42 (44, 46, 58) sts at each sleeve, 62 (64, 68, 84) sts at each front and back] " +
     "3 times, k31 (32, 34, 42), place CB marker. k44 (46, 49, 62), turn work. p44 (46, 49, 62), turn work. Work short rows 3-4 a total of 4 (5, 5, 6), this is 8 (10, 10, 12) rows. " +
@@ -23,7 +23,7 @@ const FLAX =
 
 const KNITTER = { sts: 20, rows: 28 };
 const STEP_GAUGE = { sts: 16, rows: 20 };
-const FLAX_GAUGE = { sts: 18, rows: 24 };
+const PANEL_GAUGE = { sts: 18, rows: 24 };
 
 function find(text: string, position: number | null, totalSizes: number, pattern: Gauge, knitter: Gauge, counts: number[] = []) {
     const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: position === null ? null : { position, totalSizes, labels: [], matchedLabel: null } };
@@ -43,12 +43,12 @@ test("Step by Step's short rows stay as they are, as long as they make up the mi
     assert.deepEqual(kept(STEP.replace("rows 3-4 a total of 1 (2, 2, 2)", "rows 3-4 a total of 1 (2, 3, 2)"), 3), undefined);
 });
 
-test("FLAX size S matches the approved table", () => {
-    assert.deepEqual(values(find(FLAX, 3, 4, FLAX_GAUGE, KNITTER)), [92, 28, 120, 14, 42, 17, 34, 256, 52, 76, 38, 54, 54, 6, 12, 52, 8, 76, 168, 52, 4, 4, 60, 6, 7, 9, 42]);
+test("panel yoke size S matches the approved table", () => {
+    assert.deepEqual(values(find(PANEL, 3, 4, PANEL_GAUGE, KNITTER)), [92, 28, 120, 14, 42, 17, 34, 256, 52, 76, 38, 54, 54, 6, 12, 52, 8, 76, 168, 52, 4, 4, 60, 6, 7, 9, 42]);
 });
 
 test("no size changes at the pattern's own gauge", () => {
-    for (const [text, sizes, gauge] of [[STEP, 7, STEP_GAUGE], [FLAX, 4, FLAX_GAUGE]] as const) {
+    for (const [text, sizes, gauge] of [[STEP, 7, STEP_GAUGE], [PANEL, 4, PANEL_GAUGE]] as const) {
         for (let size = 1; size <= sizes; size++) {
             for (const { from, to } of find(text, size, sizes, gauge, gauge)!.placed) assert.equal(to, from);
         }
@@ -63,7 +63,7 @@ test("a size the pattern doesn't name is read off the counts", () => {
 
 test("a yoke whose numbers don't add up is left alone", () => {
     assert.equal(find(STEP.replace("252, 272", "252, 274"), 3, 7, STEP_GAUGE, KNITTER), null);
-    assert.equal(find(FLAX.replace("62 (64, 68, 84) sts at each", "62 (64, 92, 84) sts at each"), 3, 4, FLAX_GAUGE, KNITTER), null);
+    assert.equal(find(PANEL.replace("62 (64, 68, 84) sts at each", "62 (64, 92, 84) sts at each"), 3, 4, PANEL_GAUGE, KNITTER), null);
 });
 
 test("every part adds up and stays close to its ideal size at any gauge", () => {
@@ -91,14 +91,14 @@ test("a yoke that finishes too shallow says how many plain rounds to add", () =>
     assert.equal((62 + 8) / 28 * 4, 50 / 20 * 4);
 });
 
-test("no note at the pattern's own gauge, for FLAX, or when the yoke is deep enough", () => {
+test("no note at the pattern's own gauge, for the panel yoke, or when the yoke is deep enough", () => {
     assert.deepEqual(find(STEP, 3, 7, STEP_GAUGE, STEP_GAUGE)!.notes, []);
-    assert.deepEqual(find(FLAX, 3, 4, FLAX_GAUGE, KNITTER)!.notes, []);
+    assert.deepEqual(find(PANEL, 3, 4, PANEL_GAUGE, KNITTER)!.notes, []);
     assert.equal(plainRoundsToAdd(50, 62, STEP_GAUGE, { sts: 20, rows: 24 }), 0);
     assert.equal(plainRoundsToAdd(50, 59, STEP_GAUGE, { sts: 20, rows: 24 }), 0);
 });
 
-// Oh Baby! Cardigan, as its text comes out of the PDF.
+// An open cardigan, as its text comes out of the PDF.
 const CARDIGAN =
     "Cast On:  34 sts - all sizes Rows 1-3  Neck ribbing:  (K1, P1)* across 4  (k1, P1)* across, then pick up and knit 3 sts from side of work (37 sts) The 3 extra sts become the front band " +
     "5  K3, P2, pm, P7, pm, P17, pm, P7, pm, P1, pick up and knit 3 sts from side of work (40 sts) 6  Increase Row A: K across (8 sts added) 7  K3, P to the last 3 sts, K3 " +
@@ -111,7 +111,7 @@ const CARDIGAN_GAUGE = { sts: 19, rows: 27 };
 const CARDIGANS: Cardigan[] = [[148, 6, 22, 32, 40, 84, 24], [166, 7, 25, 36, 44, 94, 26], [184, 8, 28, 40, 48, 104, 28]]
     .map(([total, repeats, front, sleeve, back, body, cuff]) => ({ castOn: 34, setup: [2, 7, 17, 7, 1], total, repeats, front, sleeve, back, body, cuff }) as Cardigan);
 
-test("Oh Baby 12 month matches the approved table", () => {
+test("open cardigan 12 month matches the approved table", () => {
     const found = find(CARDIGAN, 3, 3, CARDIGAN_GAUGE, { sts: 22, rows: 31 })!;
     assert.deepEqual(values(found), [
         40, 43, 2, 8, 20, 8, 2, 46, 216,

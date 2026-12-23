@@ -1,7 +1,7 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { findInText, pick, Placements, result, sizeNames, type Gauge, type Printed, type TextRange, type YokeResult } from "./placements.js";
 
-// Vests knit flat from the shoulders, like See My Vest: the back is cast on and
+// Vests knit flat from the shoulders: the back is cast on and
 // worked down to the armholes, the fronts are picked up from its cast-on edge and
 // shaped at the neck, then joined with a cast-on at the centre front, and the
 // body is joined in the round with a cast-on under each arm. The neckband and

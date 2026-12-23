@@ -12,7 +12,7 @@ const contextFor = (patternText: string, position: number, totalSizes: number): 
 const target = (type: string, numStsPtrn: number, rest: object) => ({ type, numStsPtrn, ptrnCnt: 24, knitterCnt: 22, repeatMultiple: 1, sectionName: "x", sectionIndex: 0, ...rest });
 
 test("a number only gets one replacement, the one worked out for it", () => {
-    // Edinburgh XL: the 5 is also what the parser gave as the row count.
+    // The dog sweater XL: the 5 is also what the parser gave as the row count.
     const text = "Knit 3 (3) 4 (4) 5 (5), CO 10";
     const targets = [target("rows", 5, {}), target("arm_hole", 5, { precomputedRescaled: 6 })];
     const stamps = findItemStamps(targets, text, 0, new Map([[0, { start: 0, end: text.length }]]), contextFor(text, 6, 6));

@@ -5,7 +5,7 @@ import { alignShaping, buildShapingTargets } from "./shaping.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 import type { WorkingSection } from "../types.js";
 
-// Edinburgh Seamless Dog Sweater: neck, then two more stitches every second
+// A seamless dog sweater: neck, then two more stitches every second
 // round up to the chest, which the arm holes are then worked on.
 const SIZES = [
     { neck: 38, times: 8, chest: 54 }, { neck: 42, times: 10, chest: 62 }, { neck: 48, times: 12, chest: 72 },

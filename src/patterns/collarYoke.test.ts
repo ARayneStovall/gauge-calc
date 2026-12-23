@@ -10,7 +10,7 @@ import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 import { Placements, type Gauge } from "./placements.js";
 import { findYoke } from "./yoke.js";
 
-// Harvest, shortened: seven child sizes, then adult XS to 6XL.
+// A collar-yoke cardigan, shortened: seven child sizes, then adult XS to 6XL.
 const EDGES = "8 (8, 10, 10, 12, 12, 12,  12, 12, 14, 14, 14, 14, 16, 16, 16, 16, 16, 16) sts at each garter edge";
 const START = "[74 (84, 90, 98, 102, 106, 106,  106, 106, 120, 128, 126, 126, 130, 138, 144, 152, 156, 156) total sts";
 const SLEEVE_START = "p14 (16, 16, 18, 18, 18, 18,  18, 18, 20, 22, 22, 22, 20, 22, 22, 22, 22, 20)";

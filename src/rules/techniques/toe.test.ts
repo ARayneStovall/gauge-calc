@@ -3,14 +3,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rescaleToeEnd } from "./toe.js";
 
-test("Atherley size S: 40 stitches end on 8, not 5 or 4", () => {
+test("Sock A size S: 40 stitches end on 8, not 5 or 4", () => {
     assert.equal(rescaleToeEnd(64, 8, 40, 32, 20), 8);
 });
 
 test("the end is the nearest count the decreases can land on", () => {
-    // Petty Harbour: 15 stitches' width, from a round of 36.
+    // Sock B: 15 stitches' width, from a round of 36.
     assert.equal(rescaleToeEnd(56, 24, 36, 32, 20), 16);
-    // Broken Record: 12.5 stitches' width.
+    // Sock C: 12.5 stitches' width.
     assert.equal(rescaleToeEnd(56, 20, 36, 32, 20), 12);
     // RYE: 12.5 again, but 38 can only reach 14 or 10.
     assert.equal(rescaleToeEnd(60, 20, 38, 32, 20), 14);

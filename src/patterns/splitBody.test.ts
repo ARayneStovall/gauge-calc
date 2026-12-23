@@ -6,12 +6,12 @@ import type { Gauge } from "./placements.js";
 import { readSplitBody, rescaleTimes } from "./splitBody.js";
 import { findYoke } from "./yoke.js";
 
-// Maddy Top, shortened, with the page break after its first list of repeats.
+// A split-body top, shortened, with the page break after its first list of repeats.
 const BODY = "112 (120) 136 (152) 168 (184) 200 (216)";
 const TEXT =
     "SWATCH cast on 25 sts using the long tail co. Repeat from row 1 to row 4 until your swatch measures 10 cm. " +
     `BODY With your 4 mm [US6 / UK8] (80 cm) circular needles, cast on ${BODY} sts using the long cast on method. Round 1: knit all the sts. ` +
-    "Round 6: *yo, k4* rep *_* to end of round. Round 8: knit all the sts. Repeat from round 5 to round 8 a total of 16 (16) 17 (17) 18 (18) 19 (19) Maddy - Top | No. 2200-262-4818 | (www.tcpdf.org) " +
+    "Round 6: *yo, k4* rep *_* to end of round. Round 8: knit all the sts. Repeat from round 5 to round 8 a total of 16 (16) 17 (17) 18 (18) 19 (19) Example Pattern - Top | No. 1000-000-0000 | (www.tcpdf.org) " +
     "Your work should measure approx. 24 (24) 25.5 (25.5) 27 (27) 28.5 (28.5) cm. " +
     "FRONT & BACK Place a marker after the 56th, 60th, 68th, 76th, 84nd, 92th, 100th, and 108th sts without knitting. " +
     "FRONT Row 1 (RS): SSK, k until 2 sts before the marker, K2TOG. Note: place the 56 (60) 68 (76) 84 (92) 100 (108) back sts on a stitch wire. " +
