@@ -61,6 +61,9 @@ function readTotals(text: string, from: number, to: number): Printed[] {
     return totals;
 }
 
+// Why this stays its own reader: a crown decreases to the top and has no yoke or sleeves, so no shared reader reads it.
+// With this reader off, the dataset runs for its pattern lose stamps (32 fewer across 12 runs,
+// compared at four gauges).
 export function readHatCrown(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     const { patternText, slots } = context;
     if (!(pattern.sts > 0 && knitter.sts > 0)) return null;

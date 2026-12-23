@@ -13,7 +13,7 @@ import { readSetupRaglan } from "./setupRaglan.js";
 import { readShortRowRaglan } from "./shortRowRaglan.js";
 import { readSlitHemRaglan } from "./slitHemRaglan.js";
 import { readSplitBody } from "./splitBody.js";
-import { readVNeckTank } from "./vNeckTank.js";
+import { readBottomUpNeck } from "../readers/body.js";
 import { readVNeckYoke } from "./vNeckYoke.js";
 import { sizeFromCounts } from "../rules/resolveSize.js";
 import { spacingNote } from "../pipeline/shaping.js";
@@ -573,6 +573,10 @@ export function rescaleDeepCardigan(old: Cardigan, fresh: Cardigan, pattern: Gau
 
 // Oh Baby!: "K19(22, 25), place 32(36, 40) on holder, K40(44, 48), ...", with
 // the cast-on and neckline the same for every size.
+//
+// Why this stays its own reader: an open-front cardigan has a cast-on and neckline that stay the same for every size, which the shared raglan reader doesn't read.
+// With this reader off, the dataset runs for its pattern lose stamps (80 fewer across 4 runs,
+// compared at four gauges).
 export function readCardigan(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     const { position, totalSizes } = context.resolved!;
     // The first match of a phrase, as one number from each group: the only one,
@@ -660,5 +664,5 @@ function findSized(context: MatchContext, counts: number[], pattern: Gauge, knit
     const size = context.resolved ?? sizeFromCounts(context, counts);
     if (!size) return null;
     const sized = { ...context, resolved: { ...context.resolved, ...size } as MatchContext["resolved"] };
-    return readSharedYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter) ?? readSplitBody(sized, pattern, knitter) ?? readCollarYoke(sized, pattern, knitter) ?? readRibRaglan(sized, pattern, knitter) ?? readChartYoke(sized, pattern, knitter) ?? readShortRowRaglan(sized, pattern, knitter) ?? readFlatVest(sized, pattern, knitter) ?? readVNeckTank(sized, pattern, knitter) ?? readSetupRaglan(sized, pattern, knitter) ?? readSlitHemRaglan(sized, pattern, knitter);
+    return readSharedYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter) ?? readSplitBody(sized, pattern, knitter) ?? readCollarYoke(sized, pattern, knitter) ?? readRibRaglan(sized, pattern, knitter) ?? readChartYoke(sized, pattern, knitter) ?? readShortRowRaglan(sized, pattern, knitter) ?? readFlatVest(sized, pattern, knitter) ?? readBottomUpNeck(sized, pattern, knitter) ?? readSetupRaglan(sized, pattern, knitter) ?? readSlitHemRaglan(sized, pattern, knitter);
 }

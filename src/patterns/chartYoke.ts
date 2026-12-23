@@ -379,6 +379,9 @@ export const afterAdds = (shape: After, numbers: number[], stitches: number) => 
 // A yoke this much deeper than the pattern's, in inches, needs saying.
 const TOO_DEEP = 0.25;
 
+// Why this stays its own reader: the yoke grows by a chart, a few stitches a round, not by the increase rounds the shared raglan reader works from.
+// With this reader off, the dataset runs for its pattern lose stamps (320 fewer across 12 runs,
+// compared at four gauges).
 export function readChartYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     const { position, totalSizes } = context.resolved!;
     const { patternText: text } = context;
