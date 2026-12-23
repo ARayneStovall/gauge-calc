@@ -70,7 +70,7 @@ function stamped(found: YokeResult, built: Builder, name: string, position: numb
 }
 
 test("invented raglans stay adding up at any gauge, and stay as printed at their own", () => {
-    let read = 0;
+    let read = 0, rescaled = 0;
     for (let seed = 1; seed <= 300; seed++) {
         const next = random(seed);
         const count = between(next, 3, 6), position = between(next, 0, count - 1);
@@ -131,6 +131,7 @@ test("invented raglans stay adding up at any gauge, and stay as printed at their
             const knitter: Gauge = { sts: Math.round(own.sts * scale * 2) / 2, rows: Math.round(own.rows * (1.4 - scale / 2)) };
             const found = findYoke(context, [], own, knitter);
             if (!found) continue;
+            rescaled++;
             const now = (name: string, printed: number) => stamped(found, built, name, position, printed);
             const units = now("repeats", repeat.count(mine)) + (repeat.count(mine) === mine.units ? 0 : 1);
             const facts = {
@@ -149,6 +150,7 @@ test("invented raglans stay adding up at any gauge, and stay as printed at their
             if (decreaseRead) {
                 const held = now("held", mine.sleeve), arm = now("arm", mine.arm), more = now("more", mine.more), end = now("end", mine.end);
                 const pickUp = now("pickUp", mine.underarm / 2), again = now("pickUpAgain", mine.underarm / 2);
+                assert.equal(2 * pickUp, facts.underarm, `the pick-ups are the underarm cast on. ${why}`);
                 assert.equal(pickUp, again, `the two pick-ups match. ${why}`);
                 assert.deepEqual(sleeveProblems(held, 2 * pickUp, arm, more, end), [], `${why}\n  sleeve ${held} ${pickUp} ${arm} ${more} ${end}; placed ${JSON.stringify(found.placed.filter(p => p.offset > text.indexOf(" Place ")).map(p => [text.slice(p.offset - 8, p.offset + 4), p.from, p.to]))}`);
                 assert.equal(held, facts.sleeve, `the held stitches are the sleeve. ${why}`);
@@ -157,4 +159,6 @@ test("invented raglans stay adding up at any gauge, and stay as printed at their
     }
     // The generator has to be producing yokes the reader can read.
     assert.ok(read > 200, `only ${read} of 300 invented yokes were read`);
+    // And read again at the other gauges, not just at their own.
+    assert.ok(rescaled > 0.9 * 5 * read, `only ${rescaled} rescaled readings of ${5 * read}`);
 });
