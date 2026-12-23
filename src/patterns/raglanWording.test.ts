@@ -257,6 +257,14 @@ test("increases spread round the cast-on keep the cast-on and the start adding u
     }
 });
 
+test("increases whose last stretch is longer than the rest stay as printed at the pattern's own gauge", () => {
+    // Cast on 76 as five, increase, twelve times, then 16: the last stretch is longer than the gaps.
+    const text = PLAIN.replace("[80", "K 5 (5, 5), m1L, rep from * 10 (12, 14) times, K 20 (16, 12) to end of round. [80");
+    const found = yoke(text, PATTERN_GAUGE, PATTERN_GAUGE)!;
+    assert.ok(found);
+    assert.deepEqual(found.placed.filter(p => p.to !== p.from && [5, 12, 16].includes(p.from) && text.slice(0, p.offset).includes("K 5")).map(p => [p.from, p.to]), []);
+});
+
 test("increases that don't make the start from the cast-on are left alone", () => {
     const text = PLAIN.replace("[80", EVEN_WORDINGS[0]!.replace("(12, 14)", "(13, 14)") + "[80");
     const found = yoke(text, PATTERN_GAUGE, { sts: 22, rows: 30 })!;
