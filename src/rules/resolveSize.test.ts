@@ -186,6 +186,13 @@ test("a Sizing heading in words still skips the first mention of sizes", () => {
     assert.deepEqual(findSizeSubsetClauses(text, resolveSizePosition(text, "S")!), []);
 });
 
+test("a Sizing heading spells ages out in full, with or without a space", () => {
+    const text = "Sizing: 0-6 months (6-12months, 1-2 years, 4- 6 years)(Adult XS, S, M)(XL, 2XL). Cast on 66 (72, 78, 78, 80, 90, 96, 98, 100) sts. Work 10 (12, 14, 16, 18, 20, 22, 24, 26) rows. Then 40 (44, 48, 52, 56, 60, 64, 68, 70) sts.";
+    const resolved = resolveSizePosition(text, "S")!;
+    assert.equal(resolved.totalSizes, 9);
+    assert.equal(resolved.position, 6);
+});
+
 test("combined sizes after Sizing beat a clause's sizes read apart", () => {
     const text = "Sizing (XXS/XS) S (M/L) XL/2XL (3XL/4XL) 5XL To fit. Cast on (83) 91 (103) 111 (113) 121 sts. Work (54) 55 (56) 57 (58) 59 rows. Sizes M/L and XL/2XL only: knit 2 rows. XL/2XL (3XL/4XL) cuff: knit 40 (44) sts. Then 46 (48) sts.";
     const resolved = resolveSizePosition(text, "M/L")!;

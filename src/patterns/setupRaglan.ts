@@ -7,6 +7,10 @@ import { findInText, pick, Placements, result, type Gauge, type Printed, type Te
 // to each sleeve and to the front. At the division the raglan stitches join the
 // body, and each underarm is cast on and later picked up for the sleeve. Lengths
 // are in cm, so they stay; gauges are to 10 cm.
+//
+// Why this stays its own reader: the shared raglan reader has no seam stitches
+// and no back worked in two halves. Turning this reader off drops its stamps
+// from 100% to about 10% (checked on saved parses).
 
 export interface SetupRaglan {
     // Stitches set up for each back half (the front is two of them) and each sleeve.

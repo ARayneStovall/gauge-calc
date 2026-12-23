@@ -6,6 +6,8 @@ import { readHatCrown } from "./hatCrown.js";
 import { readMeasuredRaglan } from "./measuredRaglan.js";
 import { FEWEST_PLAIN_ROUNDS, Placements, plainRoundsToAdd, readPhrase, result, type Gauge, type Printed, type YokeNote, type YokeResult } from "./placements.js";
 import { ordinal, rescaleCount } from "../rules/rescale.js";
+import { raglanProblems, sleeveProblems } from "./raglanModel.js";
+import { ARM_TOTAL, CAST_ON, INCREASE_REPEATS, MARKED_FROM_BACK_CENTRE, MARKED_PARTS, ON_NEEDLES, readEvenRounds, readIncreasedBy, readSlot, SLEEVE_DECREASE, SLEEVE_DECREASE_EVERY, SLEEVE_HELD, SLEEVE_PICKUP, SHORT_ROW_REPEATS, SPLIT_PARTS, START_PARTS, START_TOTAL, UNDERARM } from "./raglanWording.js";
 import { readRibRaglan } from "./ribRaglan.js";
 import { readSetupRaglan } from "./setupRaglan.js";
 import { readShortRowRaglan } from "./shortRowRaglan.js";
@@ -14,6 +16,7 @@ import { readSplitBody } from "./splitBody.js";
 import { readVNeckTank } from "./vNeckTank.js";
 import { readVNeckYoke } from "./vNeckYoke.js";
 import { sizeFromCounts } from "../rules/resolveSize.js";
+import { spacingNote } from "../pipeline/shaping.js";
 
 // Top-down raglan yokes: cast on, increase eight stitches every second round,
 // then split the round into a body and two sleeves. All of it depends on the
@@ -120,7 +123,7 @@ interface YokeReading {
 
 // Each wording reads its own phrases. They share the yoke arithmetic and the
 // rescaling, so a new wording is one more entry here.
-const YOKE_WORDINGS = [markedWording, panelWording];
+const YOKE_WORDINGS = [markedWording, panelWording, raglanWording];
 
 export function readSharedYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     for (const wording of YOKE_WORDINGS) {
@@ -191,6 +194,191 @@ function markedWording(context: MatchContext): YokeReading | null {
             settled: isCounted ? [{ start: shortRows[0]!.offset, end: shortRows[0]!.offset + String(shortRows[0]!.value).length }] : undefined,
         };
     } };
+}
+
+// How many rounds are worked in all between `decreases` decreases when that
+// isn't a whole number each: the spacings either side, shared out, and the one
+// used most (the one the page shows). Null if one spacing does, or one would be
+// every round.
+export function mixedSpacing(decreases: number, rounds: number): { mix: { longer: { interval: number; times: number }; shorter: { interval: number; times: number } }; printed: number } | null {
+    const shorter = Math.floor(rounds / decreases);
+    const longerTimes = Math.round(rounds) - shorter * decreases;
+    if (shorter < 2 || longerTimes <= 0 || longerTimes >= decreases) return null;
+    const mix = { longer: { interval: shorter + 1, times: longerTimes }, shorter: { interval: shorter, times: decreases - longerTimes } };
+    // The first decrease is on the page already, so it comes off the spacing used
+    // most, and the page shows whichever is used most after that.
+    const shorterTimes = decreases - longerTimes;
+    const left = longerTimes >= shorterTimes ? { longer: longerTimes - 1, shorter: shorterTimes } : { longer: longerTimes, shorter: shorterTimes - 1 };
+    return { mix, printed: left.longer >= left.shorter ? shorter + 1 : shorter };
+}
+
+// Rounds and short-row pairs written out before a repeat, at most: a round 1, or
+// two pairs of short rows and then a round 1.
+const MOST_WRITTEN = 3;
+
+// Shares `total` between counts in proportion to what they were, the
+// biggest remainder rounding up. Null if there is nothing to share.
+export function shareUnits(was: number[], total: number): number[] | null {
+    const sum = was.reduce((a, b) => a + b, 0);
+    if (sum <= 0 || total < 0) return null;
+    const ideal = was.map(n => n * total / sum);
+    const shares = ideal.map(Math.floor);
+    const byRemainder = ideal.map((n, i) => ({ i, rest: n - Math.floor(n), n: was[i]! })).sort((a, b) => b.rest - a.rest || b.n - a.n);
+    for (let left = total - shares.reduce((a, b) => a + b, 0), k = 0; left > 0; left--, k++) shares[byRemainder[k]!.i]!++;
+    return shares;
+}
+
+// A top-down raglan worded by what its numbers mean (raglanWording.ts): the
+// round at the split with its parts, the stitches the increases started from,
+// what's cast on under each arm, and the stitches left once the sleeves are
+// held. They're read together only if they add up (raglanModel.ts). Numbers
+// this doesn't read are left to the general rules.
+function raglanWording(context: MatchContext): YokeReading | null {
+    const all = <N extends string>(found: ReturnType<typeof readSlot<N>>) => found.flatMap(f => f.matches);
+    const splits = all(readSlot(context, SPLIT_PARTS));
+    // The earliest count is the start: the ones after it have the increases in.
+    const starts = all(readSlot(context, START_TOTAL)).sort((a, b) => a.start.offset - b.start.offset);
+    const startParts = all(readSlot(context, START_PARTS));
+    const underarms = all(readSlot(context, UNDERARM));
+    const needles = all(readSlot(context, ON_NEEDLES));
+    const raglanRepeats = all(readSlot(context, INCREASE_REPEATS)).map(m => m.times).sort((a, b) => a.offset - b.offset);
+    const shortRepeats = all(readSlot(context, SHORT_ROW_REPEATS)).map(m => m.times).sort((a, b) => a.offset - b.offset);
+    if (!splits.length || !starts.length || !underarms.length || !needles.length || !raglanRepeats.length) return null;
+
+    for (const { total, frontBack, sleeve } of splits) {
+        for (const { start } of starts) {
+            const units = (total.value - start.value) / PER_ROUND;
+            const sleeveStart = sleeve.value - PER_SECTION * units;
+            const frontStart = frontBack.value - PER_SECTION * units;
+            if (!Number.isInteger(units) || units < 1 || sleeveStart < 1 || frontStart < 1) continue;
+            for (const { underarm } of underarms) {
+                const onNeedles = total.value - 2 * sleeve.value + 2 * underarm.value;
+                const facts = {
+                    start: start.value, perUnit: PER_ROUND, units, total: total.value, frontBack: frontBack.value, sleeve: sleeve.value, seam: 0,
+                    frontBackStart: frontStart, sleeveStart, underarm: underarm.value, onNeedles,
+                };
+                const body = needles.filter(n => n.onNeedles.value === onNeedles);
+                if (!body.length || raglanProblems(facts).length) continue;
+                // Where the start's parts are printed, they have to be these.
+                if (startParts.length && !startParts.some(m => m.frontBack.value === frontStart && m.sleeve.value === sleeveStart)) continue;
+
+                // Each repeat of the increase rounds, with the short rows before it
+                // if any, has to make up the rounds with what's written out.
+                const groups: Array<{ short?: Printed; raglan: Printed; written: number }> = [];
+                let previous = -1;
+                for (const raglan of raglanRepeats) {
+                    const short = shortRepeats.filter(s => s.offset > previous && s.offset < raglan.offset).at(-1);
+                    const written = units - raglan.value - (short?.value ?? 0);
+                    if (written >= 0 && written <= MOST_WRITTEN) groups.push({ ...(short && { short }), raglan, written });
+                    previous = raglan.offset;
+                }
+                if (!groups.length) continue;
+
+                const yoke = build(sleeveStart, frontStart, units, 0, underarm.value);
+                return { yoke, smallestSleeve: 1, place: (p, fresh, pattern, knitter) => {
+                    const seen = new Set<number>();
+                    const add = (found: Printed | undefined, expected: number, to: number) => {
+                        if (!found || seen.has(found.offset)) return;
+                        seen.add(found.offset);
+                        p.add(found, expected, to);
+                    };
+                    for (const m of starts) if (m.start.value === start.value) add(m.start, yoke.start, fresh.start);
+                    for (const m of splits) if (m.total.value === total.value && m.frontBack.value === frontBack.value && m.sleeve.value === sleeve.value) {
+                        add(m.total, yoke.total, fresh.total);
+                        add(m.frontBack, yoke.front, fresh.front);
+                        add(m.sleeve, yoke.sleeve, fresh.sleeve);
+                    }
+                    for (const m of underarms) if (m.underarm.value === underarm.value) add(m.underarm, yoke.underarm, fresh.underarm);
+                    for (const m of body) add(m.onNeedles, yoke.body, fresh.body);
+                    // The start's parts, wherever they're printed.
+                    for (const m of [...startParts, ...all(readSlot(context, MARKED_PARTS))]) {
+                        if (m.frontBack.value !== yoke.frontStart || m.sleeve.value !== yoke.sleeveStart) continue;
+                        add(m.frontBack, yoke.frontStart, fresh.frontStart);
+                        add(m.sleeve, yoke.sleeveStart, fresh.sleeveStart);
+                    }
+                    // Marked from the middle of the back, the first part is half of it
+                    // and the last part is the rest.
+                    for (const m of all(readSlot(context, MARKED_FROM_BACK_CENTRE))) {
+                        const half = yoke.frontStart / 2;
+                        if (m.sleeve.value !== yoke.sleeveStart || m.otherSleeve.value !== yoke.sleeveStart || m.frontBack.value !== yoke.frontStart) continue;
+                        if (m.half.value !== Math.floor(half) && m.half.value !== Math.ceil(half)) continue;
+                        const rounding = m.half.value === Math.floor(half) ? Math.floor : Math.ceil;
+                        add(m.half, m.half.value, rounding(fresh.frontStart / 2));
+                        add(m.sleeve, yoke.sleeveStart, fresh.sleeveStart);
+                        add(m.frontBack, yoke.frontStart, fresh.frontStart);
+                        add(m.otherSleeve, yoke.sleeveStart, fresh.sleeveStart);
+                    }
+                    // The increases spread round the cast-on to make the start: the
+                    // stitches between them stay and the count of them follows.
+                    const castOns = all(readSlot(context, CAST_ON));
+                    for (const { between, times, rest } of readEvenRounds(context)) {
+                        const used = (between.value + 1) * times.value + rest.value;
+                        const cast = castOns.find(m => m.castOn.value === between.value * times.value + rest.value && used === start.value);
+                        if (!cast) continue;
+                        const castOn = rescaleCount(pattern.sts, knitter.sts, cast.castOn.value, 2, "yoke", "cast on");
+                        const newTimes = fresh.start - castOn;
+                        if (newTimes < 1) continue;
+                        // The spacing stays if the stitches still fit it, or moves by
+                        // the least that lets the last gap be no longer than the rest.
+                        let newBetween = 0;
+                        for (let gap = 1; gap <= castOn; gap++) {
+                            const left = castOn - gap * newTimes;
+                            if (left < 0 || left > gap) continue;
+                            if (!newBetween || Math.abs(gap - between.value) < Math.abs(newBetween - between.value)) newBetween = gap;
+                        }
+                        if (!newBetween) continue;
+                        const newRest = castOn - newBetween * newTimes;
+                        add(cast.castOn, cast.castOn.value, castOn);
+                        add(between, between.value, newBetween);
+                        add(times, times.value, newTimes);
+                        if (newRest === 0) { if (!seen.has(rest.offset)) { seen.add(rest.offset); p.addTimes(rest, rest.value, 0); } } else add(rest, rest.value, newRest);
+                    }
+                    // Each round adds the same eight whatever the gauge.
+                    for (const printed of readIncreasedBy(context)) if (printed.value === PER_ROUND) add(printed, PER_ROUND, PER_ROUND);
+                    for (const { short, raglan, written } of groups) {
+                        const shares = shareUnits(short ? [short.value, raglan.value] : [raglan.value], fresh.rounds - written);
+                        const now = shares && (short ? { short: shares[0]!, raglan: shares[1]! } : { raglan: shares[0]! });
+                        if (!now || now.raglan < 1) return null;
+                        add(raglan, raglan.value, now.raglan);
+                        if (short && now.short !== undefined) {
+                            if (now.short !== 0) add(short, short.value, now.short);
+                            else p.addTimes(short, short.value, 0);
+                        }
+                    }
+                    // The sleeve, wherever its numbers are found and add up.
+                    for (const m of all(readSlot(context, SLEEVE_HELD))) if (m.sleeve.value === yoke.sleeve) add(m.sleeve, yoke.sleeve, fresh.sleeve);
+                    for (const m of all(readSlot(context, SLEEVE_PICKUP))) {
+                        if (m.pickUp.value === yoke.underarm) add(m.pickUp, yoke.underarm, fresh.underarm);
+                        else if (2 * m.pickUp.value === yoke.underarm) add(m.pickUp, m.pickUp.value, fresh.underarm / 2);
+                    }
+                    for (const m of all(readSlot(context, ARM_TOTAL))) if (m.arm.value === yoke.arm) add(m.arm, yoke.arm, fresh.arm);
+                    const decreases = [
+                        ...all(readSlot(context, SLEEVE_DECREASE_EVERY)),
+                        ...all(readSlot(context, SLEEVE_DECREASE)).map(m => ({ ...m, every: undefined })),
+                    ];
+                    const ends: Array<[number, number]> = [];
+                    const notes: YokeNote[] = [];
+                    for (const { every, times, end } of decreases) {
+                        if (sleeveProblems(yoke.sleeve, yoke.underarm, yoke.arm, times.value, end.value).length) continue;
+                        const sleeve = rescaleSleeve(yoke.arm, fresh.arm, times.value + 1, every?.value ?? 1, pattern, knitter);
+                        if (sleeve.decreases < 2) continue;
+                        add(times, times.value, sleeve.decreases - 1);
+                        add(end, end.value, sleeve.cuff);
+                        if (every) {
+                            // Rounds that don't divide evenly between the decreases are
+                            // shared between two spacings, and a note says how.
+                            const mix = mixedSpacing(sleeve.decreases, (times.value + 1) * every.value * knitter.rows / pattern.rows);
+                            add(every, every.value, mix?.printed ?? sleeve.every);
+                            if (mix) notes.push({ offset: every.offset, needed: true, noRetry: true, text: spacingNote({ mix: mix.mix, intervalRows: mix.printed, eventCount: sleeve.decreases, statedCount: sleeve.decreases - 1, decreasing: true }, "round", false) });
+                        }
+                        ends.push([end.value, sleeve.cuff]);
+                    }
+                    return { pairs: [[yoke.start, fresh.start], [yoke.total, fresh.total], [yoke.body, fresh.body], [yoke.sleeve, fresh.sleeve], [yoke.arm, fresh.arm], ...ends], notes };
+                } };
+            }
+        }
+    }
+    return null;
 }
 
 // FLAX: "[k2, p8 (8, 10), k2, PM, k22 (26, 28), PM] twice", with a purled panel

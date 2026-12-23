@@ -5,6 +5,11 @@ import { Placements, readNumber, result, type Gauge, type Printed, type YokeNote
 // number of increase rounds is never printed: it's however many fit in that
 // length at the knitter's gauge, and the sleeves and body follow from it. What
 // the increases leave the body short of, the underarms make up.
+//
+// Why this stays its own reader: it is a one-size pattern worked to a
+// measurement, and the shared raglan reader works from printed size lists, which
+// this has none of. Turning this reader off drops its stamps from 100% to about
+// 10% (checked on saved parses).
 
 export interface MeasuredRaglan {
     // The round starts in the middle of the back, so half of it is on each side.
