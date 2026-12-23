@@ -287,6 +287,25 @@ test("when the increases move, the gap stays as near the printed one as the stit
     assert.ok(several > 0, "no gauge had more than one gap that fits");
 });
 
+test("the increases add up to the start at every gauge, even when no neat gap fits", () => {
+    const text = PLAIN.replace("[80", EVEN_WORDINGS[0]! + "[80");
+    const before = text.indexOf("[80");
+    for (let sts = 14; sts <= 34; sts++) {
+        const found = yoke(text, PATTERN_GAUGE, { sts, rows: 28 });
+        if (!found) continue;
+        const early = found.placed.filter(p => p.offset < before);
+        const castOn = early.find(p => p.from === 76)?.to;
+        const gap = early.find(p => p.from === 6)?.to;
+        const times = early.find(p => p.from === 12)?.to;
+        const rest = early.find(p => p.from === 4)?.to;
+        const start = to(found, text, "[80");
+        assert.ok(castOn !== undefined && gap !== undefined && times !== undefined && rest !== undefined, `gauge ${sts}: the increase line was left as printed beside a start of ${start}`);
+        assert.equal(castOn + times, start, `gauge ${sts}`);
+        assert.equal(gap * times + rest, castOn, `gauge ${sts}`);
+        assert.ok(rest >= 0, `gauge ${sts}`);
+    }
+});
+
 test("increases that don't make the start from the cast-on are left alone", () => {
     const text = PLAIN.replace("[80", EVEN_WORDINGS[0]!.replace("(12, 14)", "(13, 14)") + "[80");
     const found = yoke(text, PATTERN_GAUGE, { sts: 22, rows: 30 })!;
