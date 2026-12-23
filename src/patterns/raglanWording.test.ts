@@ -303,6 +303,8 @@ test("the increases add up to the start at every gauge, even when no neat gap fi
         assert.equal(castOn + times, start, `gauge ${sts}`);
         assert.equal(gap * times + rest, castOn, `gauge ${sts}`);
         assert.ok(rest >= 0, `gauge ${sts}`);
+        // With no neat gap, the gap is the largest that fits, so the least is left over.
+        assert.ok(rest <= gap || rest < times, `gauge ${sts}: gap ${gap} leaves ${rest} after ${times} increases`);
     }
 });
 
