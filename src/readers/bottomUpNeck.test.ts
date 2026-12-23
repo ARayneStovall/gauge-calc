@@ -5,6 +5,7 @@ import { PDFDocument, StandardFonts } from "pdf-lib";
 import { stampPattern } from "../pipeline/extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 import type { Gauge } from "../patterns/placements.js";
+import { findYoke } from "../patterns/yoke.js";
 import { readBottomUpBody } from "./body.js";
 
 // A tank pattern with some of the wording that has no numbers left out.
@@ -127,8 +128,7 @@ test("every size knits out evenly and fits at any likely gauge", () => {
         const xl = size === XL;
         const was = shape(find(size, PATTERN)!.to, xl);
         for (let sts = 8; sts <= 40; sts++) {
-            const low = Math.round(sts * 0.9), high = Math.round(sts * 1.9);
-            for (const rows of new Set([low, Math.round((low + high) / 2), high])) {
+            for (let rows = Math.round(sts * 0.9); rows <= Math.round(sts * 1.9); rows++) {
                 const at = `${NAMES[size - 1]}, ${sts}x${rows}`;
                 const found = find(size, { sts, rows });
                 assert.ok(found, at);
@@ -153,9 +153,27 @@ test("every size knits out evenly and fits at any likely gauge", () => {
                 assert.equal(t.quarter - 2 * (t.rightArmMore + 1), t.remain, at);
                 assert.ok(armhole >= 2 && t.strap >= 9, at);
                 if (xl) assert.ok(t.strap >= 10, at);
+                else assert.ok(t.neckMore !== null && t.neckMore >= 0, at);
                 // Rounding the quarter moves the bust by at most 2 stitches.
                 assert.ok(Math.abs(t.total - was.total * sts / PATTERN.sts) <= 2, at);
+                // At likely gauges the bust, armhole, strap and shaping depth stay near their size in inches.
+                const off = (count: number, printed: number) => Math.abs(count / sts - printed / PATTERN.sts) * 10;
+                const neck = (x: typeof t) => x.neckMore === null ? 0 : x.neckMore + 1;
+                const wasArmhole = was.armMore + 2;
+                const isLikely = sts >= 16 && sts <= 28 && rows >= sts * 1.2 && rows <= sts * 1.6;
+                if (isLikely) assert.ok(off(t.total, was.total) < 1.2 && off(armhole, wasArmhole) < 0.3 && off(t.strap, was.strap) < 0.62 && off(armhole + neck(t), wasArmhole + neck(was)) < 0.6, at);
             }
+        }
+    }
+});
+
+test("findYoke reads a tank the same way when the text isn't routed as bottom-up", () => {
+    for (let size = 1; size <= 8; size++) {
+        for (const knitter of [{ sts: 20, rows: 28 }, { sts: 12, rows: 16 }]) {
+            const pairs = (result: ReturnType<typeof findYoke>) => result!.placed.sort((a, b) => a.offset - b.offset).map(({ from, to }) => [from, to]);
+            const viaFindYoke = findYoke(contextFor(size), [], PATTERN, knitter);
+            assert.ok(viaFindYoke, `${NAMES[size - 1]} at ${knitter.sts}x${knitter.rows}`);
+            assert.deepEqual(pairs(viaFindYoke), pairs(readBottomUpBody(contextFor(size), PATTERN, knitter)), `${NAMES[size - 1]} at ${knitter.sts}x${knitter.rows}`);
         }
     }
 });
