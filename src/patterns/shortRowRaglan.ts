@@ -6,6 +6,10 @@ import { findInText, pick, Placements, result, sizeNames, type Gauge, type Print
 // and the sleeves end in a decrease round written out for each size. The counts
 // all follow from a few choices, which are made together so that round and both
 // ribs come out even. Lengths are in cm, and gauges to 10 cm.
+//
+// Why this stays its own reader: the shared raglan reader doesn't read the
+// short-row start or the per-size decrease round. With this reader off, most
+// dataset runs lose stamps (compared at four gauges).
 
 // How each size's decrease round before the cuff is written:
 type Cuff =

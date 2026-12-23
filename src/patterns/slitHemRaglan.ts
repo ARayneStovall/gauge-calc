@@ -7,6 +7,10 @@ import { findInText, pick, Placements, result, type Gauge, type Printed, type Te
 // The first short row sets up each sleeve and the front; the yoke's rounds,
 // counted from that row, each add one stitch to every part. Lengths are in cm, so
 // they stay; gauges are to 10 cm.
+//
+// Why this stays its own reader: the shared raglan reader doesn't read the
+// short-row start or the slit hems. With this reader off, every run in the
+// dataset loses stamps (compared at four gauges).
 
 export interface SlitHemRaglan {
     // Stitches set up for each sleeve and for the front (and back).

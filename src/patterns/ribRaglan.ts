@@ -7,6 +7,10 @@ import { considerCandidate } from "../rules/solver.js";
 // section has to start and end on the right stitch for the rib to run on into
 // the next, so its counts only fit a few numbers. The cast-on, increases and
 // underarms are chosen together, for the set that comes closest in inches.
+//
+// Why this stays its own reader: the shared raglan reader doesn't choose counts
+// that keep the rib in step. With this reader off, every run in the dataset
+// loses stamps (compared at four gauges).
 
 export interface RibRaglan {
     // Times "k2, p2" is repeated in each sleeve, and in the front or back, in

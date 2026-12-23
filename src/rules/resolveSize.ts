@@ -242,7 +242,7 @@ const SIZING_HEADING_REGEX = /\bsizing\s*:/gi;
 // Child, Adult S, M, L)" instead of age ranges), a compound adult label
 // (SM, ML — sits between the standard letters in this vocabulary), or the
 // same plain-letter/numeric-prefixed vocabulary as SIZE_LABEL_REGEX above.
-const PROSE_SIZE_TOKEN_REGEX = /^(?:\d{1,2}\s*-\s*\d{1,2}\s*(?:mo|yrs?)|\d{1,2}X{1,2}L|SM|ML|X{0,3}S|M|X{0,3}L|Newborn|Preemie|Infant|Baby|Toddler|Child|Kids?|Youth|Teen)$/i;
+const PROSE_SIZE_TOKEN_REGEX = /^(?:\d{1,2}\s*-\s*\d{1,2}\s*(?:months?|mos?|years?|yrs?)|\d{1,2}X{1,2}L|SM|ML|X{0,3}S|M|X{0,3}L|Newborn|Preemie|Infant|Baby|Toddler|Child|Kids?|Youth|Teen)$/i;
 
 function extractProseLabelRun(windowText: string): { labels: string[]; categoryMarkers: Record<string, number> } {
     // Parens are just visual grouping around the same comma-separated list

@@ -408,7 +408,7 @@ function hasSpacingNote(phase: FittedPhase, wording: string | null, plainFound: 
 // page gives the plain rounds; "Decrease every round 8 times" for a single
 // spacing that can't be stamped. Counted like the stamped count: a decrease the
 // page has already worked isn't in it, so it comes off the spacing used most.
-export function spacingNote(phase: FittedPhase, unit: string, asPlain: boolean): string {
+export function spacingNote(phase: Pick<FittedPhase, "mix" | "intervalRows" | "eventCount" | "statedCount" | "decreasing">, unit: string, asPlain: boolean): string {
     const { longer, shorter } = phase.mix ?? { longer: { interval: phase.intervalRows, times: phase.eventCount }, shorter: { interval: phase.intervalRows, times: 0 } };
     const spacings = longer.times >= shorter.times ? [{ ...longer }, { ...shorter }] : [{ ...shorter }, { ...longer }];
     let left = phase.eventCount - phase.statedCount;
