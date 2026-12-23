@@ -31,11 +31,11 @@ function find(text: string, position: number | null, totalSizes: number, pattern
 }
 const values = (found: ReturnType<typeof find>) => found!.placed.sort((a, b) => a.offset - b.offset).map(p => p.to);
 
-test("Step by Step size C matches the approved table", () => {
+test("A step-by-step sweater size C matches the approved table", () => {
     assert.deepEqual(values(find(STEP, 3, 7, STEP_GAUGE, KNITTER)), [92, 19, 4, 38, 4, 19, 31, 62, 28, 340, 66, 8, 224, 66, 8, 17, 4]);
 });
 
-test("Step by Step's short rows stay as they are, as long as they make up the missing rounds", () => {
+test("A step-by-step sweater's short rows stay as they are, as long as they make up the missing rounds", () => {
     const list = STEP.indexOf("1 (2, 2, 2) (2, 2, 2) times");
     const kept = (text: string, size: number) => find(text, size, 7, STEP_GAUGE, KNITTER)!.settled;
     assert.deepEqual(kept(STEP, 1), [{ start: list, end: list + 1 }]);

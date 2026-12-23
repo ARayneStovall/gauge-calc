@@ -69,7 +69,7 @@ test("a turn whose numbers don't fit together is left alone", () => {
 });
 
 test("a toe worked at two rates shares its rounds out between them", () => {
-    // RYE: 60 stitches, 6 rounds to 36, then 4 more to 20.
+    // sock E: 60 stitches, 6 rounds to 36, then 4 more to 20.
     const text = "toe: Work rounds 1-2 a total of 4 (6, 7) times. [20 (36, 40) sts] Work round 1 a further 2 (4, 3) times. [12 (20, 28) sts]";
     const section = (name: string, stitch_count: number, repeat_multiple: number) => ({ name, stitch_count, repeat_multiple, row_count: 0, shaping_phases: [] });
     const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: { position: 2, totalSizes: 3 } as any };

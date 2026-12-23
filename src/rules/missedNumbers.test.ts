@@ -25,7 +25,7 @@ function find(text: string, { resolved = EIGHT as ResolvedSize | null, stamped =
 const brief = (missed: ReturnType<typeof find>) => missed!.map(({ original, kind, suggestion }) => [original, kind, suggestion]);
 
 // A slit-hem raglan, shortened.
-const UMBER = "COLLAR CO 88 (92) 96 (100) 100 (104) 104 (108) sts. YOKE "
+const SLIT_HEM = "COLLAR CO 88 (92) 96 (100) 100 (104) 104 (108) sts. YOKE "
     + "Short row 1 (increase round): M1R, PM, SM, k3, PM, M1L, k11 (12) 13 (14) 14 (15) 15 (16), M1R, PM, k1, turn. 8 sts increased. "
     + "Short row 2: Slip first stitch and create Double stitch, p1, SM, p13 (14) 15 (16) 16 (17) 17 (18), SM, p2, turn. "
     + "Repeat the short rows 5 (5) 5 (6) 6 (6) 8 (8) more times until a total of 14 (14) 14 (16) 16 (16) 18 (18) rows have been worked. "
@@ -33,7 +33,7 @@ const UMBER = "COLLAR CO 88 (92) 96 (100) 100 (104) 104 (108) sts. YOKE "
     + "BODY Work in knit stitches, place 51 (54) 57 (60) 62 (65) 67 (70) sleeve stitches on a strand, include the raglan stitches into the body, CO 6 (8) 10 (12) 16 (18) 22 (24) sts under each sleeve.";
 
 test("lists what's left for the knitter's size, with a suggestion only for plain counts", () => {
-    assert.deepEqual(brief(find(UMBER, { stamped: ["100) 100 (104"] })), [
+    assert.deepEqual(brief(find(SLIT_HEM, { stamped: ["100) 100 (104"] })), [
         ["14", "stitches", null],
         ["16", "stitches", null],
         ["6", "times", null],
@@ -45,7 +45,7 @@ test("lists what's left for the knitter's size, with a suggestion only for plain
 });
 
 test("the words around it only have the knitter's numbers", () => {
-    const sleeve = find(UMBER)!.find(({ original }) => original === "60")!;
+    const sleeve = find(SLIT_HEM)!.find(({ original }) => original === "60")!;
     assert.match(sleeve.text, /place 60 sleeve stitches on a strand, include/);
     const leading = find("Place (51) 54 (57) 60 (62) 65 (67) 70 sleeve stitches on hold.")!;
     assert.equal(leading[0]!.text, "Place 60 sleeve stitches on hold");
@@ -68,8 +68,8 @@ test("lengths, yarn, sizes and stitch repeats aren't counts", () => {
 });
 
 test("nothing is missed at the pattern's gauge, or where scaling changes nothing", () => {
-    assert.deepEqual(find(UMBER, { knitter: PATTERN }), []);
-    assert.deepEqual(brief(find(UMBER, { knitter: { sts: 14, rows: 31 } })), [["6", "times", null], ["16", "rows", null]]);
+    assert.deepEqual(find(SLIT_HEM, { knitter: PATTERN }), []);
+    assert.deepEqual(brief(find(SLIT_HEM, { knitter: { sts: 14, rows: 31 } })), [["6", "times", null], ["16", "rows", null]]);
     assert.deepEqual(find("CO 2 (2) 2 (2) 4 (4) 4 (4) sts", { knitter: { sts: 15, rows: 23 } }), []);
 });
 
@@ -223,10 +223,10 @@ test("a number kept on purpose isn't missed", () => {
 });
 
 test("the words around a redrawn number have only the knitter's numbers", () => {
-    const words = wordsAround({ patternText: UMBER, slots: findSizeListSlots(UMBER), resolved: EIGHT });
-    const at = UMBER.indexOf("100) 100 (104");
+    const words = wordsAround({ patternText: SLIT_HEM, slots: findSizeListSlots(SLIT_HEM), resolved: EIGHT });
+    const at = SLIT_HEM.indexOf("100) 100 (104");
     assert.deepEqual(words(at, "100"), { text: "COLLAR CO 100 sts", textIndex: 10 });
-    const sleeve = UMBER.indexOf("60) 62 (65)");
+    const sleeve = SLIT_HEM.indexOf("60) 62 (65)");
     const { text, textIndex } = words(sleeve, "60");
     assert.ok(text.startsWith("BODY Work in knit stitches, place 60 sleeve stitches on a strand"), text);
     assert.equal(text.slice(textIndex, textIndex + 2), "60");
@@ -241,7 +241,7 @@ test("a number outside any size list gets the words around it", () => {
 });
 
 test("web addresses and page headers before a number are left out", () => {
-    const text = "Nadir | www.example.ca EXAMPLE SOCK Cast on 56 stitches. Then https://youtu.be/abc You will now have a total of 188 sts.";
+    const text = "Example Co | www.example.com EXAMPLE SOCK Cast on 56 stitches. Then https://youtu.be/abc You will now have a total of 188 sts.";
     const words = wordsAround({ patternText: text, slots: findSizeListSlots(text), resolved: null });
     const first = words(text.indexOf("56"), "56");
     assert.equal(first.text.slice(0, first.textIndex), "EXAMPLE SOCK Cast on ");
@@ -250,7 +250,7 @@ test("web addresses and page headers before a number are left out", () => {
 });
 
 test("a missed number's words leave out page headers and links too", () => {
-    const text = "Nadir | www.example.ca EXAMPLE SOCK Cast on 56 (56) 56 (56) 56 (56) 56 (56) stitches.";
+    const text = "Example Co | www.example.com EXAMPLE SOCK Cast on 56 (56) 56 (56) 56 (56) 56 (56) stitches.";
     const [missed] = find(text)!;
     assert.equal(missed!.text.slice(0, missed!.textIndex), "EXAMPLE SOCK Cast on ");
 });

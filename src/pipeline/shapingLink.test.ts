@@ -56,7 +56,7 @@ test("shaping that doesn't count from the section before it is left alone", () =
     for (const sections of [sweater(48, 11, 72), sweater(48, 12, 72, 60)]) {
         assert.equal(align(sections, 17, 50)[1]!.new_stitch_count, undefined);
     }
-    // Step by Step: the only 50 is a needle length.
+    // step-by-step sweater: the only 50 is a needle length.
     assert.equal(align(sweater(48, 12, 72), 17, 50, "Switch to your 50 or 100cm needles.")[1]!.new_stitch_count, undefined);
     // No count printed for the first round.
     assert.equal(align(sweater(48, 12, 72), 17, 99)[1]!.new_stitch_count, undefined);

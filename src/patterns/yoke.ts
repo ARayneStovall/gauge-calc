@@ -138,7 +138,7 @@ export function readSharedYoke(context: MatchContext, pattern: Gauge, knitter: G
     return null;
 }
 
-// Step by Step: "k 11 (13, 15), place marker, k2, place marker, k 6 (4, 2), ..."
+// A step-by-step sweater: "k 11 (13, 15), place marker, k2, place marker, k 6 (4, 2), ..."
 function markedWording(context: MatchContext): YokeReading | null {
     const gap = ",? place marker, k2, place marker, k";
     const [setup] = readPhrase(context, `k#${gap}#${gap}#${gap}#${gap}#to end`);

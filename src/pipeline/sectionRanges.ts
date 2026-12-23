@@ -249,7 +249,7 @@ export function computeSectionRanges(patternText: string, sections: WorkingSecti
         let cursorAfter = start === -1 ? -1 : start + anchorLength;
         if (quoteFound) {
             // A quote behind the cursor is a section the page layout put out
-            // of order (RYE's toe comes before its gusset, in the next
+            // of order (sock E's toe comes before its gusset, in the next
             // column). Its heading is looked for back to the section before it
             // on the page, and has to read as one, since that stretch can
             // mention any part of the pattern.

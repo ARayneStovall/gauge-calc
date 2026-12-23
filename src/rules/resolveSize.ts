@@ -226,7 +226,7 @@ function findMeasurementTableLabelList(patternText: string): string[] | null {
     return bestRun.length >= 2 ? bestRun : null;
 }
 
-// A third detection strategy for patterns (e.g. Tin Can Knits) that state
+// A third detection strategy for patterns (e.g. some designers) that state
 // their full size list as prose right after a "sizing:" heading, mixing
 // word-based child-size ranges ("0-6 mo", "1-2 yrs") with standard and
 // compound adult letter labels ("XS, S, SM, M, ML, L, XL..."). Neither

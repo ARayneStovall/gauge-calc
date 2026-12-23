@@ -100,9 +100,9 @@ test("the other style of turn holds for sock B, sock C and sock E", () => {
     const broken = { heel_stitches: 28, held_stitches: 28, flap_row_stitches: 0, flap_rows_before_repeat: 2, flap_repeat_count: 13, turn_first_knit: 16, turn_center_stitches: 7, stitches_remaining: 18 };
     assert.equal(turnStyle(broken), "extra");
     assert.equal(gussetFromHeel(broken, 1)!.total, 76);
-    const rye = { heel_stitches: 30, held_stitches: 30, flap_row_stitches: 0, flap_rows_before_repeat: 0, flap_repeat_count: 14, turn_first_knit: 16, turn_center_stitches: 5, stitches_remaining: 18 };
-    assert.equal(turnStyle(rye), "extra");
-    assert.equal(gussetFromHeel(rye, 2)!.total, 80);
+    const sockE = { heel_stitches: 30, held_stitches: 30, flap_row_stitches: 0, flap_rows_before_repeat: 0, flap_repeat_count: 14, turn_first_knit: 16, turn_center_stitches: 5, stitches_remaining: 18 };
+    assert.equal(turnStyle(sockE), "extra");
+    assert.equal(gussetFromHeel(sockE, 2)!.total, 80);
 });
 
 test("Sock B size S at 20 x 28 gives the heel and gusset worked out by hand", () => {

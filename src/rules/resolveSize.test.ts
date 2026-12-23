@@ -60,7 +60,7 @@ test("square brackets group sizes, and a note before the list is skipped", () =>
 
 test("sizes named by a measurement can have decimals", () => {
     // A sample sweater.
-    const text = "by: Tanis Lavallée Sizes 31 (33.25, 36, 38.5, 41.25, 45.25)  [48, 52, 56, 60, 64]\" circumfer- ence at bust. Sample shown is size 36\u201d worn";
+    const text = "by: A. Designer Sizes 31 (33.25, 36, 38.5, 41.25, 45.25)  [48, 52, 56, 60, 64]\" circumfer- ence at bust. Sample shown is size 36\u201d worn";
     assert.deepEqual(resolveSizePosition(text, "36")?.labels, ["31", "33.25", "36", "38.5", "41.25", "45.25", "48", "52", "56", "60", "64"]);
     assert.equal(position(text, "38.5"), 4);
     // A decimal doesn't start a list, follow a needle size, or carry numbered sizes into measurements.
@@ -246,9 +246,9 @@ test("Adult and Child pick between sizes with the same label", () => {
     assert.equal(position(both, "adult m"), 5);
     assert.equal(sizesToChooseFrom(both, "Adult S"), null);
     assert.deepEqual(sizesToChooseFrom(both, "S"), ["Child S", "Child M", "Child L", "Adult S", "Adult M", "Adult L"]);
-    // RYE: only the adult sizes are marked, and nothing repeats.
-    const rye = "sizing: Newborn (Baby, Toddler, Child, Adult S, M, L) Cast on 36 (40, 44, 52, 60, 64, 72) sts. Work 18 (20, 22, 26, 30, 32, 36) sts.";
-    for (const size of ["Adult S", "S", "Size adult s"]) assert.equal(position(rye, size), 5);
-    assert.equal(position(rye, "Child"), 4);
-    assert.deepEqual(sizesToChooseFrom(rye, "Child S"), ["Newborn", "Baby", "Toddler", "Child", "S", "M", "L"]);
+    // sock E: only the adult sizes are marked, and nothing repeats.
+    const sockE = "sizing: Newborn (Baby, Toddler, Child, Adult S, M, L) Cast on 36 (40, 44, 52, 60, 64, 72) sts. Work 18 (20, 22, 26, 30, 32, 36) sts.";
+    for (const size of ["Adult S", "S", "Size adult s"]) assert.equal(position(sockE, size), 5);
+    assert.equal(position(sockE, "Child"), 4);
+    assert.deepEqual(sizesToChooseFrom(sockE, "Child S"), ["Newborn", "Baby", "Toddler", "Child", "S", "M", "L"]);
 });

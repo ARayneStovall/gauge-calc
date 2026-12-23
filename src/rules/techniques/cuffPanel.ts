@@ -1,5 +1,5 @@
 // A panel down the front of a sock ("k6 (7, 8), p18 (18, 20), knit to end", as in
-// tin can knits' RYE). It sits in the middle of the half that becomes the top of
+// sock E). It sits in the middle of the half that becomes the top of
 // the foot, so it's worked out from the new cast-on: scaled on its own it could
 // end up off-center, or wider than the half it's on.
 import { everySize, readPhrase } from "../../patterns/placements.js";

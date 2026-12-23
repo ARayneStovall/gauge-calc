@@ -12,7 +12,7 @@ test("the end is the nearest count the decreases can land on", () => {
     assert.equal(rescaleToeEnd(56, 24, 36, 32, 20), 16);
     // Sock C: 12.5 stitches' width.
     assert.equal(rescaleToeEnd(56, 20, 36, 32, 20), 12);
-    // RYE: 12.5 again, but 38 can only reach 14 or 10.
+    // sock E: 12.5 again, but 38 can only reach 14 or 10.
     assert.equal(rescaleToeEnd(60, 20, 38, 32, 20), 14);
 });
 

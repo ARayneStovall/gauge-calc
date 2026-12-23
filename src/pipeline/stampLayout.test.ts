@@ -152,7 +152,7 @@ test("a note goes beside its line if it fits, or just below", () => {
     const heading = { x: 72, y: 504.5, width: 23, size: 11 };
     const paragraph = { x: 72, y: 485, width: 450, size: 11 };
     assert.deepEqual(placeNote(line, [line, heading, paragraph], 140, 10), { x: 278, y: 524 });
-    // Step by Step: the line nearly reaches the margin, over a short heading.
+    // A step-by-step sweater: the line nearly reaches the margin, over a short heading.
     const long = { ...line, width: 413 };
     const below = placeNote(long, [long, heading, paragraph], 140, 10)!;
     assert.equal(below.x, 345);
@@ -165,7 +165,7 @@ test("a note with no clear space is left out", () => {
 });
 
 test("a note with no room by its line goes at the end of the paragraph", () => {
-    // Step by Step, page 5: the left column's paragraph, beside another column.
+    // step-by-step sweater, page 5: the left column's paragraph, beside another column.
     const box = (x: number, y: number, width: number) => ({ x, y, width, size: 11 });
     const anchor = box(72, 234.8, 203);
     const column = [box(349, 254.1, 125), box(349, 240.8, 137), box(349, 227.3, 152), box(349, 213.8, 100), box(292, 194.3, 28), box(349, 194.6, 123)];
