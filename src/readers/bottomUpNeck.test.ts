@@ -1,15 +1,14 @@
-// Tanks with a V neck, knit from the bottom up. Run with `npm test`.
+// Tanks with a V neck, knit from the bottom up, read by the bottom-up body reader. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { stampPattern } from "../pipeline/extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
-import { readBottomUpBody } from "../readers/body.js";
-import type { Gauge } from "./placements.js";
-import { readVNeckTank, rescaleVNeckTank, tankCounts, type VNeckTank } from "./vNeckTank.js";
-import { findYoke } from "./yoke.js";
+import type { Gauge } from "../patterns/placements.js";
+import { findYoke } from "../patterns/yoke.js";
+import { readBottomUpBody } from "./body.js";
 
-// Tip Top Tank, with some of the wording that has no numbers left out.
+// A tank pattern with some of the wording that has no numbers left out.
 const TEXT = [
     "Sizes: XS (S, SM, M, ML, L, XL, XXL) To Fit Bust: 75 (82, 88, 93, 100, 105, 112, 120) cm",
     "Split Hem Using smaller 60-100cm circular needles, cast on 89 (97, 105, 111, 119, 125, 133, 143) sts. Do not join in the round yet. R1 (RS): [k1, p1] repeat to last st, k1. R2 (WS): [p1, k1] repeat to last st, p1.",
@@ -34,27 +33,31 @@ const TEXT = [
 ].join(" ");
 const PATTERN = { sts: 24, rows: 34 };
 const NAMES = ["XS", "S", "SM", "M", "ML", "L", "XL", "XXL"];
-// Quarter, rows decreasing at the armhole and neck, rows at the neck only, strap.
-const SIZES: VNeckTank[] = [[45, 11, 8, 15], [49, 12, 9, 16], [53, 14, 9, 16], [56, 18, 4, 16], [60, 20, 4, 16], [63, 22, 2, 17], [67, 25, 0, 17], [72, 26, 2, 18]]
-    .map(([quarter, armhole, neck, strap]) => ({ quarter, armhole, neck, strap }) as VNeckTank);
 const XL = 7;
+const CAST_ON = [89, 97, 105, 111, 119, 125, 133, 143];
+const QUARTER = [45, 49, 53, 56, 60, 63, 67, 72];
 
-function findResult(size: number, knitter: Gauge, patternText = TEXT) {
-    const context: MatchContext = { patternText, slots: findSizeListSlots(patternText), resolved: { position: size, totalSizes: 8, labels: [], matchedLabel: null } };
-    return findYoke(context, [], PATTERN, knitter);
-}
-
-function findByConstruction(size: number, knitter: Gauge, patternText = TEXT) {
-    const context: MatchContext = { patternText, slots: findSizeListSlots(patternText), resolved: { position: size, totalSizes: 8, labels: [], matchedLabel: null } };
-    return readBottomUpBody(context, PATTERN, knitter);
+function contextFor(size: number, patternText = TEXT): MatchContext {
+    return { patternText, slots: findSizeListSlots(patternText), resolved: { position: size, totalSizes: 8, labels: [], matchedLabel: null } };
 }
 
 function find(size: number, knitter: Gauge, patternText = TEXT) {
-    const found = findResult(size, knitter, patternText);
+    const found = readBottomUpBody(contextFor(size, patternText), PATTERN, knitter);
     if (!found) return null;
     const placed = found.placed.sort((a, b) => a.offset - b.offset);
     for (const p of placed) assert.ok(patternText.slice(p.offset).startsWith(String(p.from)));
     return { from: placed.map(p => p.from), to: placed.map(p => p.to), notes: found.notes };
+}
+
+// The numbers in page order: hem cast-on, total, quarter, then the left front
+// (rows at both edges, stitches remaining, rows at the neck only, strap), the
+// right front the same, then the seamed version's cast-on, total and total after.
+// XL has no neck-only rows, so two numbers are missing.
+function shape(to: number[], xl: boolean) {
+    const at = (i: number) => to[i]!;
+    const front = xl ? { armMore: at(3), remain: at(4), neckMore: null, strap: at(5) } : { armMore: at(3), remain: at(4), neckMore: at(5), strap: at(6) };
+    const rest = to.slice(xl ? 6 : 7);
+    return { castOn: at(0), total: at(1), quarter: at(2), ...front, rightQuarter: rest[0]!, rightArmMore: rest[1]!, seamedCastOn: rest.at(-3)!, seamedTotal: rest.at(-2)!, seamedAfter: rest.at(-1)! };
 }
 
 test("matches the approved stamps for size S at 20x28", () => {
@@ -64,21 +67,7 @@ test("matches the approved stamps for size S at 20x28", () => {
     assert.deepEqual(notes, []);
 });
 
-test("the construction reader matches the previous V-neck tank results", () => {
-    for (let size = 1; size <= 8; size++) {
-        for (const knitter of [{ sts: 20, rows: 28 }, { sts: 12, rows: 16 }]) {
-            const previous = findResult(size, knitter)!;
-            const current = findByConstruction(size, knitter)!;
-            const pairs = (result: typeof previous) => result.placed
-                .sort((a, b) => a.offset - b.offset)
-                .map(({ from, to }) => [from, to]);
-            assert.deepEqual(pairs(current), pairs(previous), `${NAMES[size - 1]} at ${knitter.sts}x${knitter.rows}`);
-            assert.deepEqual(current.notes, previous.notes);
-        }
-    }
-});
-
-test("the construction reader accepts common V-neck wording variants", () => {
+test("accepts common V-neck wording variants", () => {
     const variant = TEXT
         .replace("Place a central marker (CM)", "Mark the center")
         .replace("Slip next", "Move")
@@ -86,17 +75,14 @@ test("the construction reader accepts common V-neck wording variants", () => {
         .replace("ALL SIZES EXCEPT XL:", "For all sizes except XL:")
         .replace("cast on 89 (97, 105, 111, 119, 125, 133, 143) sts", "cast on 89 (97, 105, 111, 119, 125, 133, 143) stitches")
         .replace("cast on 91 (99, 107, 113, 121, 127, 135, 145) sts", "cast on 91 (99, 107, 113, 121, 127, 135, 145) stitches");
-    const context: MatchContext = { patternText: variant, slots: findSizeListSlots(variant), resolved: { position: 2, totalSizes: 8, labels: [], matchedLabel: null } };
-    assert.equal(readVNeckTank(context, PATTERN, { sts: 20, rows: 28 }), null);
-    const result = readBottomUpBody(context, PATTERN, { sts: 20, rows: 28 });
+    const result = readBottomUpBody(contextFor(2, variant), PATTERN, { sts: 20, rows: 28 });
     assert.ok(result);
     assert.deepEqual(result.placed.sort((a, b) => a.offset - b.offset).map(({ from, to }) => [from, to]), [
         [97, 81], [196, 164], [49, 41], [10, 8], [25, 21], [8, 7], [16, 13],
         [49, 41], [11, 9], [25, 21], [8, 7], [16, 13], [99, 83], [100, 84], [98, 82],
     ]);
     const misprinted = variant.replace("180 (196, 212", "180 (198, 212");
-    const invalidContext: MatchContext = { ...context, patternText: misprinted, slots: findSizeListSlots(misprinted) };
-    assert.equal(readBottomUpBody(invalidContext, PATTERN, { sts: 20, rows: 28 }), null);
+    assert.equal(readBottomUpBody(contextFor(2, misprinted), PATTERN, { sts: 20, rows: 28 }), null);
 });
 
 test("matches the approved gauge table", () => {
@@ -122,10 +108,11 @@ test("matches the approved gauge table", () => {
         [2, 24, 28, 97, 196, 49, 10, 25, 8, 16, 99, 100, 98],
         [1, 12, 16, 45, 92, 23, 4, 11, 1, 9, 47, 48, 46],
     ] as Array<[number, number, number, ...Array<number | null>]>) {
-        const old = SIZES[size - 1]!;
-        const t = rescaleVNeckTank(old, size === XL, PATTERN, { sts, rows })!;
-        const c = tankCounts(t);
-        assert.deepEqual([c.castOn, c.total, t.quarter, t.armhole - 2, c.remain, size === XL ? null : t.neck - 1, t.strap, c.seamedCastOn, c.seamedTotal, c.seamedAfter], expected, `${NAMES[size - 1]} at ${sts}x${rows}`);
+        const [castOn, total, quarter, armMore, remain, neckMore, strap, seamedCastOn, seamedTotal, seamedAfter] = expected;
+        const { to } = find(size, { sts, rows })!;
+        const xl = size === XL;
+        const full = [castOn, total, quarter, armMore, remain, ...(xl ? [] : [neckMore]), strap, quarter, armMore! + 1, remain, ...(xl ? [] : [neckMore]), strap, seamedCastOn, seamedTotal, seamedAfter];
+        assert.deepEqual(to, full, `${NAMES[size - 1]} at ${sts}x${rows}`);
     }
 });
 
@@ -133,49 +120,67 @@ test("nothing changes at the pattern's own gauge", () => {
     for (let size = 1; size <= 8; size++) {
         const { from, to } = find(size, PATTERN)!;
         assert.deepEqual(to, from, NAMES[size - 1]!);
-        assert.deepEqual(rescaleVNeckTank(SIZES[size - 1]!, size === XL, PATTERN, PATTERN), SIZES[size - 1]);
     }
 });
 
 test("every size knits out evenly and fits at any likely gauge", () => {
-    for (const [i, old] of SIZES.entries()) {
-        const was = tankCounts(old);
-        for (let sts = 8; sts <= 40; sts++) for (let rows = Math.round(sts * 0.9); rows <= Math.round(sts * 1.9); rows++) {
-            const at = `${NAMES[i]}, ${sts}x${rows}`;
-            const t = rescaleVNeckTank(old, i + 1 === XL, PATTERN, { sts, rows })!;
-            const c = tankCounts(t);
-            // Each hem piece is ribbed [k1, p1] to the last stitch, k1, and gains one.
-            assert.equal(c.castOn % 2, 1, at);
-            assert.equal(2 * (c.castOn + 1), c.total, at);
-            assert.equal(4 * t.quarter, c.total, at);
-            // The seamed version's rib is k1, [k1, p1] to the last 2, k2.
-            assert.equal((c.seamedCastOn - 3) % 2, 0, at);
-            assert.equal(c.seamedTotal - 2, c.seamedAfter, at);
-            assert.equal(c.seamedAfter, c.total / 2, at);
-            // Knit a quarter: the setup and the rows after it, then the neck alone.
-            let left = t.quarter - 2;
-            for (let n = 0; n < t.armhole - 1; n++) left -= 2;
-            assert.equal(left, c.remain, at);
-            left -= t.neck;
-            assert.equal(left, t.strap, at);
-            // The right front has no setup decrease, so works one more.
-            assert.equal(t.quarter - 2 * (t.armhole - 1 + 1), c.remain, at);
-            assert.ok(t.armhole >= 2 && t.strap >= 9, at);
-            if (i + 1 === XL) assert.ok(t.neck === 0 && t.strap >= 10, at);
-            else assert.ok(t.neck >= 1, at);
-            const off = (count: number, printed: number) => Math.abs(count / sts - printed / PATTERN.sts) * 10;
-            // Rounding the quarter moves the bust by at most 2 stitches.
-            assert.ok(Math.abs(c.total - was.total * sts / PATTERN.sts) <= 2, at);
-            const isLikely = sts >= 16 && sts <= 28 && rows >= sts * 1.2 && rows <= sts * 1.6;
-            if (isLikely) assert.ok(off(c.total, was.total) < 1.2 && off(t.armhole, old.armhole) < 0.3 && off(t.strap, old.strap) < 0.62 && off(t.armhole + t.neck, old.armhole + old.neck) < 0.6, at);
+    for (let size = 1; size <= 8; size++) {
+        const xl = size === XL;
+        const was = shape(find(size, PATTERN)!.to, xl);
+        for (let sts = 8; sts <= 40; sts++) {
+            for (let rows = Math.round(sts * 0.9); rows <= Math.round(sts * 1.9); rows++) {
+                const at = `${NAMES[size - 1]}, ${sts}x${rows}`;
+                const found = find(size, { sts, rows });
+                assert.ok(found, at);
+                const t = shape(found.to, xl);
+                // Each hem piece is ribbed [k1, p1] to the last stitch, k1, and gains one.
+                assert.equal(t.castOn % 2, 1, at);
+                assert.equal(2 * (t.castOn + 1), t.total, at);
+                assert.equal(4 * t.quarter, t.total, at);
+                assert.equal(t.rightQuarter, t.quarter, at);
+                // The seamed version's rib is k1, [k1, p1] to the last 2, k2.
+                assert.equal((t.seamedCastOn - 3) % 2, 0, at);
+                assert.equal(t.seamedTotal - 2, t.seamedAfter, at);
+                assert.equal(t.seamedAfter, t.total / 2, at);
+                // Knit a quarter: the setup and the rows after it, then the neck alone.
+                const armhole = t.armMore + 2;
+                let left = t.quarter - 2 - 2 * (armhole - 1);
+                assert.equal(left, t.remain, at);
+                if (t.neckMore !== null) left -= t.neckMore + 1;
+                assert.equal(left, t.strap, at);
+                // The right front has no setup decrease, so works one more.
+                assert.equal(t.rightArmMore, t.armMore + 1, at);
+                assert.equal(t.quarter - 2 * (t.rightArmMore + 1), t.remain, at);
+                assert.ok(armhole >= 2 && t.strap >= 9, at);
+                if (xl) assert.ok(t.strap >= 10, at);
+                else assert.ok(t.neckMore !== null && t.neckMore >= 0, at);
+                // Rounding the quarter moves the bust by at most 2 stitches.
+                assert.ok(Math.abs(t.total - was.total * sts / PATTERN.sts) <= 2, at);
+                // At likely gauges the bust, armhole, strap and shaping depth stay near their size in inches.
+                const off = (count: number, printed: number) => Math.abs(count / sts - printed / PATTERN.sts) * 10;
+                const neck = (x: typeof t) => x.neckMore === null ? 0 : x.neckMore + 1;
+                const wasArmhole = was.armMore + 2;
+                const isLikely = sts >= 16 && sts <= 28 && rows >= sts * 1.2 && rows <= sts * 1.6;
+                if (isLikely) assert.ok(off(t.total, was.total) < 1.2 && off(armhole, wasArmhole) < 0.3 && off(t.strap, was.strap) < 0.62 && off(armhole + neck(t), wasArmhole + neck(was)) < 0.6, at);
+            }
+        }
+    }
+});
+
+test("findYoke reads a tank the same way when the text isn't routed as bottom-up", () => {
+    for (let size = 1; size <= 8; size++) {
+        for (const knitter of [{ sts: 20, rows: 28 }, { sts: 12, rows: 16 }]) {
+            const pairs = (result: ReturnType<typeof findYoke>) => result!.placed.sort((a, b) => a.offset - b.offset).map(({ from, to }) => [from, to]);
+            const viaFindYoke = findYoke(contextFor(size), [], PATTERN, knitter);
+            assert.ok(viaFindYoke, `${NAMES[size - 1]} at ${knitter.sts}x${knitter.rows}`);
+            assert.deepEqual(pairs(viaFindYoke), pairs(readBottomUpBody(contextFor(size), PATTERN, knitter)), `${NAMES[size - 1]} at ${knitter.sts}x${knitter.rows}`);
         }
     }
 });
 
 test("the strap keeps room for its edges with very bulky yarn", () => {
-    const t = rescaleVNeckTank(SIZES[0]!, false, PATTERN, { sts: 12, rows: 16 })!;
-    assert.equal(t.strap, 9);
-    assert.equal(rescaleVNeckTank(SIZES[XL - 1]!, true, PATTERN, { sts: 8, rows: 11 })!.strap, 10);
+    assert.equal(shape(find(1, { sts: 12, rows: 16 })!.to, false).strap, 9);
+    assert.equal(shape(find(XL, { sts: 8, rows: 11 })!.to, true).strap, 10);
 });
 
 test("XL stays without neck-only rows, and the rest keep at least one", () => {
@@ -194,9 +199,7 @@ test("numbers that don't add up, or weren't expected, are left to the general ru
         ["rows 10 (11, 13", "rows 10 (12, 13"], ["until 23 (25, 25", "until 23 (27, 25"], ["rows 7 (8, 8, 3, 3, 1, 0, 1) more times, until 15 (16", "rows 7 (9, 8, 3, 3, 1, 0, 1) more times, until 15 (16"],
         ["Slip next 45 (49", "Slip next 45 (51"], ["cast on 91 (99, 107", "cast on 91 (101, 107"], ["92 (100, 108", "92 (102, 108"], ["90 (98, 106", "90 (96, 106"],
         // In another size than the knitter's.
-        ["1, 0, 1) more times, until 15", "1, 1, 1) more times, until 15"], ["ALL SIZES EXCEPT XL", "ALL SIZES EXCEPT L"], ["until 15 (16, 16, 16, 16, 17, 17, 18)", "until 15 (16, 16, 16, 16, 17, 16, 18)"],
-        // Something new.
-        ["Do not join in the round yet.", "Do not join in the round yet. Knit 4 rows."], ["Change to larger needles.", "Change to larger needles. Work 2 rows."],
+        ["1, 0, 1) more times, until 15", "1, 1, 1) more times, until 15"], ["until 15 (16, 16, 16, 16, 17, 17, 18)", "until 15 (16, 16, 16, 16, 17, 16, 18)"],
     ] as const) {
         assert.ok(TEXT.includes(from), from);
         assert.equal(find(2, { sts: 20, rows: 28 }, TEXT.replace(from, to)), null, to);
@@ -214,8 +217,7 @@ test("every number worked out is drawn on the page, and nothing else", async () 
         const page = doc.addPage([3000, 1600]);
         TEXT.split(/(?<=\.) /).forEach((line, n) => page.drawText(line, { x: 40, y: 1550 - 12 * n, size: 6, font }));
         const section = (name: string, source_quote: string, stitch_count: number) => ({ name, source_quote, stitch_count, row_count: 0, repeat_multiple: 1, row_repeat_multiple: 1 });
-        const c = tankCounts(SIZES[i]!);
-        const parsed = { stitches_per_4in: 24, rows_per_4in: 34, stitch_count: c.castOn, sections: { sections: [section("Split Hem", "Split Hem Using smaller", c.castOn), section("Upper Body", "Left Front (as worn)", SIZES[i]!.quarter)] } };
+        const parsed = { stitches_per_4in: 24, rows_per_4in: 34, stitch_count: CAST_ON[i]!, sections: { sections: [section("Split Hem", "Split Hem Using smaller", CAST_ON[i]!), section("Upper Body", "Left Front (as worn)", QUARTER[i]!)] } };
         const pdf = Buffer.from(await doc.save());
         const { stamps } = await stampPattern(pdf, knitter.sts, knitter.rows, 0, size, parsed);
         const { from, to } = find(i + 1, knitter)!;

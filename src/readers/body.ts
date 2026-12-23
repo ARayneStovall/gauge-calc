@@ -4,7 +4,6 @@ import { rescaleTimes, type RepeatedRows } from "../rules/rowRepeats.js";
 import type { Gauge, Printed, YokeResult } from "../types.js";
 import { Placements, result, type TextRange } from "../patterns/placements.js";
 import { readSplitBody as readLegacySplitBody } from "../patterns/splitBody.js";
-import { readVNeckTank } from "../patterns/vNeckTank.js";
 
 const LIST = String.raw`(\d+(?:[\s,()]+\d+)+\)?)`;
 const ORDINALS = String.raw`((?:\d+(?:st|nd|rd|th)[\s,]+(?:and\s+)?)+)`;
@@ -218,7 +217,7 @@ function neckOnlyStart(text: string, from: number): number | null {
     return match ? from + match.index : null;
 }
 
-function readBottomUpNeck(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
+export function readBottomUpNeck(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     if (!context.resolved || !pattern.rows || !knitter.rows) return null;
     const { patternText: text, resolved } = context;
     const leftHeading = /\bleft\s+front\b/i.exec(text);
@@ -338,6 +337,5 @@ export function readBottomUpBody(context: MatchContext, pattern: Gauge, knitter:
     if (!context.resolved) return null;
     return readSplitBody(context, pattern, knitter)
         ?? readBottomUpNeck(context, pattern, knitter)
-        ?? readLegacySplitBody(context, pattern, knitter)
-        ?? readVNeckTank(context, pattern, knitter);
+        ?? readLegacySplitBody(context, pattern, knitter);
 }
