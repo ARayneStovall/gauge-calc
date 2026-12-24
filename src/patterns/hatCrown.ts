@@ -3,8 +3,7 @@ import { Placements, readNumber, result, type Gauge, type Printed, type YokeResu
 import { rescaleCount } from "../rules/rescale.js";
 import { crownFor, CROWN_STITCHES_PER_SECTION, CROWN_FEWEST_STITCHES_PER_SECTION, type Crown } from "../rules/techniques/crown.js";
 
-// Hats worked up from the brim and closed with a square crown, like My Baker's
-// Hat: the round is split into equal sections, and each one loses a stitch at
+// Hats worked up from the brim and closed with a square crown: the round is split into equal sections, and each one loses a stitch at
 // either end every second round. The cast-on decides everything after it, down
 // to how many stitches are left at the top. Only for patterns in one size; one
 // that doesn't add up this way is left to the general rules.

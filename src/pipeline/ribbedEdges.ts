@@ -8,7 +8,7 @@ const RIBBED_EDGES_REGEX = new RegExp(String.raw`\bfirst\s+and\s+last\s+${SIZE_L
 const ROUND_TOTAL_REGEX = /\bwork\s+round\s+(\d+)\s+a\s+total\s+of\s+([\dX\s,()]+?)\s*times\b/dgi;
 
 // Ribbing worked over the first and last stitches of a round and then bound off
-// (Edinburgh: 72 less 10 at each end leaves 52), and the flat piece decreased
+// (a dog sweater: 72 less 10 at each end leaves 52), and the flat piece decreased
 // from what's left. Works the edge out first, then what it leaves:
 // - The rib runs across the start of the round, so an even edge stays even and
 //   an odd one odd. Otherwise two knit stitches end up side by side.

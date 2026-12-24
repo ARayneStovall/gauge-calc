@@ -3,7 +3,7 @@ import { Placements, result, type Gauge, type Printed, type YokeNote, type YokeR
 import { ordinal } from "../rules/rescale.js";
 import { considerCandidate } from "../rules/solver.js";
 
-// Sweaters knit top down in k2, p2 rib throughout, like Copper Crest. Each
+// Sweaters knit top down in k2, p2 rib throughout. Each
 // section has to start and end on the right stitch for the rib to run on into
 // the next, so its counts only fit a few numbers. The cast-on, increases and
 // underarms are chosen together, for the set that comes closest in inches.

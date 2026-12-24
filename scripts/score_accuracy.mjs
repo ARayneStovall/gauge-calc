@@ -13,7 +13,7 @@ import { findSamplePdf, hasSampleDir, missingMessage, sampleDir } from "./sample
 //
 //   npm run score                         parse every reviewed pattern once and score it
 //   npm run score -- --repeat 3           parse each 3 times (the LLM isn't deterministic)
-//   npm run score -- --files "Hat,Petty"  only these patterns (exact or partial name)
+//   npm run score -- --files "Hat,Sock"  only these patterns (exact or partial name)
 //   npm run score -- --from scoreRuns/2026-11-24-01
 //                                         re-score saved parses without calling the LLM
 //                                         (a testRuns/ folder works too)

@@ -18,15 +18,15 @@ function rangesOf(text: string, sections: any[]): string[] {
     });
 }
 
-// Edinburgh Seamless Dog Sweater: each quote is the checkpoint at the END of
+// A seamless dog sweater: each quote is the checkpoint at the END of
 // its section. Ranges used to start at the quote, so "Work 10 rounds" fell
 // outside Neck Ribbing and the chest's instructions fell inside it.
-const EDINBURGH =
+const DOG_SWEATER =
     "Neck Ribbing Cast on 48 Sts. Work 10 rounds in rib (K1, P1) You should still have 48 Sts on your needles. " +
     "Chest Round 1: K entire round, Kfb. There are now a total of 72 Sts on your needles.";
 
 test("a section starts at its heading, not at an end-of-section quote", () => {
-    const [neck, chest] = rangesOf(EDINBURGH, [
+    const [neck, chest] = rangesOf(DOG_SWEATER, [
         section("Neck Ribbing", "You should still have 48 Sts on your needles."),
         section("Chest", "There are now a total of 72 Sts on your needles."),
     ]);
@@ -37,7 +37,7 @@ test("a section starts at its heading, not at an end-of-section quote", () => {
 });
 
 test("a heading split by an unreadable ligature still matches", () => {
-    // Broken Record socks: the PDF's "ti" comes out as U+FFFD.
+    // Sock C: the PDF's "ti" comes out as U+FFFD.
     const text = "Leg Knit 60 rounds. Slip-s�tch Heel Flap Work across 28 sts. Repeat rows 1 and 2 for a total of 28 rows worked.";
     const [, flap] = rangesOf(text, [
         section("Leg", "Knit 60 rounds."),
@@ -53,7 +53,7 @@ test("a heading with a ligature split by a space still matches", () => {
 });
 
 test("a quote that opens the section, before its heading word, stays the start", () => {
-    // Petty Harbour: "Cast on 56 stitches" comes before the word "RIBBING".
+    // Sock B: "Cast on 56 stitches" comes before the word "RIBBING".
     const text = "Cast on 56 stitches. RIBBING Work 12 rounds of 1x1 ribbing. LEG Round 1: K all stitches.";
     const [ribbing] = rangesOf(text, [section("RIBBING", "Cast on 56 stitches."), section("LEG", "Round 1: K all stitches.")]);
     assert.ok(ribbing!.startsWith("Cast on 56 stitches."));
@@ -61,7 +61,7 @@ test("a quote that opens the section, before its heading word, stays the start",
 });
 
 test("only looks back as far as the previous section", () => {
-    // RYE socks: section names like "cuff" also appear in the overview, long
+    // sock E: section names like "cuff" also appear in the overview, long
     // before the instructions. The heading found must be the one after the
     // previous section, nearest the quote.
     const text = "Construction: the cuff, then the heel flap. cuff: Cast on 60 sts. Work in rib. heel flap: Work back and forth over 30 sts.";
@@ -76,15 +76,15 @@ test("with no quote in the text, the heading after the previous section is the s
     assert.ok(sleeves!.startsWith("Sleeves Pick up"));
 });
 
-// RYE socks, the case that stamped nothing: the overview names every section,
+// sock E, the case that stamped nothing: the overview names every section,
 // and the quotes below are what Gemini returned for this text.
-const RYE =
+const SOCK_E =
     "The socks are cast on at the cuff, then worked to the heel. The gusset is worked in decreasing rounds. " +
     "cuff: Using smaller needles cast on 36 (40, 44, 52,  60, 64, 72) sts, PM and join. Work in 1x1 rib. " +
     "gusset: Work rounds 1-2 a total of 7 (7, 8, 9,  10, 12, 13) times. [36 (40, 44, 52,  60, 64, 72) sts]";
 
 test("a quote with its double spaces collapsed is still found", () => {
-    const [cuff, gusset] = rangesOf(RYE, [
+    const [cuff, gusset] = rangesOf(SOCK_E, [
         section("cuff", "Using smaller needles cast on 36 (40, 44, 52, 60, 64, 72) sts, PM and join."),
         section("gusset", "Work rounds 1-2 a total of 7 (7, 8, 9, 10, 12, 13) times."),
     ]);
@@ -93,7 +93,7 @@ test("a quote with its double spaces collapsed is still found", () => {
 });
 
 test("a quote with its size lists cut down to one size is still found", () => {
-    const [cuff, gusset] = rangesOf(RYE, [
+    const [cuff, gusset] = rangesOf(SOCK_E, [
         section("cuff", "Using smaller needles cast on 60 sts, PM and join."),
         section("gusset", "[60 sts]"),
     ]);
@@ -121,7 +121,7 @@ test("a quote that spells out an unreadable ligature is still found", () => {
 });
 
 test("with no quote in the text, a real heading wins over a mention in the introduction", () => {
-    const [cuff, gusset] = rangesOf(RYE, [section("cuff", "not in the text"), section("gusset", "not in the text either")]);
+    const [cuff, gusset] = rangesOf(SOCK_E, [section("cuff", "not in the text"), section("gusset", "not in the text either")]);
     assert.ok(cuff!.startsWith("cuff: Using smaller"));
     assert.ok(gusset!.startsWith("gusset: Work rounds"));
 });

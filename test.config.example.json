@@ -5,9 +5,9 @@
   "stampDx": 0,
   "repeat": 5,
   "stampEveryRun": false,
-  "files": ["Edinburgh_Seamless_Dog_Sweater_PDF", "Maddy - Top", "Intarsia - Sweater.pdf ", "Lavender field - T-shirt.pdf", "Petty_Harbour.pdf ", "Bow Pop Mittens.pdf", "Selia - Vest.pdf", "Summer Lotus - Blouse.pdf", "Tide Lace - Camisole.pdf", "Trio Crochet Top.pdf", "Twinlace - Skirt.pdf", "Utsubo_sock_Englishversion_v1.pdf"],
+  "files": ["Example_Dog_Sweater_PDF", "Example Raglan - Sweater.pdf", "Example Intarsia - Sweater.pdf", "Example Chart Yoke - Top.pdf", "Example_Sock.pdf", "Example Mittens.pdf", "Example Vest.pdf", "Example Lace - Camisole.pdf", "Example Crochet Top.pdf", "Example Skirt.pdf", "Example_Toe_Up_Sock.pdf"],
   "overrides": {
-    "Maddy - Top": { "sts": 22, "row": 30, "repeat": 5 },
-    "Intarsia - Sweater.pdf ": { "sts": 22, "row": 30, "repeat": 5 }
+    "Example Raglan - Sweater.pdf": { "sts": 22, "row": 30, "repeat": 5 },
+    "Example Intarsia - Sweater.pdf": { "sts": 22, "row": 30, "repeat": 5 }
   }
 }

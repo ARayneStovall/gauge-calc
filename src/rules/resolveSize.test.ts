@@ -47,7 +47,7 @@ test("letters that aren't a list of sizes are ignored", () => {
 });
 
 test("square brackets group sizes, and a note before the list is skipped", () => {
-    // Simple Summer Tweed.
+    // A sample pattern.
     const text = "Finished Sizes: (Intended to fit with some positive ease. Please also refer to schematic on the last page.) XS (S M L) [XL XXL XXXL] chest/bust (inches): 32 36 40";
     assert.deepEqual(resolveSizePosition(text, "XL")?.labels, ["XS", "S", "M", "L", "XL", "XXL", "XXXL"]);
     assert.equal(position(text, "XL"), 5);
@@ -59,8 +59,8 @@ test("square brackets group sizes, and a note before the list is skipped", () =>
 });
 
 test("sizes named by a measurement can have decimals", () => {
-    // Metropolis.
-    const text = "by: Tanis Lavallée Sizes 31 (33.25, 36, 38.5, 41.25, 45.25)  [48, 52, 56, 60, 64]\" circumfer- ence at bust. Sample shown is size 36\u201d worn";
+    // A sample sweater.
+    const text = "by: A. Designer Sizes 31 (33.25, 36, 38.5, 41.25, 45.25)  [48, 52, 56, 60, 64]\" circumfer- ence at bust. Sample shown is size 36\u201d worn";
     assert.deepEqual(resolveSizePosition(text, "36")?.labels, ["31", "33.25", "36", "38.5", "41.25", "45.25", "48", "52", "56", "60", "64"]);
     assert.equal(position(text, "38.5"), 4);
     // A decimal doesn't start a list, follow a needle size, or carry numbered sizes into measurements.
@@ -81,7 +81,7 @@ test("an inch mark before the list doesn't end it", () => {
 });
 
 test("sizes named in words count when the instructions use lists that long", () => {
-    // Winter Light Hat.
+    // A sample hat.
     const intro = "SIZES For help choosing a hat size, check out our guide on How to Knit the Right Hat Size! Baby (Toddler, Kid, Adult Small/Medium, Adult Large) To fit actual head circumference of 14\u201316 (16\u201318, 18\u201320, 20\u201322, 22\u201324) inches.";
     const body = " Cast on 72 (80, 88, 96, 104) stitches. Work 6 (6, 8, 8, 10) rounds.";
     assert.deepEqual(sizesToChooseFrom(intro + body, "Adult"), ["Baby", "Toddler", "Kid", "Adult Small/Medium", "Adult Large"]);
@@ -246,9 +246,9 @@ test("Adult and Child pick between sizes with the same label", () => {
     assert.equal(position(both, "adult m"), 5);
     assert.equal(sizesToChooseFrom(both, "Adult S"), null);
     assert.deepEqual(sizesToChooseFrom(both, "S"), ["Child S", "Child M", "Child L", "Adult S", "Adult M", "Adult L"]);
-    // RYE: only the adult sizes are marked, and nothing repeats.
-    const rye = "sizing: Newborn (Baby, Toddler, Child, Adult S, M, L) Cast on 36 (40, 44, 52, 60, 64, 72) sts. Work 18 (20, 22, 26, 30, 32, 36) sts.";
-    for (const size of ["Adult S", "S", "Size adult s"]) assert.equal(position(rye, size), 5);
-    assert.equal(position(rye, "Child"), 4);
-    assert.deepEqual(sizesToChooseFrom(rye, "Child S"), ["Newborn", "Baby", "Toddler", "Child", "S", "M", "L"]);
+    // sock E: only the adult sizes are marked, and nothing repeats.
+    const sockE = "sizing: Newborn (Baby, Toddler, Child, Adult S, M, L) Cast on 36 (40, 44, 52, 60, 64, 72) sts. Work 18 (20, 22, 26, 30, 32, 36) sts.";
+    for (const size of ["Adult S", "S", "Size adult s"]) assert.equal(position(sockE, size), 5);
+    assert.equal(position(sockE, "Child"), 4);
+    assert.deepEqual(sizesToChooseFrom(sockE, "Child S"), ["Newborn", "Baby", "Toddler", "Child", "S", "M", "L"]);
 });

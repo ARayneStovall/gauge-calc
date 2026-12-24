@@ -1,5 +1,5 @@
 // Toe-up socks with a short-row heel and a heel flap over the gusset, like
-// Utsubo. Run with `npm test`.
+// Sock D. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
@@ -7,7 +7,7 @@ import { classifyConstruction } from "./construction.js";
 import { readGeneralToeUpSock, readSock, readToeUpSock, rescaleToeUpSock, toeUpSockCounts, type ToeUpSock } from "./sock.js";
 import type { Gauge } from "../types.js";
 
-// Utsubo, from the toe to the leg's edging.
+// Sock D, from the toe to the leg's edging.
 const TEXT = [
     "METHOD Using the Turkish method, make 8 (10, 10, 12, 14, 14, 16) wraps to CO 16 (20, 20, 24, 28, 28, 32) sts, and knit across the first round. If you’re working with flexible DPNs, magic",
     "loop or 2 circulars, ensure your stitches are arranged as follows: 8 (10, 10, 12, 14, 14, 16) sts each on two sides, divided at the center of the round. If you’re working with traditional",
@@ -24,7 +24,7 @@ const TEXT = [
     "garter stitch, on the stitches between the heel markers. Row 1 (RS): Knit to first marker, slip marker, knit to second marker (do not slip it), turn. Row 2 (WS): Make DS, knit to marker,",
     "turn. Working only on the heel stitches, continue: Row 3 (RS): Make DS, knit to previous DS (1 st before marker), turn. Row 4 (WS): Make DS, knit to previous DS (1 st before marker), turn.",
     "Row 5: Make DS, knit to previous DS (2 sts before marker), turn. Row 6: Make DS, knit to previous DS (2 sts before marker), turn. Row 7: Make DS, knit to previous DS (3 sts before marker),",
-    "turn. Row 8: Make DS, knit to previous DS (3 sts before marker), turn. Transcribed and graded by Kate Atherley. www.kateatherley.com Continue as set, working 1 less stitch each row, until",
+    "turn. Row 8: Make DS, knit to previous DS (3 sts before marker), turn. Transcribed and graded by A. Designer. www.example.com Continue as set, working 1 less stitch each row, until",
     "you have completed 13 (15, 15, 17, 17, 19, 21) rows, ending with a RS row. You will have 6 (7, 7, 8, 8, 9, 10) DSes on each side. Heel flap transition row 1 (WS): Make DS, k to previous DS,",
     "then purl all the 6 (7, 7, 8, 8, 9, 10) DS to the marker (working into both legs of each DS), turn. Heel flap transition row 2 (RS): Slip 1 knitwise, k across to marker (working into both",
     "legs of each DS), remove marker, turn. Heel flap transition row 3 (WS): Slip 1 purlwise, purl to marker, remove marker, turn. Heel Flap Row 1 (RS): Slip 1 knitwise, (k1, slip 1 purlwise) 10",
@@ -40,7 +40,7 @@ const TEXT = [
     "– Front Side/Instep Starting at start of instep stitches, you will be working only on the 22 (24, 26, 28, 30, 32, 34) sts of front side of the leg/instep. Row 1 (RS): K to last instep st,",
     "turn. Row 2 (WS): Make DS, k to first instep st, turn. Row 3: Make DS, k to previous DS, turn. Row 4: Make DS, k to previous DS, turn. Continue as set, working 1 less stitch each row, until",
     "you have completed 8 (10, 10, 12, 12, 14, 14) rows, ending with a WS row. With RS facing, you will have 3 (4, 4, 5, 5, 6, 6) DS to the right – between the start of the instep and your",
-    "current position– and 4 (5, 5, 6, 6, 7, 7) DS to the left, at the end of the row. Transcribed and graded by Kate Atherley. www.kateatherley.com Final row (RS): Make DS, k across to last of",
+    "current position– and 4 (5, 5, 6, 6, 7, 7) DS to the left, at the end of the row. Transcribed and graded by A. Designer. www.example.com Final row (RS): Make DS, k across to last of",
     "instep stitches, (working into both legs of DS as before), M1R (this will be used to close the heel gap). Edging Transition round: Starting at the start of the heel stitches, knit into all",
     "four legs of the first DS, and then continue to knit across (working into both legs of DS as before) to last 2 sts (the last heel st and the increase); work SSK on the last heel stitch and",
     "the increase you worked (to close the heel gap). Continue, knitting across the instep, (working into both legs of DS as before) to last 2 sts, work SSK on the last instep stitch and the",

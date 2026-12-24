@@ -10,9 +10,9 @@ export type { Gauge, HeelTurn } from "../../types.js";
 //
 // Covers the two common turns:
 // - "plain": short rows end right after the decrease ("K21, ssk, turn"), as in
-//   Atherley's Basic Ribbed Sock.
+//   a basic ribbed sock.
 // - "extra": they work one more stitch after it ("K15, ssk, k1, turn"), as in
-//   Petty Harbour, so each row reaches two stitches further than the last.
+//   another sock, so each row reaches two stitches further than the last.
 const ROWS_PER_FLAP_REPEAT = 2;
 
 export type TurnStyle = "plain" | "extra";

@@ -3,7 +3,7 @@ import { Placements, readPhrase, result, type Gauge, type Printed, type YokeResu
 import { considerCandidate, evenRange } from "../rules/solver.js";
 import { stitchesToInches, rowsToInches } from "../rules/units.js";
 
-// Cardigans that start with a garter collar, like Harvest: the yoke is picked up
+// Cardigans that start with a garter collar: the yoke is picked up
 // along the collar's edge, increased at four raglan markers and the neck edges,
 // and split into body and sleeves. Every count follows from a few choices, so
 // those are searched for the set that comes closest to the pattern in inches.

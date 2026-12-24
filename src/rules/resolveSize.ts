@@ -65,8 +65,8 @@ export interface SubsetClause {
 // ML — e.g. "XS, S, SM, M, ML, L, XL, XXL"). Deliberately narrow — a token
 // that doesn't look like a size label ends the list, which is what lets scanning
 // stop cleanly before trailing text like "To Fit:" or "MEASUREMENTS". Without
-// SM/ML here, a list using them truncated after just "XS, S" (Tip_Top_Tank's
-// real list) and fell back to a longer but wrong run elsewhere in the text
+// SM/ML here, a list using them truncated after just "XS, S" (a tank's real
+// list) and fell back to a longer but wrong run elsewhere in the text
 // (the "To Fit Bust" measurement numbers) — SM/ML were previously only
 // recognized by the separate prose-list strategy below, not this one.
 // Some patterns shorten 2XL to 2L ("XXS (XS, S, M, L, XL, 2L, 3XL, 4XL)").
@@ -197,7 +197,7 @@ function findSizeLabelList(patternText: string): LabelRun | null {
 // A second detection strategy for patterns that disclose sizes only via a
 // measurements table — e.g. "S – 7” M – 8” L – 9”" — with no "size"/"sizes"
 // keyword anywhere nearby for findSizeLabelList to anchor on at all
-// (Petty_Harbour is exactly this: its only size list is under a "FINISHED
+// (one sock pattern is exactly this: its only size list is under a "FINISHED
 // MEASUREMENTS (FOOT CIRCUMFERENCE)" heading). Looks for a run of at least
 // two adjacent "LABEL - measurement" pairs and returns the labels in order.
 const MEASUREMENT_PAIR_REGEX = /(?<![\w])(\d{1,2}X{1,2}L|X{0,3}[SML])\s*[-–]\s*\d+(?:\.\d+)?/gi;
@@ -226,7 +226,7 @@ function findMeasurementTableLabelList(patternText: string): string[] | null {
     return bestRun.length >= 2 ? bestRun : null;
 }
 
-// A third detection strategy for patterns (e.g. Tin Can Knits) that state
+// A third detection strategy for patterns (e.g. some designers) that state
 // their full size list as prose right after a "sizing:" heading, mixing
 // word-based child-size ranges ("0-6 mo", "1-2 yrs") with standard and
 // compound adult letter labels ("XS, S, SM, M, ML, L, XL..."). Neither

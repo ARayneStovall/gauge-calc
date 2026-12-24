@@ -54,7 +54,7 @@ The keys and results go in `evalData/` and `scoreRuns/` inside the repo. Both ar
 For each pattern, pick one size and copy its label exactly as the pattern prints it, e.g. `Adult Small/Medium` or `3`. Then draft a key and make its review sheet:
 
 ```
-npm run eval:dataset -- --files "Winter Light" --sizes "Adult Small/Medium"
+npm run eval:dataset -- --files "Example Hat" --sizes "Adult Small/Medium"
 npm run eval:review
 ```
 
@@ -82,7 +82,7 @@ Correct anything that's wrong in the `"output"` part of the `.json` file (not th
 
 ```
 npm run score -- --repeat 3
-npm run score -- --repeat 3 --files "Winter Light,Southwood"
+npm run score -- --repeat 3 --files "Example Hat,Example Sweater"
 ```
 
 This parses every reviewed pattern 3 times and saves the parses and results to `scoreRuns/<date>-<run number>/`:
@@ -100,7 +100,7 @@ Before you blame the app for a mistake, open the PDF and check your key. A mista
 A stamp key lists what every changed number on the stamped PDF should be, for one pattern, one size and one knitter's gauge. Choose a knitter's gauge that differs from the pattern's by about 10% (for a pattern at 18 stitches, try 20), then draft the key from one of the parses you just saved:
 
 ```
-npm run stamp-key -- --file "Winter Light" --size "Adult Small/Medium" --sts 20 --row 28 --from scoreRuns/2026-12-18-01
+npm run stamp-key -- --file "Example Hat" --size "Adult Small/Medium" --sts 20 --row 28 --from scoreRuns/2026-12-18-01
 ```
 
 `--sts` and `--row` are the knitter's stitches and rows per 4 inches. It makes no Gemini calls. It prints every number it changed, with the text around it:
@@ -135,7 +135,7 @@ node -e 'const t=require("./evalData/raw/<pattern>--size-<size>.json").patternTe
 It prints the offset of the number right after your words, then the text around it with that number in brackets. With the words `Cast on 56 (` in a sock pattern:
 
 ```
-1329  bluebrick.ca PETTY HARBOUR  Cast on 56 ([64], 72) stitches. Arrange stitch
+1329  www.example.com EXAMPLE SOCK  Cast on 56 ([64], 72) stitches. Arrange stitch
 ```
 
 Check that the bracketed number is the one you meant: in `56 (64, 72)` the right number depends on your size. If it says "not found" or "found more than once", change your words. Then copy an existing entry and set its `page`, `offset`, `from`, `to` and `near` (any words to help you find it again), and delete its `copy` and `copies`.

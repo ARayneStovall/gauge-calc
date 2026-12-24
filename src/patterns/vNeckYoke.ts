@@ -4,7 +4,7 @@ import { rescaleCount } from "../rules/rescale.js";
 
 // Top-down V-neck sweaters with a yoke in three parts: the fronts and back grow
 // every row, then only the sleeves do, then the V is joined and everything
-// grows. Covers the Hazy Whisper Sweater. Every count after the cast-on follows
+// grows. Every count after the cast-on follows
 // from these few, so only they are rescaled and the rest are worked out again.
 //
 // Why this stays its own reader: the shared raglan reader works from an increase
@@ -142,7 +142,7 @@ function readUnderarmPickUp(context: MatchContext): Printed | null {
     return list.length === totalSizes ? list[position - 1]! : null;
 }
 
-// Hazy Whisper: "Sl1, k1, M1R, PM, k9 (9) 11 ..., PM, M1L, k30 (30) 30 ..., M1R".
+// For example: "Sl1, k1, M1R, PM, k9 (9) 11 ..., PM, M1L, k30 (30) 30 ..., M1R".
 export function readVNeckYoke(context: MatchContext, pattern: Gauge, knitter: Gauge): YokeResult | null {
     const only = (phrase: string) => readPhrase(context, phrase)[0];
     const marker = "(?:PM|SM)";

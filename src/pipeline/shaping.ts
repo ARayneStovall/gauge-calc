@@ -149,7 +149,7 @@ export interface FittedPhase extends ShapingPhaseOut {
 
 // endMultiple: what the end has to fit, when the parts after it are worked
 // in a stitch pattern of their own.
-// The longest rate a shape like a toe's is made of (Atherley's: 4, 3, 2, 2).
+// The longest rate a shape like a toe's is made of (one sock's: 4, 3, 2, 2).
 const LONGEST_SHAPE_INTERVAL = 4;
 
 export function fitSectionShaping(section: WorkingSection, stsCnt: number, knitterGaugeSts: number, rowCnt: number, knitterGaugeRow: number, endMultiple?: number): Array<FittedPhase | null> {

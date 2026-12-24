@@ -17,7 +17,7 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `sectionRanges.ts`: where each section's text starts and ends.
 - `shaping.ts`: periodic shaping in each section, fitted to the new gauge, with its end carried into the sections worked on the same count.
 - `sockTargets.ts`: heel flaps, heel turns, gussets and toes.
-- `ribbedEdges.ts`: ribbing worked over the first and last stitches of a round and bound off, and the flat piece decreased from what's left (Edinburgh).
+- `ribbedEdges.ts`: ribbing worked over the first and last stitches of a round and bound off, and the flat piece decreased from what's left.
 - `printedNumbers.ts`: small helpers the stages share for finding a number where the pattern prints it.
 - `loneTotals.ts`: a total built from a start and some repeats, when nothing else works it out. The pattern's own size lists show how they're related (total = start + a number + a number x repeats, the same in every size), so the start and repeats follow the gauge and the total lands where they take it. If no relation holds in every size, the total is left as printed and listed as missed.
 - `repeatSteps.ts`: a start, the repeats that change it and the total they make ("Cast on 72 (80) sts ... a total of 18 (20) times ... 396 (440) sts"), worked out together by the same size-list relation, so the repeat count follows its total.
@@ -37,20 +37,19 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 
 **`src/patterns/`: shapes whose numbers only work together.** Each checks the pattern's own arithmetic first and leaves it to the general rules if it doesn't add up.
 - `yoke.ts`: `findYoke` tries each whole-garment module below. It also covers round yokes, cardigans and V-necks itself, with `vNeckYoke.ts`. `placements.ts` has the helpers they share.
-- `heelTurn.ts`, `toe.ts`, `cuffPanel.ts`: sock heels, gussets and toes, and a panel down the front of a sock (RYE), kept in the middle of the top of the foot.
-- `toeUpSock.ts`: socks knit from the toe up with a short-row heel (Utsubo).
+- `heelTurn.ts`, `toe.ts`, `cuffPanel.ts`: sock heels, gussets and toes, and a panel down the front of a sock, kept in the middle of the top of the foot.
+- `toeUpSock.ts`: socks knit from the toe up with a short-row heel.
 - `armHoles.ts`: arm holes cast on in a round, and the numbers to stamp for them.
-- `splitBody.ts`: tops worked from the hem and split in half under the arms (Maddy).
-- `collarYoke.ts`: cardigans picked up from a garter collar (Harvest, up to adult L). If the yoke would come out too shallow, or its start too far from the pattern's width, it can leave out the fast increase rows and add a note.
-- `hatCrown.ts`: one-size hats closed with a square crown (My Baker's Hat).
-- `measuredRaglan.ts`: one-size raglans whose yoke is knit to a length (Roomy Raglan).
-- `ribRaglan.ts`: raglans in k2, p2 rib from neck to hem (Copper Crest), chosen so the rib never breaks.
-- `chartYoke.ts`: round yokes worked from a chart (Lavender Field).
-- `shortRowRaglan.ts`: raglans with short rows at the back neck (Real Easy Raglan).
-- `setupRaglan.ts`: raglans whose first round sets up the parts (Summer Lotus).
-- `slitHemRaglan.ts`: raglans from a ribbed collar down to slit hems (Umber Cloud).
-- `flatVest.ts`: legacy fallback for vests knit flat from the shoulders (See My Vest).
-- `vNeckTank.ts`: tanks knit bottom up in two halves (Tip Top Tank).
+- `splitBody.ts`: tops worked from the hem and split in half under the arms.
+- `collarYoke.ts`: cardigans picked up from a garter collar. If the yoke would come out too shallow, or its start too far from the pattern's width, it can leave out the fast increase rows and add a note.
+- `hatCrown.ts`: one-size hats closed with a square crown.
+- `measuredRaglan.ts`: one-size raglans whose yoke is knit to a length.
+- `ribRaglan.ts`: raglans in k2, p2 rib from neck to hem, chosen so the rib never breaks.
+- `chartYoke.ts`: round yokes worked from a chart.
+- `shortRowRaglan.ts`: raglans with short rows at the back neck.
+- `setupRaglan.ts`: raglans whose first round sets up the parts.
+- `slitHemRaglan.ts`: raglans from a ribbed collar down to slit hems.
+- `flatVest.ts`: legacy fallback for vests knit flat from the shoulders.
 
 **`src/readers/`: construction readers** generalize those construction-specific calculations across patterns. `flat.ts` reads flat-knit shoulder vests and keeps the legacy flat-vest reader as a fallback.
 
@@ -97,7 +96,7 @@ Runs `extractStampDiagnostics` over every sample PDF and writes per-file match/p
 
 ```
 npm run test:patterns
-npm run test:patterns -- --files "Bow Pop Mittens,Petty_Harbour" --sts 20 --row 28 --preferredSize 3 --repeat 3
+npm run test:patterns -- --files "Example Mittens,Example_Sock" --sts 20 --row 28 --preferredSize 3 --repeat 3
 npm run test:patterns -- --config myOtherConfig.json
 npm run test:patterns -- --clean
 ```
@@ -126,9 +125,9 @@ Each invocation writes to its own folder, `testRuns/<date>-<run number>/`, so su
 ```
 `files: null` tests every sample pattern with the settings above. To test specific patterns, list their names in `files`; to give one of them different settings, add an entry under `overrides` keyed by that same name (only the fields you name there override the top-level settings, everything else is inherited):
 ```json
-"files": ["Bow Pop Mittens", "Petty_Harbour"],
+"files": ["Example Mittens", "Example_Sock"],
 "overrides": {
-  "Petty_Harbour": { "sts": 22, "row": 30, "repeat": 5 }
+  "Example_Sock": { "sts": 22, "row": 30, "repeat": 5 }
 }
 ```
 
@@ -144,7 +143,7 @@ Compares each stamped PDF in `output/` against its original in the sample patter
 ```
 npm run score                          # parse every reviewed pattern once and score it
 npm run score -- --repeat 3            # parse each 3 times (parsing isn't deterministic)
-npm run score -- --files "Hat,Petty"   # only these patterns (exact or partial name)
+npm run score -- --files "Hat,Sock"   # only these patterns (exact or partial name)
 npm run score -- --from scoreRuns/2026-11-24-01   # re-score saved parses, no LLM calls
 ```
 
@@ -157,7 +156,7 @@ Live runs save each parse to `scoreRuns/<date>-<run number>/` (gitignored) with 
 To make a key, draft it from a saved parse and check it by hand:
 
 ```
-npm run stamp-key -- --file Petty --size S --sts 20 --row 28 --from testRuns/2026-12-12-06
+npm run stamp-key -- --file Sock --size S --sts 20 --row 28 --from testRuns/2026-12-12-06
 ```
 
 It lists every number that changes. Work out what each should be from the pattern, not from the draft, fix any that are wrong, add any that are missing, and set `"approved": true`. If a number shouldn't change, don't delete it: set `to` to the number it already is (or a note's `text` to `""`) and approve it, so the score counts it as wrong when the app changes it. Only approved entries are scored. Running it again only adds to the key: nothing already in it is changed or removed, and the old file is copied to `evalData/stamps/backups/` first. If the pattern's text has shifted since, entries follow their numbers, and any that can't be found are kept under `lost` to check again. The folder has to hold a parse made at that size.

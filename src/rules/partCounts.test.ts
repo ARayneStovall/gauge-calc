@@ -18,7 +18,7 @@ function changes(text: string, size = "", sections: any[] = [], ranges = new Map
 }
 
 test("a total split into parts is split the same way at the new gauge", () => {
-    // Pleione: "each" after a number ends it, and raglan lines stay as printed.
+    // A sample pattern: "each" after a number ends it, and raglan lines stay as printed.
     const text = "Work rows 1 to 4 a total of 16 times. Fronts : 50 sts each Back : 102 sts Sleeves : 68 sts each Raglan : 3 sts each, 12 total Total : 350 sts Joining";
     const lists = findPartLists(contextFor(text), [], new Map(), pattern, knitter);
     assert.equal(lists.length, 1);
@@ -36,7 +36,7 @@ test("a capital Each starts the next part", () => {
 });
 
 test("parts in a set-up round add up to their section's count", () => {
-    // Laura: no total printed, so the parts have to make the section's own count.
+    // A sample pattern: no total printed, so the parts have to make the section's own count.
     const text = "Set-up Round: K20 sts (Back), PM, K4 sts (Sleeve), PM, K40 sts (Front), PM, K4 sts (Sleeve), PM, K20 sts (Back). SHORT ROWS";
     const sections = [{ name: "MOCK NECK", stitch_count: 88 }];
     const ranges = new Map([[0, { start: 0, end: text.length }]]);
@@ -56,7 +56,7 @@ test("parts that don't add up are left alone", () => {
 });
 
 test("parts in pairs make an even total", () => {
-    // Laura's 120 would be 132 at this gauge, which two fronts and two backs can make.
+    // A sample pattern's 120 would be 132 at this gauge, which two fronts and two backs can make.
     const text = "(32 sts inc'd; 120 sts); 48 sts each Front/Back, 12 sts each sleeve. WORK RAGLAN";
     const sections = [{ name: "SHORT ROWS", stitch_count: 120 }];
     const ranges = new Map([[0, { start: 0, end: text.length }]]);
@@ -67,7 +67,7 @@ test("parts in pairs make an even total", () => {
 });
 
 test("later lists of the same parts grow by what the shaping adds", () => {
-    // Turtle Dove: 8 sts increased a row, 2 to each part.
+    // A sample cardigan: 8 sts increased a row, 2 to each part.
     const text = "[101 sts: 16 sts for each front, 17 sts for each sleeve, and 35 sts for back] Row 1: inc. Rep 4 times. [133 sts: 20 sts for each front, 21 sts for each sleeve, and 51 sts for back] Next";
     const lists = findPartLists(contextFor(text), [], new Map(), pattern, knitter);
     assert.equal(lists.length, 2);
@@ -338,13 +338,13 @@ test("only a total kept in the list's own section keeps the list", () => {
     assert.deepEqual(placedWith(text, sections(), new Map([[0, { start: 0, end: text.length }]]), new Set([text.indexOf("200")])), []);
 });
 
-// Turtle Dove, size 5 of 9.
+// A sample cardigan, size 5 of 9.
 const SIZES = "Sizes: 1 (2, 3, 4, 5) (6, 7, 8, 9). ";
 const LIST_137 = "[101 (115, 121, 133, 137) (141, 147, 149, 155) sts: 16 (18, 21, 23, 23) (24, 24, 24, 25) sts for each front, 17 (20, 19, 22, 23) (23, 25, 26, 28) sts for each sleeve, and 35 (39, 41, 43, 45) (47, 49, 49, 49) sts for back]";
 const LIST_145 = "[109 (123, 129, 141, 145) (149, 155, 157, 163) sts: 17 (19, 22, 24, 24) (25, 25, 25, 26) sts for each front, 19 (22, 21, 24, 25) (25, 27, 28, 30) sts for each sleeve, and 37 (41, 43, 45, 47) (49, 51, 51, 51) sts for back]";
 
 test("a page number before a list isn't one of its sizes", () => {
-    const text = `${SIZES}Turtle Dove Cardigan | Page 4 ${LIST_145} Continue`;
+    const text = `${SIZES}Sample Cardigan | Page 4 ${LIST_145} Continue`;
     const slots = findSizeListSlots(text);
     assert.equal(slots.get(text.indexOf("4 ["))?.length, undefined);
     assert.deepEqual(slots.get(text.indexOf("109")), { slot: 1, length: 9, listStart: text.indexOf("109"), listEnd: text.indexOf(") sts:") });
@@ -428,7 +428,7 @@ test("a total isn't carried across its section's shaping", () => {
     // Decreases from 149 to 137, given unsigned.
     const down = findPartLists(contextFor(text, "5"), yoke({ start_stitch_count: 149, stitches_per_event: 2, event_count: 6 }), ranges, pattern, knitter);
     assert.equal(down[1]!.newTotal, 160);
-    // Shaping before them (Turtle Dove's 101 to 125) isn't.
+    // Shaping before them (a sample cardigan's 101 to 125) isn't.
     const outside = findPartLists(contextFor(text, "5"), yoke({ start_stitch_count: 101, stitches_per_event: 8, event_count: 3 }), ranges, pattern, knitter);
     assert.equal(outside[1]!.newTotal, outside[0]!.newTotal + 8);
 });
@@ -468,30 +468,30 @@ test("a total isn't carried past a list between with no total of its own", () =>
     assert.equal(lists[2]!.newTotal, 160);
 });
 
-const BEACH_SIZES = "Sizes: XS (S, M, L, XL). ";
+const SAMPLE_SIZES = "Sizes: XS (S, M, L, XL). ";
 
 test("a list with no total is read when its parts are in size lists", () => {
-    // On the Beach: a status line after the yoke increases, with no total and
+    // A sample pattern: a status line after the yoke increases, with no total and
     // no count of the parse's. 78 + 2 x 44 + 78 = 244 is 268 at this gauge.
-    const text = `${BEACH_SIZES}Rep last 2 rounds 2 (3, 3, 4, 5) more times. [62 (70, 78, 86, 92) sts (front), 42 (44, 44, 46, 48) sts (each sleeve), 62 (70, 78, 86, 92) sts (back)] Separating sleeves and body`;
+    const text = `${SAMPLE_SIZES}Rep last 2 rounds 2 (3, 3, 4, 5) more times. [62 (70, 78, 86, 92) sts (front), 42 (44, 44, 46, 48) sts (each sleeve), 62 (70, 78, 86, 92) sts (back)] Separating sleeves and body`;
     assert.deepEqual(changes(text, "M"), ["78>86", "44>48", "78>86"]);
     // The same list printed for one size only isn't read: it may be another size's.
-    assert.deepEqual(changes(`${BEACH_SIZES}Size M only: [78 sts (front), 44 sts (each sleeve), 78 sts (back)] Next`, "M"), []);
+    assert.deepEqual(changes(`${SAMPLE_SIZES}Size M only: [78 sts (front), 44 sts (each sleeve), 78 sts (back)] Next`, "M"), []);
 });
 
 test("in a list with no total, parts the same in every size stay and only the rest grow", () => {
     // The fronts and seams are 5 and 2 in every size: 14 + 52 is 14 + 57,
     // not 73 all told with a back of 59.
-    const text = `${BEACH_SIZES}[5 sts (each front), 2 sts (each shoulder seam), 44 (48, 52, 56, 58) sts (back)] Continue`;
+    const text = `${SAMPLE_SIZES}[5 sts (each front), 2 sts (each shoulder seam), 44 (48, 52, 56, 58) sts (back)] Continue`;
     assert.deepEqual(changes(text, "M"), ["52>57"]);
 });
 
 test("the same stitches grouped another way keep each part where the list before put it", () => {
-    // Rosie at its own gauge, 21 to 23 sts: marking a raglan stitch at each
+    // A sample pattern at its own gauge, 21 to 23 sts: marking a raglan stitch at each
     // edge of the back and front takes 2 from each, and the sleeves stay.
     // Split afresh, the second list would be 108 and 52, which a knitter
     // with 111 and 51 on the needles can't get to by marking stitches.
-    const text = `${BEACH_SIZES}A total of 256 (272, 296, 312, 324) sts. The stitch distribution is now 81 (89, 101, 109, 111) sts for the back, 47 (47, 47, 47, 51) sts for the right sleeve, 81 (89, 101, 109, 111) sts for the front and 47 (47, 47, 47, 51) sts for the left sleeve. Knit 1 round and mark the raglan-sts. The stitch distribution is now 79 (87, 99, 107, 109) sts for the back/front, 47 (47, 47, 47, 51) sts for each sleeve and 1 raglan-st between all parts. Work in the round`;
+    const text = `${SAMPLE_SIZES}A total of 256 (272, 296, 312, 324) sts. The stitch distribution is now 81 (89, 101, 109, 111) sts for the back, 47 (47, 47, 47, 51) sts for the right sleeve, 81 (89, 101, 109, 111) sts for the front and 47 (47, 47, 47, 51) sts for the left sleeve. Knit 1 round and mark the raglan-sts. The stitch distribution is now 79 (87, 99, 107, 109) sts for the back/front, 47 (47, 47, 47, 51) sts for each sleeve and 1 raglan-st between all parts. Work in the round`;
     const lists = findPartLists(contextFor(text, "M"), [], new Map(), { sts: 21, rows: 25 }, { sts: 23, rows: 29 });
     assert.equal(lists.length, 2);
     const [first, second] = lists.map(l => [...l.newValues.values()]);
@@ -501,36 +501,36 @@ test("the same stitches grouped another way keep each part where the list before
 });
 
 test("a list with no total that may be cut short is left alone", () => {
-    // Kumulus misprints the front's "sts" as "m", which ends the list there.
+    // A sample pattern misprints the front's "sts" as "m", which ends the list there.
     // Read as it stands, the left sleeve and front would change and the rest wouldn't.
-    const misprint = `${BEACH_SIZES}Distribution: 1 raglan st, 80 (80, 84, 84, 86) sts (left sleeve), 1 raglan st, 110 (110, 116, 116, 116) sts (back), 1 raglan st, 110 (110, 116, 116, 116) m (front). Work`;
+    const misprint = `${SAMPLE_SIZES}Distribution: 1 raglan st, 80 (80, 84, 84, 86) sts (left sleeve), 1 raglan st, 110 (110, 116, 116, 116) sts (back), 1 raglan st, 110 (110, 116, 116, 116) m (front). Work`;
     assert.deepEqual(changes(misprint, "M"), []);
 });
 
 test("a comma after a part's size list doesn't end the list", () => {
-    // Metropolis: "k8 (...), left sleeve stitches". The parts are in size lists for every size.
+    // A sample sweater: "k8 (...), left sleeve stitches". The parts are in size lists for every size.
     const list = "k8 (8, 8, 9, 9) right sleeve stitches, pm, k25 (26, 26, 28, 28) front stitches, pm, k8 (8, 8, 9, 9), left sleeve stitches, pm, k25 (26, 26, 28, 28) back stitches.";
-    const text = `${BEACH_SIZES}Next round: ${list} Shape neckline`;
+    const text = `${SAMPLE_SIZES}Next round: ${list} Shape neckline`;
     assert.equal(changes(text, "M").length, 4);
     // The same list with the comma gone reads the same way.
     assert.deepEqual(changes(text.replace("9), left", "9) left"), "M"), changes(text, "M"));
     // A comma before the next instruction, or a label with no unit, isn't one.
     for (const next of [", front: k25 (26, 26, 28, 28), back: done", ", back k25 (26, 26, 28, 28), front done", ", back loop", ", front sts: k25 (26, 26, 28, 28), back sts: done"]) {
-        assert.deepEqual(changes(`${BEACH_SIZES}Next round: k8 (8, 8, 9, 9)${next}. Shape neckline`, "M"), [], next);
+        assert.deepEqual(changes(`${SAMPLE_SIZES}Next round: k8 (8, 8, 9, 9)${next}. Shape neckline`, "M"), [], next);
     }
 });
 
 test("in a list with no total, a part none of in this size stays none", () => {
     // XS has no shoulder stitches: the back and front take all the growth
     // (44 + 20 = 64 is 70), and the shoulders don't become 1 each.
-    const text = `${BEACH_SIZES}[0 (0, 2, 2, 4) sts (each shoulder), 44 (48, 52, 56, 58) sts (back), 20 (22, 24, 26, 28) sts (front)] Continue`;
+    const text = `${SAMPLE_SIZES}[0 (0, 2, 2, 4) sts (each shoulder), 44 (48, 52, 56, 58) sts (back), 20 (22, 24, 26, 28) sts (front)] Continue`;
     assert.deepEqual(changes(text, "XS"), ["44>48", "20>22"]);
 });
 
 test("a list with no total and no section isn't the total of a count before it", () => {
     // The 244 before it is another step's count, with nothing saying it's the
     // list's: a repeat step fixing it mustn't set or stop the list.
-    const text = `${BEACH_SIZES}Inc every other rnd until 196 (220, 244, 268, 284) sts. Knit 1 rnd. [62 (70, 78, 86, 92) sts (front), 42 (44, 44, 46, 48) sts (each sleeve), 62 (70, 78, 86, 92) sts (back)] Separating`;
+    const text = `${SAMPLE_SIZES}Inc every other rnd until 196 (220, 244, 268, 284) sts. Knit 1 rnd. [62 (70, 78, 86, 92) sts (front), 42 (44, 44, 46, 48) sts (each sleeve), 62 (70, 78, 86, 92) sts (back)] Separating`;
     const context = contextFor(text, "M");
     const runs = settlePartTotals(context, [], new Map(), pattern, knitter);
     assert.equal(runs.length, 1);
@@ -541,7 +541,7 @@ test("a regrouped list keeps its parts in a pass without the list before", () =>
     // rescalePartCounts() leaves out a list something has taken a number of
     // since settlePartTotals(): the next list mustn't fall back to a fresh
     // split (108 and 52) while sections were given 109 and 51.
-    const text = `${BEACH_SIZES}A total of 256 (272, 296, 312, 324) sts. The stitch distribution is now 81 (89, 101, 109, 111) sts for the back, 47 (47, 47, 47, 51) sts for the right sleeve, 81 (89, 101, 109, 111) sts for the front and 47 (47, 47, 47, 51) sts for the left sleeve. Knit 1 round and mark the raglan-sts. The stitch distribution is now 79 (87, 99, 107, 109) sts for the back/front, 47 (47, 47, 47, 51) sts for each sleeve and 1 raglan-st between all parts. Work in the round`;
+    const text = `${SAMPLE_SIZES}A total of 256 (272, 296, 312, 324) sts. The stitch distribution is now 81 (89, 101, 109, 111) sts for the back, 47 (47, 47, 47, 51) sts for the right sleeve, 81 (89, 101, 109, 111) sts for the front and 47 (47, 47, 47, 51) sts for the left sleeve. Knit 1 round and mark the raglan-sts. The stitch distribution is now 79 (87, 99, 107, 109) sts for the back/front, 47 (47, 47, 47, 51) sts for each sleeve and 1 raglan-st between all parts. Work in the round`;
     const context = contextFor(text, "M");
     const from = { sts: 21, rows: 25 }, to = { sts: 23, rows: 29 };
     const runs = settlePartTotals(context, [], new Map(), from, to);
@@ -555,8 +555,8 @@ test("a list with no total isn't cut short by a part named in the next or last s
     // "Place 44 sleeve sts on hold" is the next step's, not a part the list
     // left out: a full stop ends the list.
     const list = "[62 (70, 78, 86, 92) sts (front), 42 (44, 44, 46, 48) sts (each sleeve), 62 (70, 78, 86, 92) sts (back)]";
-    assert.deepEqual(changes(`${BEACH_SIZES}Knit 1 rnd. ${list}. Place 42 (44, 44, 46, 48) sleeve sts on hold.`, "M"), ["78>86", "44>48", "78>86", "44>48"]);
-    const after = `${BEACH_SIZES}A total of 168 (176, 184, 192, 200) sts: 40 (42, 44, 46, 48) sts (each front), 88 (92, 96, 100, 104) sts (back). Knit 1 row. Now [80 (84, 88, 92, 96) sts (front), 88 (92, 96, 100, 104) sts (back)] Next`;
+    assert.deepEqual(changes(`${SAMPLE_SIZES}Knit 1 rnd. ${list}. Place 42 (44, 44, 46, 48) sleeve sts on hold.`, "M"), ["78>86", "44>48", "78>86", "44>48"]);
+    const after = `${SAMPLE_SIZES}A total of 168 (176, 184, 192, 200) sts: 40 (42, 44, 46, 48) sts (each front), 88 (92, 96, 100, 104) sts (back). Knit 1 row. Now [80 (84, 88, 92, 96) sts (front), 88 (92, 96, 100, 104) sts (back)] Next`;
     // (The front and back: the list before has no part this one lacks.)
     assert.equal(changes(after, "M").length, 5);
 });
@@ -565,7 +565,7 @@ test("a list isn't regrouped when a part counts a different number of times in i
     // Each front's 44 is 48, so the front, both fronts together, is 96, not
     // 88 + 48 - 44 = 92, nor 94 with the back taking the rest: a part
     // counted twice before and once now isn't moved by the first list's shift.
-    const text = `${BEACH_SIZES}A total of 168 (176, 184, 192, 200) sts: 40 (42, 44, 46, 48) sts for each front and 88 (92, 96, 100, 104) sts for the back. Knit 1 row and mark the raglan-sts. Now 80 (84, 88, 92, 96) sts for the front, 86 (90, 94, 98, 102) sts for the back and 1 raglan-st between all parts. Next`;
+    const text = `${SAMPLE_SIZES}A total of 168 (176, 184, 192, 200) sts: 40 (42, 44, 46, 48) sts for each front and 88 (92, 96, 100, 104) sts for the back. Knit 1 row and mark the raglan-sts. Now 80 (84, 88, 92, 96) sts for the front, 86 (90, 94, 98, 102) sts for the back and 1 raglan-st between all parts. Next`;
     const placed = changes(text, "M");
     assert.deepEqual(placed.slice(0, 3), ["44>48", "96>106", "184>202"]);
     // The front, both fronts at 48 each, is at least 96.
@@ -577,7 +577,7 @@ test("a list with no total is left alone when a part's size list doesn't cover e
     // front's and back's every size's: the sleeve isn't the same in every
     // size, nor known to change with it. Held as printed, the front and back
     // would take all the growth.
-    const text = `${BEACH_SIZES}S (M, L, XL) only: Knit 1 rnd. [62 (70, 78, 86, 92) sts (front), 44 (44, 46, 48) sts (each sleeve), 62 (70, 78, 86, 92) sts (back)] Separating`;
+    const text = `${SAMPLE_SIZES}S (M, L, XL) only: Knit 1 rnd. [62 (70, 78, 86, 92) sts (front), 44 (44, 46, 48) sts (each sleeve), 62 (70, 78, 86, 92) sts (back)] Separating`;
     const base = contextFor(text, "M");
     const context = { ...base, partHeadings: findPartHeadings(text, base.resolved!) };
     assert.deepEqual(rescalePartCounts(context, [], new Map(), pattern, knitter).placed, []);

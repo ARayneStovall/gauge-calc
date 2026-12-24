@@ -475,7 +475,7 @@ const spanEnd = (run: Run) => run.total ? Math.max(run.end, run.total.listEnd) :
 // Whether a phase of shaping runs through counts between low and high. The
 // parse gives its stitches unsigned: the way it goes is towards the next
 // phase's start, or for the last, either (the section's count can be the
-// one it starts from: Turtle Dove's yoke is 101, its cast-on).
+// one it starts from: one cardigan's yoke is 101, its cast-on).
 function shapedBetween(section: Section | undefined, low: number, high: number): boolean {
     const phases = section?.shaping_phases ?? [];
     return phases.some((phase, i) => {

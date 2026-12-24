@@ -25,8 +25,8 @@ import { spacingNote } from "../pipeline/shaping.js";
 //
 // The numbers are small, close together and often the same as each other, so
 // they're read and stamped by position rather than searched for by value.
-// Covers Tin Can Knits' FLAX up to adult L, the Step by Step Sweater and the Oh
-// Baby! Cardigan. A yoke
+// Covers panel yokes, step-by-step yokes and a cardigan whose cast-on and
+// neckline stay the same in every size. A yoke
 // whose printed numbers don't add up this way is left to the general rules.
 
 export interface Yoke {
@@ -138,7 +138,7 @@ export function readSharedYoke(context: MatchContext, pattern: Gauge, knitter: G
     return null;
 }
 
-// Step by Step: "k 11 (13, 15), place marker, k2, place marker, k 6 (4, 2), ..."
+// A step-by-step sweater: "k 11 (13, 15), place marker, k2, place marker, k 6 (4, 2), ..."
 function markedWording(context: MatchContext): YokeReading | null {
     const gap = ",? place marker, k2, place marker, k";
     const [setup] = readPhrase(context, `k#${gap}#${gap}#${gap}#${gap}#to end`);
@@ -177,8 +177,8 @@ function markedWording(context: MatchContext): YokeReading | null {
         const sleeve = rescaleSleeve(yoke.arm, fresh.arm, decreases[0]!.value, every[0]!.value, pattern, knitter);
         p.add(every[0], every[0]!.value, sleeve.every);
         p.add(decreases[0], decreases[0]!.value, sleeve.decreases);
-        // FLAX needs no note either way: it says to work on until the yoke measures
-        // enough, and its increases don't go past that depth.
+        // A panel yoke needs no note either way: it says to work on until the yoke
+        // measures enough, and its increases don't go past that depth.
         const plainRounds = plainRoundsToAdd(2 * yoke.rounds, 2 * fresh.rounds, pattern, knitter);
         const notes = plainRounds ? [{ offset: total[0]!.offset, text: `+ ${plainRounds} plain rounds before dividing` }]
             : skip ? everyRepeat.map(([repeat]) => ({ offset: repeat!.offset, text: `skip round 2 every ${ordinal(skip.every)} time` }))
@@ -389,7 +389,7 @@ function raglanWording(context: MatchContext): YokeReading | null {
     return null;
 }
 
-// FLAX: "[k2, p8 (8, 10), k2, PM, k22 (26, 28), PM] twice", with a purled panel
+// A panel yoke: "[k2, p8 (8, 10), k2, PM, k22 (26, 28), PM] twice", with a purled panel
 // down the middle of each sleeve.
 function panelWording(context: MatchContext): YokeReading | null {
     const [setup] = readPhrase(context, String.raw`\[k2, p#, k2, PM, k#, PM\] twice`);
@@ -571,7 +571,7 @@ export function rescaleDeepCardigan(old: Cardigan, fresh: Cardigan, pattern: Gau
     return best;
 }
 
-// Oh Baby!: "K19(22, 25), place 32(36, 40) on holder, K40(44, 48), ...", with
+// An open cardigan: "K19(22, 25), place 32(36, 40) on holder, K40(44, 48), ...", with
 // the cast-on and neckline the same for every size.
 //
 // Why this stays its own reader: an open-front cardigan has a cast-on and neckline that stay the same for every size, which the shared raglan reader doesn't read.

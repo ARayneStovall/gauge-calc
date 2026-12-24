@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { alignRibbedEdges } from "./ribbedEdges.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 
-// Edinburgh Seamless Dog Sweater, shortened.
+// A seamless dog sweater, shortened.
 const RIBBING =
     "Place markers in the first and last 8 (9) 10 (11) 13 (14) Sts. Round 1: Knit to the last 8 (9) 10 (11) 13 (14) Sts, Work ribbing (K1, P1). " +
     "Work Round 2 a total of 5 (X) 6 (X) X (7) times. Knit to the last 9 (X) 11 (X) X (15) Sts. " +

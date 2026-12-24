@@ -14,7 +14,7 @@ function read(text: string) {
     return { context, steps: findRepeatSteps(context, ranges), at: (printed: string) => text.indexOf(printed) };
 }
 
-// Rosie's yoke: 8 stitches a repeat.
+// A sample pattern's yoke: 8 stitches a repeat.
 const YOKE = "YOKE A total of 296 (304, 312, 320, 328) sts. Round 1: *knit to 1 st before marker, m1L, k1, m1R*, repeat 4 times. Round 2: Knit. Work round 1-2 a total of 7 (7, 8, 8, 9) times = 352 (360, 376, 384, 400) sts.";
 const pattern = { sts: 24, rows: 32 }, knitter = { sts: 30, rows: 32 };
 
@@ -45,7 +45,7 @@ test("with the start and total stamped, the repeats are what takes one to the ot
 });
 
 test("with the repeats and total stamped, the start is worked back from them", () => {
-    // Ozetta's fronts: "45 sts ... Repeat Rows 1-4, 7 more times ... 53 sts", one more stitch than repeats.
+    // A sample pattern's fronts: "45 sts ... Repeat Rows 1-4, 7 more times ... 53 sts", one more stitch than repeats.
     const text = "FRONT 37 (41, 43, 48, 45) sts. Row 1 (RS): K3, M1L, K across. Row 2: P across. Repeat Rows 1-4, 6 (6, 6, 7, 7) more times, for a total of 28 (28, 28, 32, 32) rows. 44 (48, 50, 56, 53) sts.";
     const { context, steps, at } = read(text);
     const fixes = fixRepeatSteps(context, steps, new Map([[at("7) more"), 8], [at("53)"), 59]]), new Map(), pattern, knitter);
@@ -69,7 +69,7 @@ test("a part of a part list isn't moved: only repeats that make it exactly", () 
 });
 
 test("a total a fixed number more than the one before it follows it", () => {
-    // Kumulus: 8 increases and 4 cast-on stitches after the 396.
+    // A sample pattern: 8 increases and 4 cast-on stitches after the 396.
     const text = "YOKE There are now 372 (372, 392, 392, 396) sts on the needle. Row 1: *knit to marker, M1R, k1, M1L*, cast on 4 new sts. There are now a total of 384 (384, 404, 404, 408) sts on the needles.";
     const { context, steps, at } = read(text);
     assert.deepEqual(steps.map(s => [s.repeats, s.k]), [[null, 12]]);

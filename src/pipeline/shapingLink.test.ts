@@ -5,7 +5,7 @@ import { alignShaping, buildShapingTargets } from "./shaping.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 import type { WorkingSection } from "../types.js";
 
-// Edinburgh Seamless Dog Sweater: neck, then two more stitches every second
+// A seamless dog sweater: neck, then two more stitches every second
 // round up to the chest, which the arm holes are then worked on.
 const SIZES = [
     { neck: 38, times: 8, chest: 54 }, { neck: 42, times: 10, chest: 62 }, { neck: 48, times: 12, chest: 72 },
@@ -56,7 +56,7 @@ test("shaping that doesn't count from the section before it is left alone", () =
     for (const sections of [sweater(48, 11, 72), sweater(48, 12, 72, 60)]) {
         assert.equal(align(sections, 17, 50)[1]!.new_stitch_count, undefined);
     }
-    // Step by Step: the only 50 is a needle length.
+    // step-by-step sweater: the only 50 is a needle length.
     assert.equal(align(sweater(48, 12, 72), 17, 50, "Switch to your 50 or 100cm needles.")[1]!.new_stitch_count, undefined);
     // No count printed for the first round.
     assert.equal(align(sweater(48, 12, 72), 17, 99)[1]!.new_stitch_count, undefined);

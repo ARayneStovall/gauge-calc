@@ -6,7 +6,7 @@ import { findCuffPanel, keepPanelRoundsEven, rescalePanel } from "./cuffPanel.js
 import { stampPattern } from "../../pipeline/extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "../matchRules.js";
 
-// RYE, shortened.
+// Sock E, shortened.
 const ROUNDS = [36, 40, 44, 52, 60, 64, 72];
 const NAMES = ["Newborn", "Baby", "Toddler", "Child", "S", "M", "L"];
 const PANEL = "k3 (3, 4, 4, 6, 7, 8), p12 (14, 14, 18, 18, 18, 20), knit to end";

@@ -4,8 +4,8 @@ import { rescaleCount } from "../rules/rescale.js";
 import { rescaleTimes, type RepeatedRows } from "../rules/rowRepeats.js";
 export { rescaleTimes } from "../rules/rowRepeats.js";
 
-// Tops worked in the round from the hem and split in half under the arms, like
-// the Maddy Top. The two halves have to make up the body, each one has to fit
+// Tops worked in the round from the hem and split in half under the arms. The two
+// halves have to make up the body, each one has to fit
 // the stitch pattern, and the edging is picked up from the same stitches, so
 // they're all worked out from one half. Read from the text in every size; a
 // pattern that doesn't add up this way is left to the general rules.

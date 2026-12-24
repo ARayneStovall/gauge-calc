@@ -1,8 +1,8 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { findInText, pick, Placements, result, sizeNames, type Gauge, type Printed, type TextRange, type YokeNote, type YokeResult } from "./placements.js";
 
-// Top-down raglans that start with a few short rows to raise the back neck, like
-// Real Easy Raglan: every second round adds 8 stitches, then 4 on the body only,
+// Top-down raglans that start with a few short rows to raise the back neck: every second
+// round adds 8 stitches, then 4 on the body only,
 // and the sleeves end in a decrease round written out for each size. The counts
 // all follow from a few choices, which are made together so that round and both
 // ribs come out even. Lengths are in cm, and gauges to 10 cm.
