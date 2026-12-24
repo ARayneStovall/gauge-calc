@@ -38,7 +38,7 @@ test("only lists of rows or repeats say how long the repeat is", () => {
     assert.equal(first("Work 24 (28, 32) rounds of the chart", 24, 8), 4);
     // A split-body top counts repeats, not rows. A count of rows comes first.
     assert.equal(first("Repeat from row 9 to row 12 a total of 11 (12, 13) times", 11, 4), 1);
-    assert.equal(first("Repeat from round 5 to round 8 a total of 16 (17, 18) Example Pattern - Top | Hobbii 2026 times", 16, 4), 1);
+    assert.equal(first("Repeat from round 5 to round 8 a total of 16 (17, 18) Example Pattern - Top | © Example Co 2026 times", 16, 4), 1);
     assert.equal(first("Repeat 24 (25, 26) times. Work 24 (32, 40) rounds", 24, 8), 8);
 });
 

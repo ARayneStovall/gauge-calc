@@ -1,5 +1,6 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { findInText, pick, Placements, result, sizeNames, type Gauge, type Printed, type TextRange, type YokeResult } from "./placements.js";
+import { COPYRIGHT_LINE } from "./footer.js";
 
 // Vests knit flat from the shoulders: the back is cast on and
 // worked down to the armholes, the fronts are picked up from its cast-on edge and
@@ -138,7 +139,7 @@ const PHRASES = {
 
 // Numbers that are the same at any gauge, or only say where you are.
 const SAME_AT_ANY_GAUGE = new RegExp([
-    String.raw`\bV\d+(?:\.\d+)*\s*\|`, String.raw`©\s*Maker\s+Maker\s+\d{4}`, String.raw`\b\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?\s*[cm]m\b`,
+    String.raw`\bV\d+(?:\.\d+)*\s*\|`, COPYRIGHT_LINE, String.raw`\b\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?\s*[cm]m\b`,
 ].join("|"), "gi");
 
 // "Sizes XL, 2XL, 3XL, 4XL and 5XL only:", up to the "only".

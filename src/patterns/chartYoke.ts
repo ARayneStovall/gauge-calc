@@ -1,5 +1,6 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { findInText, pick, Placements, result, type Gauge, type Printed, type TextRange, type YokeNote, type YokeResult } from "./placements.js";
+import { COPYRIGHT_LINE, SKU_LINE } from "./footer.js";
 
 // Round yokes worked from a chart: cast on, increase to
 // whole repeats of the chart, work it, increase again, then split into body and
@@ -264,7 +265,7 @@ const PHRASES = {
 
 // Numbers that are the same at any gauge, or only say where you are.
 const SAME_AT_ANY_GAUGE = new RegExp([
-    String.raw`No\.\s*[\d-]+`, String.raw`©\s*Hobbii\s+\d{4}`, String.raw`hobbii-pattern-sku:[\d-]+`, String.raw`\d+(?:\.\d+)?\s*(?:cm\b|[”"])`,
+    String.raw`No\.\s*[\d-]+`, COPYRIGHT_LINE, SKU_LINE, String.raw`\d+(?:\.\d+)?\s*(?:cm\b|[”"])`,
     String.raw`\bk1\s+tbl\b`, String.raw`\bp1\b`, String.raw`\b[kp]2tog\b`, String.raw`\bsl1\b`, String.raw`\bm1L\b`, String.raw`\bk2,\s+turn\b|\bp2,\s+turn\b`,
     String.raw`\bShort-rows?\s+\d+(?:-\d+)?(?=\s+(?:\((?:RS|WS)\):|another))`, String.raw`\bWork\s+1\s+round\s+of\s+Stockinette\b`,
 ].join("|"), "gi");

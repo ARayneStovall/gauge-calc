@@ -16,7 +16,7 @@ const TEXT = [
     "Knit 10 (11, 12, 13, 14, 15) sts (back panel, left side), stm, k1, stm, k 10 (11, 12, 13, 14, 15) (left sleeve), stm, k1, stm, k 20 (22, 24, 26, 28, 30) (Front panel), st m, k1, stm,",
     "k 10 (11, 12, 13, 14, 15) (right sleeve), stm, k1, stm, k 10 (11, 12, 13, 14, 15) (Back panel, right side) Rnd 1: *knit until first stm, m1r, slip stm, k1, slip stm, m1l* repeat increases at the next 6 markers.",
     "Knit until end. Rnd 2: Knit The total stitch count will increase with 8 sts after each rnd of increases. Repeat rnd 1 + 2 until you have worked a total of 16 (17, 18, 19, 20, 22) increase rounds.",
-    "Example Pattern - Top | No. 1000-000-0000 | © Hobbii 2024 | hobbii-pattern-sku:pattern-1000-000-0000 Powered by TCPDF (www.tcpdf.org)",
+    "Example Pattern - Top | No. 1000-000-0000 | © Example Co 2024 | example-pattern-sku:pattern-1000-000-0000 Powered by TCPDF (www.tcpdf.org)",
     "I.e., a total of 32 (34, 36, 38, 40, 44) rounds i = 192 (206, 220, 234, 248, 270) sts on your needles The yoke now measures approx.: 15 (16, 17, 18, 19, 21) cm / 5.9 (6.3, 6.7, 7.1, 7.5, 8.3) inches.",
     "The stitches are divided like this: 26 (28, 30, 32, 34, 37) sts (Back, left side), 1 r-st, 42 (45, 48, 51, 54, 59) sts (left sleeve), stm, 1 r-st, stm, 52 (56, 60, 64, 68, 74) sts (Front panel), stm, 1 r-st, stm,",
     "42 (45, 48, 51, 54, 59) sts (right sleeve), stm, 1 r-st, stm, 26 (28, 30, 32, 34, 37) sts (Back, right side) Dividing for body and sleeves The 4 raglan stitches will be part of the body stitches.",

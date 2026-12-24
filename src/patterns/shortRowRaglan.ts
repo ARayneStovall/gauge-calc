@@ -1,5 +1,6 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { findInText, pick, Placements, result, sizeNames, type Gauge, type Printed, type TextRange, type YokeNote, type YokeResult } from "./placements.js";
+import { COPYRIGHT_LINE } from "./footer.js";
 
 // Top-down raglans that start with a few short rows to raise the back neck: every second
 // round adds 8 stitches, then 4 on the body only,
@@ -227,7 +228,7 @@ const CUFFS: Array<[Cuff, string]> = [
 
 // Numbers that are the same at any gauge, or only say where you are.
 const SAME_AT_ANY_GAUGE = new RegExp([
-    String.raw`\bV\d+(?:\.\d+)*\s*\|`, String.raw`©\s*Maker\s+Maker\s+\d{4}`, String.raw`\b\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?\s*[cm]m\b`,
+    String.raw`\bV\d+(?:\.\d+)*\s*\|`, COPYRIGHT_LINE, String.raw`\b\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?\s*[cm]m\b`,
     String.raw`\bR1:(?=\s+\[k1,\s+p1\])`, String.raw`\[k1,\s+p1\]`, String.raw`\b1\s+marker\s+to\s+indicate\b`, String.raw`\b4\s+markers\s+for\b`,
 ].join("|"), "gi");
 
