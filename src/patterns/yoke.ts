@@ -8,6 +8,7 @@ import { FEWEST_PLAIN_ROUNDS, Placements, plainRoundsToAdd, readPhrase, result, 
 import { ordinal, rescaleCount } from "../rules/rescale.js";
 import { raglanProblems, sleeveProblems } from "./raglanModel.js";
 import { ARM_TOTAL, CAST_ON, INCREASE_REPEATS, MARKED_FROM_BACK_CENTRE, MARKED_PARTS, ON_NEEDLES, readEvenRounds, readIncreasedBy, readSlot, SLEEVE_DECREASE, SLEEVE_DECREASE_EVERY, SLEEVE_HELD, SLEEVE_PICKUP, SHORT_ROW_REPEATS, SPLIT_PARTS, START_PARTS, START_TOTAL, UNDERARM } from "./raglanWording.js";
+import { solveForSize } from "./raglanSolver.js";
 import { readRibRaglan } from "./ribRaglan.js";
 import { readSetupRaglan } from "./setupRaglan.js";
 import { readShortRowRaglan } from "./shortRowRaglan.js";
@@ -64,7 +65,7 @@ function build(sleeveStart: number, frontStart: number, rounds: number, seam: nu
 // The start keeps its remainder over 4 and each part stays odd or even, so the
 // front matches the back and the sleeves and body still fit a k1, p1 rib.
 // `smallestSleeve` is the fewest stitches a sleeve can start on.
-export function rescaleYoke(yoke: Yoke, pattern: Gauge, knitter: Gauge, smallestSleeve = 1): Yoke | null {
+export function rescaleYoke(yoke: Yoke, pattern: Gauge, knitter: Gauge, smallestSleeve = 1, bodyMultiple = 1): Yoke | null {
     if (!(pattern.sts > 0 && knitter.sts > 0)) return null;
     const ratio = knitter.sts / pattern.sts;
     const start = rescaleCount(pattern.sts, knitter.sts, yoke.start, 4, "yoke", "stitches");
@@ -72,17 +73,34 @@ export function rescaleYoke(yoke: Yoke, pattern: Gauge, knitter: Gauge, smallest
     const rounds = Math.round((yoke.total * ratio - start) / PER_ROUND);
     if (rounds < 1) return null;
 
+    // A body that has to be a whole number of repeats gets there through the share
+    // between the sleeves and the front and back. The yoke can be one increase round
+    // (two rounds of knitting) deeper or shallower, so the sleeves aren't left to take up the whole difference.
+    // The underarm stays at its ideal.
+    if (bodyMultiple > 1) {
+        const plain = rescaleYoke(yoke, pattern, knitter, smallestSleeve);
+        if (!plain || plain.body % bodyMultiple === 0) return plain;
+    }
     const half = (start - yoke.seam) / 2;
     let best: Yoke | null = null;
     let bestError = Infinity;
-    for (let sleeveStart = yoke.sleeveStart % 2 || 2; sleeveStart < half; sleeveStart += 2) {
-        if (sleeveStart < smallestSleeve) continue;
-        const option = build(sleeveStart, half - sleeveStart, rounds, yoke.seam, underarm);
-        const error = Math.abs(option.sleeve - yoke.sleeve * ratio) + Math.abs(option.front - yoke.front * ratio);
-        if (error < bestError) [best, bestError] = [option, error];
+    for (const move of bodyMultiple > 1 ? ROUND_MOVES : [0]) {
+        if (rounds + move < 1) continue;
+        for (let sleeveStart = yoke.sleeveStart % 2 || 2; sleeveStart < half; sleeveStart += 2) {
+            if (sleeveStart < smallestSleeve) continue;
+            const option = build(sleeveStart, half - sleeveStart, rounds + move, yoke.seam, underarm);
+            if (bodyMultiple > 1 && option.body % bodyMultiple) continue;
+            const error = Math.abs(option.sleeve - yoke.sleeve * ratio) + Math.abs(option.front - yoke.front * ratio) + (bodyMultiple > 1 ? Math.abs(option.body - yoke.body * ratio) / 2 + Math.abs(move) : 0);
+            if (error < bestError) [best, bestError] = [option, error];
+        }
     }
-    return best;
+    // No way to fit the repeats: the body is left as the arithmetic has it.
+    return best ?? (bodyMultiple > 1 ? rescaleYoke(yoke, pattern, knitter, smallestSleeve) : null);
 }
+
+// How many increase rounds a body that has to fit a repeat may add or drop. One
+// is two rounds of knitting on a raglan that increases every other round.
+const ROUND_MOVES = [0, 1, -1];
 
 // Decrease rounds from a sleeve to the cuff nearest its ideal size, and how
 // many rounds apart. Halfway goes to the roomier cuff.
@@ -651,6 +669,94 @@ export function readCardigan(context: MatchContext, pattern: Gauge, knitter: Gau
     return found && { ...found, settled: [{ start: castOn.start, end: girl.end }, { start: buttonholes.start, end: buttonholes.end }, { start: held.start, end: cuff.end }] };
 }
 
+// A top-down raglan found by what its numbers add up to, not by the words around
+// them (raglanSolver.ts). Only tried when no reader of the wording found one.
+// It rescales the yoke and nothing past it: the sleeve's decreases have no
+// wording to find them by, so they are left to the general rules.
+// A knitter's gauge a long way from the pattern's, or a stitch and row gauge in
+// no usual proportion, is more likely a typing slip (200 sts, or rows and
+// stitches the wrong way round) than a gauge, so the yoke is left to the
+// general rules, which don't rebuild the whole of it.
+const LARGEST_CHANGE = 2;
+const ROWS_PER_STITCH = { fewest: 0.75, most: 3 };
+
+export function isPlausibleChange(pattern: Gauge, knitter: Gauge): boolean {
+    const within = (ratio: number) => ratio <= LARGEST_CHANGE && ratio >= 1 / LARGEST_CHANGE;
+    const shape = knitter.rows / knitter.sts;
+    return within(knitter.sts / pattern.sts) && within(knitter.rows / pattern.rows) && shape >= ROWS_PER_STITCH.fewest && shape <= ROWS_PER_STITCH.most;
+}
+
+// A sleeve's first round: its held stitches and the pick-up, which moves with the underarm.
+function armDifference(solved: { places: Array<{ role: string; difference?: number }> }): number {
+    return solved.places.find(p => p.role === "pickUp")?.difference ?? 0;
+}
+
+export function readSolvedYoke(context: MatchContext, counts: number[], pattern: Gauge, knitter: Gauge): YokeResult | null {
+    if (!isPlausibleChange(pattern, knitter)) return null;
+    const solved = solveForSize(context, counts);
+    if (!solved) return null;
+    const yoke = build(solved.sleeveStart, solved.frontStart, solved.units, solved.seam, solved.underarm);
+    const fresh = rescaleYoke(yoke, pattern, knitter, 1, solved.bodyMultiple);
+    if (!fresh) return null;
+    const to: Record<string, number> = {
+        start: fresh.start, total: fresh.total, frontBack: fresh.front, sleeve: fresh.sleeve, onNeedles: fresh.body,
+        underarm: fresh.underarm, frontStart: fresh.frontStart, sleeveStart: fresh.sleeveStart,
+    };
+    const p = new Placements();
+    const seen = new Set<number>();
+    const tapers: NonNullable<YokeResult["tapers"]> = [];
+    // A held stretch is kept only where the yoke has increases left over for before it.
+    const fits = (held: number | undefined) => held !== undefined && fresh.rounds > held;
+    const notes: YokeNote[] = [];
+    const tooShort = solved.places.find(p => p.held !== undefined && !fits(p.held));
+    if (tooShort) notes.push({ offset: tooShort.offset, needed: true, text: `your gauge needs ${fresh.rounds} increase rounds in all, too few for the ${tooShort.held} set out after this` });
+    for (const place of solved.places) {
+        if (seen.has(place.offset)) continue;
+        if (place.role === "held" && !fits(place.held)) continue;
+        seen.add(place.offset);
+        // A repeat counts rounds or pairs of them, less what's written out.
+        let now: number;
+        if (place.role === "repeat") now = place.perUnit! * fresh.rounds - place.written!;
+        else if (place.role === "splitSleeve") now = fresh.sleeve - place.trim!;
+        else if (place.role === "splitFront") now = fresh.front - place.trim!;
+        else if (place.role === "pickUp") now = fresh.underarm + place.difference!;
+        else if (place.role === "arm") now = fresh.sleeve + (fresh.underarm + armDifference(solved));
+        else if (place.role.startsWith("taper") || place.role.startsWith("next")) {
+            // The stitches decreased scale with the stitch gauge, two a decrease, so
+            // the end follows from the sleeve's first round. The decreases are
+            // spread over the same length as before. A second
+            // taper carries on from there, with as many decreases as it had.
+            const t = place.taper!;
+            const newArm = fresh.sleeve + fresh.underarm + armDifference(solved);
+            // A pattern that decreases more than once still does.
+            const times = t.times && Math.max(Math.min(2, t.times), Math.round(t.times * knitter.sts / pattern.sts));
+            const end = newArm - 2 * times;
+            // From the first decrease to the last there is one gap fewer than decreases.
+            const rows = knitter.rows / pattern.rows;
+            const every = Math.max(2, Math.round(t.every * rows * (t.times > 1 && times > 1 ? (t.times - 1) / (times - 1) : 1)));
+            const nextEnd = t.next && end - t.next.lost - 2 * t.next.times;
+            now = place.role === "taperTimes" ? times : place.role === "taperEvery" ? every : place.role === "taperEnd" ? end
+                : place.role === "nextTimes" ? t.next!.times : place.role === "nextEvery" ? Math.max(2, Math.round(t.next!.every * rows)) : nextEnd!;
+            // The solver has done this shaping, so the general rules are told to leave it.
+            if (place.role === "taperTimes") tapers.push({ start: t.arm, times: t.times, end: t.end, newEnd: end });
+            if (place.role === "nextTimes") tapers.push({ start: t.end - t.next!.lost, times: t.next!.times, end: t.end - t.next!.lost - 2 * t.next!.times, newEnd: nextEnd! });
+        } else if (place.role.startsWith("stage")) {
+            // Part way through the increases, in the same share of them as before.
+            // Unless what comes after is held, and fits: then this takes all the change.
+            const stops = fits(place.held) ? fresh.rounds - place.held! : Math.min(fresh.rounds - 1, Math.max(1, Math.round(place.units! * fresh.rounds / solved.units)));
+            now = place.role === "stageFront" ? fresh.frontStart + 2 * stops : place.role === "stageSleeve" ? fresh.sleeveStart + 2 * stops - place.trim!
+                : place.role === "stageTotal" ? fresh.start + PER_ROUND * stops : place.perUnit! * stops - place.written!;
+        } else if (place.role === "held") now = place.value;
+        else now = place.role === "sleeveStart" ? fresh.sleeveStart - (place.trim ?? 0) : place.role === "frontStart" ? fresh.frontStart - (place.trim ?? 0) : to[place.role]!;
+        p.add({ value: place.value, offset: place.offset }, place.value, now);
+    }
+    // The sleeve's first round is what the pattern prints, if it prints a pick-up.
+    const pickUp = solved.places.find(p => p.role === "pickUp");
+    const arm: [number, number] = pickUp ? [yoke.sleeve + pickUp.value, fresh.sleeve + fresh.underarm + pickUp.difference!] : [yoke.arm, fresh.arm];
+    const found = result(p, [[yoke.start, fresh.start], [yoke.total, fresh.total], [yoke.body, fresh.body], [yoke.sleeve, fresh.sleeve], arm, ...tapers.map(t => [t.end, t.newEnd] as [number, number])], notes);
+    return found && { ...found, tapers };
+}
+
 // The new numbers for a yoke, or a body split in half, or null for any other
 // pattern. `counts` are the stitch counts the parser read for the knitter's size.
 export function findYoke(context: MatchContext, counts: number[], pattern: Gauge, knitter: Gauge): YokeResult | null {
@@ -664,5 +770,5 @@ function findSized(context: MatchContext, counts: number[], pattern: Gauge, knit
     const size = context.resolved ?? sizeFromCounts(context, counts);
     if (!size) return null;
     const sized = { ...context, resolved: { ...context.resolved, ...size } as MatchContext["resolved"] };
-    return readSharedYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter) ?? readSplitBody(sized, pattern, knitter) ?? readCollarYoke(sized, pattern, knitter) ?? readRibRaglan(sized, pattern, knitter) ?? readChartYoke(sized, pattern, knitter) ?? readShortRowRaglan(sized, pattern, knitter) ?? readFlatVest(sized, pattern, knitter) ?? readBottomUpNeck(sized, pattern, knitter) ?? readSetupRaglan(sized, pattern, knitter) ?? readSlitHemRaglan(sized, pattern, knitter);
+    return readSharedYoke(sized, pattern, knitter) ?? readCardigan(sized, pattern, knitter) ?? readVNeckYoke(sized, pattern, knitter) ?? readSplitBody(sized, pattern, knitter) ?? readCollarYoke(sized, pattern, knitter) ?? readRibRaglan(sized, pattern, knitter) ?? readChartYoke(sized, pattern, knitter) ?? readShortRowRaglan(sized, pattern, knitter) ?? readFlatVest(sized, pattern, knitter) ?? readBottomUpNeck(sized, pattern, knitter) ?? readSetupRaglan(sized, pattern, knitter) ?? readSlitHemRaglan(sized, pattern, knitter) ?? readSolvedYoke(sized, counts, pattern, knitter);
 }

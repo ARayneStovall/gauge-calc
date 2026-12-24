@@ -43,6 +43,9 @@ export interface YokeResult {
     countsWithin?: { start: number; end: number };
     settled?: Array<{ start: number; end: number }>;
     leftAsPrinted?: number[];
+    // Shaping the reader has stamped itself: what each run of decreases starts
+    // and ends on, and how many times it is worked, as printed.
+    tapers?: Array<{ start: number; times: number; end: number; newEnd: number }>;
 }
 
 // What the LLM reads off a pattern (see GaugeSchema in promptShared.ts). A

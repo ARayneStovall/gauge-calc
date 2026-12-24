@@ -94,7 +94,10 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
         claim(context, [total.offset, ...mentions]);
         return false;
     });
-    const sections = patternResults.sections.sections.map((s: WorkingSection, i: number) => {
+    // Shaping the yoke's reader has stamped itself isn't the general rules' to rescale again.
+    const isDone = (s: WorkingSection) => Boolean(s.shaping_phases?.length) && s.shaping_phases!.every(phase =>
+        yoke?.tapers?.some(t => t.start === Number(phase.start_stitch_count) && t.times === Number(phase.event_count)));
+    const sections = patternResults.sections.sections.map((s: WorkingSection) => isDone(s) ? { ...s, shaping_phases: [] } : s).map((s: WorkingSection, i: number) => {
         const count = yoke?.counts.get(Number(s.stitch_count));
         const within = yoke?.countsWithin;
         const range = ranges.get(i);
