@@ -3,7 +3,7 @@
 // calls. Needs the private evalData repo and the sample PDFs.
 //
 //   npm run build && node scripts/probe_raglan_solver.mjs            every pattern
-//   node scripts/probe_raglan_solver.mjs Southwood TLK               names containing these
+//   node scripts/probe_raglan_solver.mjs name1 name2                names containing these
 //   node scripts/probe_raglan_solver.mjs --words                     print the words before each number
 import fs from "node:fs";
 import path from "node:path";
