@@ -10,7 +10,7 @@ import { cuffMade, raglanCounts, rescaleShortRowRaglan, type RaglanShape, type S
 import { findYoke } from "./yoke.js";
 
 // A short-row raglan, shortened.
-const FOOTER = "Example Pattern V1.2 | Designed by A. Designer © Maker Maker 2021";
+const FOOTER = "Example Pattern V1.2 | Designed by A. Designer © Example Co 2021";
 const TEXT = [
     "Sizes: XS (S, SM, M, L, XL, XXL) To Fit Bust: 74 (80, 86, 94, 103, 110, 118) cm.",
     "Collar Using smaller 40cm needles, cast on 92 (96, 100, 104, 108, 110, 114) sts and join to work in the round* making sure to not twist your stitches. R1: [k1, p1] repeat to end. Repeat this row until ribbing measures 4cm from cast on edge, or desired length.",

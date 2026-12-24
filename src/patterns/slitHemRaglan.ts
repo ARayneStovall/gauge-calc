@@ -1,5 +1,6 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { findInText, pick, Placements, result, type Gauge, type Printed, type TextRange, type YokeResult } from "./placements.js";
+import { COPYRIGHT_LINE, SKU_LINE } from "./footer.js";
 
 // Raglans knit from a ribbed collar down: short rows raise the
 // back neck, every odd round adds a stitch each side of four 3-stitch raglans,
@@ -120,7 +121,7 @@ const PHRASES = {
 
 // Numbers that are the same at any gauge, or only say where you are.
 const SAME_AT_ANY_GAUGE = new RegExp([
-    String.raw`No\.\s*\d+-\d+-\d+`, String.raw`©\s*Hobbii\s+\d{4}`, String.raw`sku:\d+-\d+-\d+`, String.raw`https?://\S+`,
+    String.raw`No\.\s*\d+-\d+-\d+`, COPYRIGHT_LINE, SKU_LINE, String.raw`https?://\S+`,
     String.raw`\b\d+(?:\.\d+)?\s*(?:[cm]m|inch(?:es)?)\b`, String.raw`\bUS\s*\d+\b`,
 ].join("|"), "gi");
 

@@ -2,6 +2,7 @@ import type { MatchContext } from "../rules/matchRules.js";
 import { Placements, result, type Gauge, type Printed, type YokeNote, type YokeResult } from "./placements.js";
 import { ordinal } from "../rules/rescale.js";
 import { considerCandidate } from "../rules/solver.js";
+import { COPYRIGHT_LINE, SKU_LINE } from "./footer.js";
 
 // Sweaters knit top down in k2, p2 rib throughout. Each
 // section has to start and end on the right stitch for the rib to run on into
@@ -126,7 +127,7 @@ export function rescaleRibRaglan(old: RibRaglan, pattern: Gauge, knitter: Gauge,
 // on each page, needles, "K2TOGL", "M1R", "[k2, p2]", which round it is, and
 // what's worked at the raglan lines and the decreases.
 const SAME_AT_ANY_GAUGE = new RegExp([
-    String.raw`https?://\S+`, String.raw`No\.\s*[\d-]+`, String.raw`©\s*Hobbii\s+\d{4}`, String.raw`hobbii-pattern-sku:[\d-]+`,
+    String.raw`https?://\S+`, String.raw`No\.\s*[\d-]+`, COPYRIGHT_LINE, SKU_LINE,
     String.raw`\d+(?:\.\d+)?\s*mm(?:\s*/\s*US\s*\d+(?:\.\d+)?)?`, String.raw`\bK2tog[LR]?\b`, String.raw`\bM1[LR]\b`, String.raw`\b[kp][12]\b`,
     String.raw`\bRound\s+\d+(?=\s*(?:\(increase\s+round\))?\s*:|\.)`, String.raw`\b8\s+st(?:itche)?s\s+(?:increased|in\s+total)\b`, String.raw`\b2\s+raglan\s+sts\b`,
     String.raw`\b2\s+sts\s+decreased\b`, String.raw`\bto\s+last\s+2\s+sts\b`, String.raw`\b4\s+times\s+longer\b`,

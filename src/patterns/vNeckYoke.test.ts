@@ -24,7 +24,7 @@ const TEXT =
     `Yoke third part: Front – 70 (74) 78 (82) 88 (92) 96 (100) sts, left sleeve – ${SLEEVES} sts, back – 70 (74) 78 (82) 88 (92) 96 (100) sts, right sleeve – ${SLEEVES} sts. ` +
     "BODY cast on 22 (26) 30 (34) 38 (42) 46 (52) sts under each sleeve. Continue until 86 (88) 90 (92) 96 (100) 104 (108) rounds have been worked, counting from the first body round. " +
     "You will now have a total of 184 (200) 216 (232) 252 (268) 284 (304) sts on your needle. HEM Continue until 10 rounds have been worked. " +
-    `SLEEVE Move ${SLEEVES} sleeve stitches and pick up 22 (26) 30 (34) 38 (42) 46 Example Pattern - Top | No. 1000-000-0000 | © Hobbii 2026 | (www.tcpdf.org) (52) sts under the sleeve. ` +
+    `SLEEVE Move ${SLEEVES} sleeve stitches and pick up 22 (26) 30 (34) 38 (42) 46 Example Pattern - Top | No. 1000-000-0000 | © Example Co 2026 | (www.tcpdf.org) (52) sts under the sleeve. ` +
     "You will now have a total of 81 (83) 89 (91) 95 (97) 103 (107) sts on your needles. Round 2: Knit to end, SM. Repeat Round 2 a further 5 (4) 4 (3) 3 (3) 3 (2) times. " +
     "Continue until 136 (138) 140 (142) 144 (146) 148 (150) rounds have been worked, counting from the first sleeve round. Work the decrease round every 8th (7th) 7th (6th) 6th (6th) 6th (5th) round as previously described. " +
     "You will now have a total of 47 (45) 49 (45) 47 (49) 55 (47) sts on your needles.";
