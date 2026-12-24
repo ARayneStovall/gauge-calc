@@ -1,0 +1,39 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readCastOnSplit } from "./castOnSplit.js";
+import { findSizeListSlots } from "./matchRules.js";
+import { resolveSizePosition } from "./resolveSize.js";
+
+const pattern = { sts: 22, rows: 30 };
+const knitter = { sts: 18, rows: 24 };
+
+const split = "Sizes S (M, L, XL). Back: Cast on 80 (88, 96, 104) sts as follows: cast on 20 (23, 26, 29) sts, PM, cast on 40 (42, 44, 46) sts (= neck), PM, cast on 20 (23, 26, 29) sts. ";
+const front = (grown: string) => "Left front: pick up and knit 20 (23, 26, 29) sts along the left shoulder. Pick up 1 st in each st along the shoulder. "
+    + `Increase 1 st a total of 4 (4, 5, 5) times = ${grown} sts. Cast on 2 sts. Cast on 3 sts. Place the 29 (32, 36, 39) sts on hold. `
+    + "Right front: pick up and knit 20 (23, 26, 29) sts along the right shoulder. Increase 1 st a total of 4 (4, 5, 5) times = 24 (27, 31, 34) sts. "
+    + "Cast on 2 sts. Cast on 3 sts = 29 (32, 36, 39) sts. Cast on 22 (24, 24, 26) sts, knit the left front = a total of 80 (88, 96, 104) sts.";
+
+function changes(text: string, size = "M") {
+    const context = { patternText: text, slots: findSizeListSlots(text), resolved: resolveSizePosition(text, size) };
+    return readCastOnSplit(context, pattern, knitter).map(p => `${p.from}>${p.to}`);
+}
+
+test("a shoulder, neck, shoulder cast-on carries its shoulder through the front", () => {
+    // 88 is 72: shoulders 19 and the neck 34. The front's halves are 19, then
+    // 23 and 28, and the middle 72 - 2 x 28.
+    assert.deepEqual(changes(split + front("24 (27, 31, 34)")), [
+        "88>72", "23>19", "42>34", "23>19",
+        "23>19", "27>23", "32>28",
+        "23>19", "27>23", "32>28", "24>16", "88>72",
+    ]);
+});
+
+test("a count that doesn't add up in every size ends that half", () => {
+    // Size XL's increases come to 34, not 35.
+    const found = changes(split + front("24 (27, 31, 35)"));
+    assert.deepEqual(found.slice(4), ["23>19", "23>19", "27>23", "32>28", "24>16", "88>72"]);
+});
+
+test("parts that don't make the total are left alone", () => {
+    assert.deepEqual(changes(split.replace("80 (88, 96, 104)", "80 (88, 96, 106)")), []);
+});

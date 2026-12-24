@@ -7,6 +7,7 @@ import type { MatchContext } from "../rules/matchRules.js";
 import type { Run } from "../rules/partCounts.js";
 import { findYoke } from "../patterns/yoke.js";
 import { cuffPanelOffsets, findCuffPanel, keepPanelRoundsEven } from "../rules/techniques/cuffPanel.js";
+import { readCastOnSplit } from "../rules/castOnSplit.js";
 import { rescalePartCounts, settlePartTotals } from "../rules/partCounts.js";
 import { alignUnderarms, underarmEndMultiples } from "../rules/underarm.js";
 import { rescaleCount } from "../rules/rescale.js";
@@ -30,6 +31,8 @@ export interface AlignedSections {
     settled: Range[];
     leftAsPrinted: number[];
     partRuns: Run[];
+    // Numbers a cast-on split sets (see castOnSplit.ts).
+    splitOffsets: number[];
 }
 
 // Every adjustment that makes one section's numbers agree with another's. Later
@@ -41,7 +44,8 @@ export interface AlignedSections {
 // 1. The yoke or toe-up sock: the whole size list of each number it places
 //    from a size list, and every number in what it settles. A number it
 //    places outside a size list isn't claimed: its new value wins when
-//    stamping anyway.
+//    stamping anyway. Then a back cast on as shoulder, neck, shoulder: the
+//    numbers it places.
 // 2. Spelled-out repeats that can't be changed: the total and its later
 //    mentions.
 // 3. Lone totals: the whole size lists of the starts and repeats a total is
@@ -74,6 +78,8 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
     context.taken = new Set();
     claimSizeLists(context, (yoke?.placed ?? []).map(count => count.offset));
     claimRanges(context, yoke?.settled ?? []);
+    const castOnSplit = readCastOnSplit(context, pattern, knitter);
+    claim(context, castOnSplit.map(({ offset }) => offset));
     const sectionAt = (offset: number) => [...ranges].find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
     const spelled = findSpelledRepeats(context.patternText, pattern, knitter).map((repeat, i, all) => {
         // Later mentions of the total, up to the next repeat.
@@ -114,6 +120,7 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
     const notParts = new Set([
         ...(yoke?.placed ?? []).map(({ offset }) => offset),
         ...cuffPanelOffsets(context),
+        ...castOnSplit.map(({ offset }) => offset),
         ...spelled.flatMap(({ word, total, mentions }) => [word.offset, total.offset, ...mentions]),
     ]);
     const lone = alignLoneTotals(context, sections, ranges, pattern, knitter, notParts);
@@ -151,9 +158,9 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
     const parts = rescalePartCounts(context, sectionList, ranges, pattern, knitter, partRuns, notParts);
     claimRanges(context, [...parts.taken, ...underarms.shared]);
     const partOffsets = new Set(parts.placed.map(({ offset }) => offset));
-    const placedTargets: PlacedTarget[] = [...(yoke?.placed ?? []), ...lone.placed, ...panel, ...parts.placed, ...underarms.placed.filter(({ offset }) => !partOffsets.has(offset)), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
+    const placedTargets: PlacedTarget[] = [...(yoke?.placed ?? []), ...castOnSplit, ...lone.placed, ...panel, ...parts.placed, ...underarms.placed.filter(({ offset }) => !partOffsets.has(offset)), ...spelled.flatMap(({ word, total, mentions }) => [word, total, ...mentions.map(offset => ({ ...total, offset }))])].map(({ offset, from, to, canBeZero }: PlacedCount) => {
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: panelNames.get(offset) ?? ((index !== undefined && sectionList[index]?.name) || "yoke"), sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
     });
-    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken, ...underarms.taken, ...underarms.shared], leftAsPrinted: [...(yoke?.leftAsPrinted ?? []), ...lone.leftAsPrinted], partRuns };
+    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken, ...underarms.taken, ...underarms.shared], leftAsPrinted: [...(yoke?.leftAsPrinted ?? []), ...lone.leftAsPrinted], partRuns, splitOffsets: castOnSplit.map(({ offset }) => offset) };
 }

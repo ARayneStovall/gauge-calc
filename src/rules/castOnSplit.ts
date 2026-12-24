@@ -1,0 +1,116 @@
+import { isClaimed, type MatchContext } from "./matchRules.js";
+import type { Gauge, PlacedCount } from "../patterns/placements.js";
+import { rescaleCount } from "./rescale.js";
+
+// A top-down back cast on as shoulder, neck, shoulder:
+//   "Cast on 103 sts ... as follows: Cast on 30 sts, PM, cast on 43 sts (= neck
+//   opening), PM, cast on 30 sts."
+// The front is then picked up on each shoulder, grown at the neck and joined:
+//   "pick up and knit 30 sts ... shoulder", "a total of 6 times = 36 sts",
+//   "cast on 2 sts" ... "cast on 3 sts" ... "= 41 sts", "cast on 21 sts ... = a
+//   total of 103 sts".
+// The parts name no piece, so partCounts.ts can't read them, and each later
+// number is built on the shoulder. The increases and short cast-ons stay as
+// printed and every other count follows from the new shoulder. A number is only
+// read when it adds up in every size.
+
+// A size list, or one number for every size.
+const AMOUNT = String.raw`([(\[]?\d+(?:[\s,()\[\]]+\d+)*[)\]]?)`;
+const STS = String.raw`(?:sts?|stitches)\b`;
+
+const phrase = (source: string, flags: string) => new RegExp(source.replaceAll(" ", String.raw`\s+`).replaceAll("#", AMOUNT).replaceAll("STS", STS), flags);
+
+const SPLIT = phrase(String.raw`cast on # STS[^:]{0,100}as follows: cast on # STS, PM, cast on # STS(?: \([^)]*\))?, PM, cast on # STS`, "dgi");
+// What the front does with the shoulder, in the order it can be said.
+const STEP = phrase([
+    String.raw`pick up(?: and knit)? # STS[^.]{0,80}?\bshoulder`,
+    String.raw`a total of # times = # STS`,
+    String.raw`= a total of # STS`,
+    String.raw`= # STS`,
+    String.raw`cast on # STS`,
+    String.raw`place the # STS on hold`,
+].join("|"), "dgi");
+// The furthest the front's steps run on from the back's cast-on.
+const REACH = 5000;
+
+// A count in every size, with the knitter's number and where it's printed.
+interface Amount {
+    all: number[];
+    value: number;
+    offset: number;
+}
+
+export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: Gauge): PlacedCount[] {
+    const { patternText: text, resolved } = context;
+    if (!resolved || !(pattern.sts > 0 && knitter.sts > 0)) return [];
+    const { totalSizes, position } = resolved;
+
+    const amount = (match: RegExpMatchArray, group: number): Amount | undefined => {
+        const [start] = match.indices![group]!;
+        const numbers = [...match[group]!.matchAll(/\d+/g)];
+        if (numbers.length !== 1 && numbers.length !== totalSizes) return undefined;
+        const own = numbers[numbers.length === 1 ? 0 : position - 1]!;
+        const all = Array.from({ length: totalSizes }, (_, i) => Number(numbers[numbers.length === 1 ? 0 : i]![0]));
+        return { all, value: Number(own[0]), offset: start + own.index };
+    };
+    const adds = (total: Amount, ...parts: Amount[]) => total.all.every((n, i) => n === parts.reduce((sum, p) => sum + p.all[i]!, 0));
+    const same = (a: Amount, b: Amount) => adds(a, b);
+
+    const placed: PlacedCount[] = [];
+    const place = ({ offset, value }: Amount, to: number) => {
+        if (to !== value && !isClaimed(context, offset)) placed.push({ offset, from: value, to });
+    };
+
+    for (const split of text.matchAll(SPLIT)) {
+        const [total, shoulder, neck, other] = [1, 2, 3, 4].map(group => amount(split, group));
+        if (!total || !shoulder || !neck || !other || !same(shoulder, other) || !adds(total, shoulder, neck, other)) continue;
+
+        const newTotal = rescaleCount(pattern.sts, knitter.sts, total.value, 1, "", "stitches");
+        const ratio = knitter.sts / pattern.sts;
+        // The two shoulders stay equal, and the three still make the total.
+        const off = (s: number) => 2 * Math.abs(s - shoulder.value * ratio) + Math.abs(newTotal - 2 * s - neck.value * ratio);
+        const nearest = Math.round(shoulder.value * ratio);
+        const newShoulder = [-2, -1, 0, 1, 2].map(d => nearest + d).filter(s => s > 0 && newTotal - 2 * s > 0).sort((a, b) => off(a) - off(b))[0];
+        if (newShoulder === undefined) continue;
+        place(total, newTotal);
+        place(shoulder, newShoulder);
+        place(neck, newTotal - 2 * newShoulder);
+        place(other, newShoulder);
+
+        // The stitches on the needle for the half being worked, and those cast
+        // on since that count was last printed.
+        let half: { old: Amount; now: number } | undefined;
+        let castOns: Amount[] = [];
+        const end = split.index + split[0].length;
+        for (const step of text.slice(0, end + REACH).matchAll(STEP)) {
+            if (step.index < end) continue;
+            const [picked, times, grown, joined, equals, castOn, held] = [1, 2, 3, 4, 5, 6, 7].map(group => step[group] === undefined ? undefined : amount(step, group));
+            // Not "pick up 1 st in each st along the shoulder".
+            if (picked && new Set(picked.all).size > 1) {
+                half = same(picked, shoulder) ? { old: picked, now: newShoulder } : undefined;
+                castOns = [];
+                if (half) place(picked, newShoulder);
+            }
+            if (!half) continue;
+            if (times && grown && adds(grown, half.old, times)) {
+                half = { old: grown, now: half.now + times.value };
+                place(grown, half.now);
+            }
+            if (castOn) castOns.push(castOn);
+            const count = equals ?? held;
+            if (count && adds(count, half.old, ...castOns)) {
+                half = { old: count, now: half.now + castOns.reduce((sum, c) => sum + c.value, 0) };
+                castOns = [];
+                place(count, half.now);
+            }
+            // The two halves and the neck's middle make the front.
+            const middle = castOns[0];
+            if (joined && middle && castOns.length === 1 && same(joined, total) && adds(joined, half.old, middle, half.old) && newTotal - 2 * half.now > 0) {
+                place(middle, newTotal - 2 * half.now);
+                place(joined, newTotal);
+                break;
+            }
+        }
+    }
+    return placed;
+}
