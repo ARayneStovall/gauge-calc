@@ -272,7 +272,7 @@ export function scrambled(tuples: Map<string, Tuple>, turn: number): Map<string,
         const by = 1 + ((i++ + turn) % (sizes - 1));
         const values = tuple.values.map((_, k) => tuple.values[(k + by) % sizes]!);
         const existing = moved.get(KEY(values));
-        if (existing) { existing.lists.push(...tuple.lists); existing.plain.push(...tuple.plain); } else moved.set(KEY(values), { ...tuple, values });
+        if (existing) { existing.lists.push(...tuple.lists); existing.plain.push(...tuple.plain); } else moved.set(KEY(values), { values, lists: [...tuple.lists], plain: [...tuple.plain] });
     }
     return moved;
 }
@@ -405,10 +405,11 @@ export function findTaper(arm: Tuple, lists: SizeList[], tuples: Map<string, Tup
         if (times.values.some(v => v !== null && (v < 1 || v > 12))) continue;
         const end = tuples.get(KEY(arm.values.map((n, k) => n - 2 * (times.values[k] ?? 0))));
         if (!end?.lists.length || end === arm) continue;
-        for (const every of shaped) {
-            if (every === times || every.values.some((v, k) => (v === null) !== (times.values[k] === null) || (v !== null && (v < 2 || v > 40)))) continue;
-            return { times, every, end };
-        }
+        // How often is printed with the taper: after the sleeve's first round, and the closest to how many times.
+        const from = Math.min(...arm.lists.map(list => list.start));
+        const [every] = shaped.filter(l => l !== times && l.start > from && l.values.every((v, k) => (v === null) === (times.values[k] === null) && (v === null || (v >= 2 && v <= 40))))
+            .sort((a, b) => Math.abs(a.start - times.start) - Math.abs(b.start - times.start));
+        if (every) return { times, every, end };
     }
     return undefined;
 }
@@ -485,8 +486,11 @@ export function solveForSize(context: MatchContext, parseCounts: number[]): Solv
     const frontStart = best.frontBack.values.map((n, i) => n - 2 * best.units[i]!);
     const sleeveStart = best.sleeve.values.map((n, i) => n - 2 * best.units[i]!);
     for (const shift of RAGLAN_SHIFTS) {
-        print(tuples.get(KEY(frontStart.map(n => n + shift))), "frontStart", { trim: -shift });
-        print(tuples.get(KEY(sleeveStart.map(n => n + shift))), "sleeveStart", { trim: -shift });
+        for (const [values, role] of [[frontStart, "frontStart"], [sleeveStart, "sleeveStart"]] as const) {
+            const tuple = tuples.get(KEY(values.map(n => n + shift)));
+            // A stitch or two off, a number on its own could be anything: a gauge, a measurement.
+            if (shift === 0 || tuple?.lists.length) print(tuple, role, { trim: -shift });
+        }
     }
     for (const repeat of best.repeats) print(repeat.tuple, "repeat", { perUnit: repeat.perUnit, written: repeat.written });
     // What hangs off the solution: the stops part way through the increases, and the sleeve's pick-up.

@@ -739,7 +739,7 @@ export function readSolvedYoke(context: MatchContext, counts: number[], pattern:
                 : place.role === "nextTimes" ? t.next!.times : place.role === "nextEvery" ? Math.max(2, Math.round(t.next!.every * rows)) : nextEnd!;
             // The solver has done this shaping, so the general rules are told to leave it.
             if (place.role === "taperTimes") tapers.push({ start: t.arm, times: t.times, end: t.end, newEnd: end });
-            if (place.role === "nextTimes") tapers.push({ start: t.end, times: t.next!.times, end: t.end - t.next!.lost - 2 * t.next!.times, newEnd: nextEnd! });
+            if (place.role === "nextTimes") tapers.push({ start: t.end - t.next!.lost, times: t.next!.times, end: t.end - t.next!.lost - 2 * t.next!.times, newEnd: nextEnd! });
         } else if (place.role.startsWith("stage")) {
             // Part way through the increases, in the same share of them as before.
             // Unless what comes after is held, and fits: then this takes all the change.

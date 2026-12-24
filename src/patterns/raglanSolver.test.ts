@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
-import { solveRaglan } from "./raglanSolver.js";
+import { candidates, findTaper, scrambled, solveForSize, solveRaglan } from "./raglanSolver.js";
 import { readSolvedYoke, rescaleYoke, type Yoke } from "./yoke.js";
 
 function random(seed: number): () => number {
@@ -279,4 +279,56 @@ test("keeps the increases that are the same in every size after a stop, and says
     const small = readSolvedYoke(ctx, counts, { sts: 20, rows: 28 }, { sts: 11, rows: 15 })!;
     assert.equal(small.notes.length, 1, "a yoke too short for the held stretch says so");
     assert.ok(!small.placed.some(p => p.from === 16 && p.to === 16), "and leaves its numbers to the general rules");
+});
+
+test("scrambling the lists for the chance count leaves the real ones as they were", () => {
+    const tuple = (values: number[], at: number) => ({ values, lists: [], plain: [at] });
+    // Moved along by their own amounts, these two come out the same.
+    const real = new Map([["a", tuple([1, 2, 3], 10)], ["b", tuple([3, 1, 2], 20)]]);
+    for (let turn = 0; turn < 5; turn++) scrambled(real, turn);
+    assert.deepEqual([...real.values()].map(t => t.plain), [[10], [20]]);
+});
+
+test("takes how often a sleeve tapers from beside how many times, not from earlier in the pattern", () => {
+    const text = "Rib 6 (6, 8, 8, 10) rounds. You have 60 (64, 68, 72, 76) sts. Decrease every 10 (10, 8, 8, 8) rounds 2 (3, 3, 4, 4) times to 56 (58, 62, 64, 68) sts.";
+    const ctx = context(text, 5);
+    const tuples = candidates(ctx, 5);
+    const at = (values: string) => tuples.get(values)!;
+    const lists = [...tuples.values()].flatMap(t => t.lists).sort((a, b) => a.start - b.start);
+    const taper = findTaper(at("60,64,68,72,76"), lists, tuples);
+    assert.deepEqual(taper?.every.values, [10, 10, 8, 8, 8]);
+});
+
+test("doesn't take a number on its own, a stitch off a start part, for that part", () => {
+    const sizes = [7, 8, 11, 13, 18], front = 20, sleeve = [8, 9, 13, 14, 19];
+    const col = (pick: (units: number, k: number) => number) => list(sizes.map(pick));
+    const start = (k: number) => 2 * (front + sleeve[k]!);
+    const text = [
+        `Gauge 21 sts. Neckline: you have ${col((_, k) => start(k))} sts.`,
+        `${col(() => front)} for the back and front, ${col((_, k) => sleeve[k]!)} for each arm.`,
+        `Increase ${col(u => u)} times. The round is ${col((u, k) => start(k) + 8 * u)} sts.`,
+        `Slip ${col((u, k) => sleeve[k]! + 2 * u)} onto waste yarn for each arm, cast on ${list([4, 4, 6, 6, 8])} for the gap and knit across the ${col(u => front + 2 * u)} sts of the front and back.`,
+        `The body has ${col((u, k) => 2 * (front + 2 * u) + 2 * [4, 4, 6, 6, 8][k]!)} sts.`,
+    ].join(" ");
+    const ctx = { ...context(text, 5), resolved: { position: 2, totalSizes: 5, labels: [], matchedLabel: null } };
+    const solved = solveForSize(ctx, [start(1) + 64, 2 * (front + 16) + 8, sleeve[1]! + 16]);
+    assert.ok(solved, "the yoke was found");
+    assert.ok(solved.places.some(p => p.role === "frontStart"), "the front's start is stamped");
+    assert.ok(!solved.places.some(p => p.offset === text.indexOf("21")), "the gauge isn't");
+});
+
+test("starts a second taper where the stitches lost in between leave it", () => {
+    let checked = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+        const { text, rows, sizes, tapers, further } = yoke(seed, { startParts: true, extras: true });
+        // The last size loses a few stitches between its tapers.
+        const row = rows[sizes - 1]!, taper = tapers[sizes - 1]!, next = further[sizes - 1]!;
+        const ctx = { ...context(text, sizes), resolved: { position: sizes, totalSizes: sizes, labels: [], matchedLabel: null } };
+        const found = readSolvedYoke(ctx, [row.total, row.onNeedles, row.sleeve + row.underarm], { sts: 20, rows: 28 }, { sts: 24, rows: 30 });
+        const second = found?.tapers?.find(t => t.times === next.times && t.end === next.end);
+        if (!second) continue;
+        assert.equal(second.start, taper.end - next.lost, `seed ${seed}: the second taper starts after the loss`);
+        checked++;
+    }
+    assert.ok(checked >= 30, `${checked} of 60 could be checked`);
 });
