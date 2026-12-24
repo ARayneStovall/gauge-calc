@@ -30,6 +30,7 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `matchRules.ts`: which places a number appears in the text count as a match (whole numbers, size-list slots, repeat sentences for shaping).
 - `resolveSize.ts`: finds the pattern's size list and where the knitter's size sits in it.
 - `rowRepeats.ts`: checks a stitch pattern's row repeat against what the pattern prints, and rescales spelled-out repeats ("nineteen more times").
+- `relations.ts`: finds the size lists that are tied to each other in every size (a fixed distance apart, or one is another plus a multiple of a third), and checks which still hold after stamping. Used by the raglan solver and `scripts/score_relations.mjs`.
 - `numberWords.ts`: reads and writes numbers spelled as words ("nineteen").
 - `partCounts.ts`: lists of how a total is split between parts ("Back: 102 sts, Sleeves: 68 sts each"), split again from the new total so they still add up.
 - `underarm.ts`: where a top-down sweater splits into body and sleeves, the held sleeves, underarm cast-ons and pick-ups, worked out together.
@@ -75,6 +76,16 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 npm test
 ```
 Builds, then runs every `*.test.ts` with Node's built-in test runner. These cover the deterministic code (rescaling, matching, sizes, layout) with no LLM calls. CI (`.github/workflows/ci.yml`) runs them on every pull request and push to main, along with the frontend's lint, tests and build.
+
+## Whether a stamped pattern still adds up
+
+```
+npm run build && node scripts/score_relations.mjs
+node scripts/score_relations.mjs --set new --no-readers
+```
+Counts how many of each saved pattern's relations between size lists still hold after stamping. It needs no stamp key, so it works on patterns nothing was built for, but it shows that numbers agree with each other, not that they're right. Some relations are coincidences: on patterns whose stamps all match their key, about 1 in 8 still show as broken. Compare one build or setting with another rather than reading the figure on its own.
+
+`npm run score -- --no-readers` stamps with the garment readers off, to measure what the general rules get right on the stamp keys.
 
 ## AI review of pull requests
 

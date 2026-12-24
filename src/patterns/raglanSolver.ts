@@ -1,5 +1,7 @@
 import type { MatchContext } from "../rules/matchRules.js";
 import { classifyConstruction } from "../readers/construction.js";
+import { KEY, candidates, collectSizeLists, scrambled, type SizeList, type Tuple } from "../rules/relations.js";
+export { candidates, collectSizeLists, scrambled, type SizeList, type Tuple };
 
 // Finds a top-down raglan's numbers by what they add up to, not by the words
 // around them. Every number the pattern prints, as a size list or as one number
@@ -23,82 +25,6 @@ const ROUNDS_PER_UNIT = [1, 2];
 // The most rounds or short-row pairs a pattern writes out before saying how
 // often to repeat them: a round 1, or two pairs of short rows and a round 1.
 const MOST_WRITTEN = 3;
-
-// One size list as printed: its number for each size, null where the size has
-// a dash, and where each number is in the text.
-export interface SizeList {
-    values: Array<number | null>;
-    offsets: Array<number | null>;
-    start: number;
-}
-
-// A run of numbers, one per size, and everywhere it is printed: as size lists,
-// or, if it is the same for every size, as a plain number.
-export interface Tuple {
-    values: number[];
-    lists: SizeList[];
-    plain: number[];
-}
-
-const KEY = (values: number[]) => values.join(",");
-
-export function collectSizeLists(context: MatchContext): SizeList[] {
-    const byStart = new Map<number, Array<[number, number]>>();
-    const lengths = new Map<number, number>();
-    for (const [offset, slot] of context.slots) {
-        const group = byStart.get(slot.listStart) ?? [];
-        group.push([slot.slot, offset]);
-        byStart.set(slot.listStart, group);
-        lengths.set(slot.listStart, slot.length);
-    }
-    const lists: SizeList[] = [];
-    for (const [start, group] of byStart) {
-        const length = lengths.get(start)!;
-        const values: Array<number | null> = Array(length).fill(null);
-        const offsets: Array<number | null> = Array(length).fill(null);
-        for (const [slot, offset] of group) {
-            const digits = /^\d+(?:\.\d+)?/.exec(context.patternText.slice(offset, offset + 12));
-            if (!digits) continue;
-            values[slot - 1] = Number(digits[0]);
-            offsets[slot - 1] = offset;
-        }
-        lists.push({ values, offsets, start });
-    }
-    return lists.sort((a, b) => a.start - b.start);
-}
-
-// Every whole number in the text that isn't part of a size list, by value.
-function plainNumbers(context: MatchContext): Map<number, number[]> {
-    const found = new Map<number, number[]>();
-    for (const match of context.patternText.matchAll(/(?<![\d.])\d+(?![\d.]|\s*[x×/])/g)) {
-        if (context.slots.has(match.index)) continue;
-        const value = Number(match[0]);
-        found.set(value, [...(found.get(value) ?? []), match.index]);
-    }
-    return found;
-}
-
-// What the pattern can say for each size: its size lists that give a whole
-// number for every size, and its plain numbers as the same for every size. The
-// same run printed in several places is one candidate.
-export function candidates(context: MatchContext, sizes: number): Map<string, Tuple> {
-    const tuples = new Map<string, Tuple>();
-    const tupleFor = (values: number[]) => {
-        const key = KEY(values);
-        const tuple = tuples.get(key) ?? { values, lists: [], plain: [] };
-        tuples.set(key, tuple);
-        return tuple;
-    };
-    for (const list of collectSizeLists(context)) {
-        if (list.values.length !== sizes || list.values.some(v => v === null || !Number.isInteger(v))) continue;
-        tupleFor(list.values as number[]).lists.push(list);
-    }
-    for (const [value, offsets] of plainNumbers(context)) {
-        if (value < 2 || value > 1000) continue;
-        tupleFor(Array(sizes).fill(value)).plain.push(...offsets);
-    }
-    return tuples;
-}
 
 export interface RaglanSolution {
     // The round at the split, and the tuple it is printed as if it is.
@@ -258,23 +184,6 @@ export function enumerate(tuples: Map<string, Tuple>): RaglanSolution[] {
         }
     }
     return [...solutions.values()];
-}
-
-// The same lists with each one's sizes moved along by a different amount, so
-// each is as it was but they no longer go together. A yoke whose numbers add
-// up because they belong together stops adding up. A coincidence doesn't, or at
-// least happens as often: that is what chance looks like for this pattern.
-export function scrambled(tuples: Map<string, Tuple>, turn: number): Map<string, Tuple> {
-    const moved = new Map<string, Tuple>();
-    let i = 0;
-    for (const tuple of tuples.values()) {
-        const sizes = tuple.values.length;
-        const by = 1 + ((i++ + turn) % (sizes - 1));
-        const values = tuple.values.map((_, k) => tuple.values[(k + by) % sizes]!);
-        const existing = moved.get(KEY(values));
-        if (existing) { existing.lists.push(...tuple.lists); existing.plain.push(...tuple.plain); } else moved.set(KEY(values), { values, lists: [...tuple.lists], plain: [...tuple.plain] });
-    }
-    return moved;
 }
 
 // How many scrambled copies of a pattern's lists to try.
