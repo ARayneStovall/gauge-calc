@@ -41,13 +41,29 @@ test("parts that don't make the total are left alone", () => {
 });
 
 const shortRows = "Row 1: K 5 (6, 7, 8) sts. Turn. Row 3: K until 5 (5, 6, 6) sts past the previous turn. Turn. Work row 3-4 a total of 3 (3, 3, 3) times. ";
-const withShortRows = split + front("24 (27, 31, 34)").replace("shoulder. ", `shoulder. ${shortRows}`);
+const backShortRows = "Work row 3-4 a total of 3 (3, 3, 3) times. ";
+const frontShortRows = front("24 (27, 31, 34)").replace("shoulder. ", `shoulder. ${shortRows}`);
+const withShortRows = split + backShortRows + frontShortRows;
 
 test("a shoulder too narrow for its short rows gets a note", () => {
     // Size M's short rows use 6 + 3 x 5 = 21 of 23 stitches, and 72 sts
     // leaves a shoulder of 19: 2 turns fit.
     assert.deepEqual(read(withShortRows).notes.map(n => n.text), ["shoulder is 19 sts: on back and front work short rows 3-4 2 times, not 3"]);
     assert.deepEqual(read(withShortRows, "M", pattern).notes, []);
+});
+
+test("the note sits where the back says how often to turn", () => {
+    assert.equal(read(withShortRows).notes[0]!.offset, split.length + backShortRows.indexOf("3 (3") + "3 (".length);
+    // With no rows on the back, it sits with the front's and speaks of them only.
+    const [note] = read(split + frontShortRows).notes;
+    assert.equal(note!.text, "shoulder is 19 sts: work short rows 3-4 2 times, not 3");
+    assert.ok(note!.offset > split.length);
+});
+
+test("one turn is said as once", () => {
+    // 88 is 56: a shoulder of 15 holds 6 stitches and one turn of 5.
+    assert.deepEqual(read(withShortRows, "M", { sts: 14, rows: 24 }).notes.map(n => n.text),
+        ["shoulder is 15 sts: on back and front work short rows 3-4 once, not 3 times"]);
 });
 
 test("nothing changes when the halves leave no middle", () => {

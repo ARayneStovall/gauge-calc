@@ -35,7 +35,8 @@ const STEP = phrase([
 const REACH = 5000;
 
 // The shoulder's short rows: "K 7 sts. Turn" (or "K1, p 6 sts. Turn"), then
-// "until 6 sts past the previous turn" in rows worked "a total of 3 times".
+// "until 6 sts past the previous turn" in rows worked "a total of 3 times". The
+// back can print its own rows, between its cast-on and the front's pick-up.
 const FIRST_TURN = phrase(String.raw`\bK(1, p(?:url)?)? # (?:STS)?\.? Turn`, "di");
 const PAST_TURN = phrase(String.raw`until # (?:STS|m) past the previous turn`, "di");
 const TURNS = phrase(String.raw`row 3-4 a total of # times`, "di");
@@ -66,7 +67,9 @@ export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: 
 
     // The short rows are printed as stitch counts and stay, so a much narrower
     // shoulder can't hold them: say how many turns it can.
-    const shortRowNote = (from: number, offset: number, was: number, now: number): YokeNote | undefined => {
+    // It goes where the back says how often to turn, when the back says it
+    // before the front does.
+    const shortRowNote = (backFrom: number, from: number, was: number, now: number): YokeNote | undefined => {
         const rows = text.slice(from, from + SHORT_ROWS_REACH);
         const [first, past, times] = [FIRST_TURN, PAST_TURN, TURNS].map(wording => wording.exec(rows));
         if (!first || !past || !times) return undefined;
@@ -76,7 +79,12 @@ export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: 
         const needed = lead + step.value * turns.value;
         if (needed <= now || needed > was) return undefined;
         const fit = Math.max(0, Math.floor((now - lead) / step.value));
-        return { offset, needed: true, noRetry: true, text: `shoulder is ${now} sts: on back and front work short rows 3-4 ${fit} times, not ${turns.value}` };
+        const onBack = TURNS.exec(text.slice(backFrom, from));
+        const back = onBack ? amount(onBack, 1, backFrom) : undefined;
+        const both = back && same(back, turns);
+        const work = fit === 0 ? "leave out short rows 3-4"
+            : `work short rows 3-4 ${fit === 1 ? "once" : `${fit} times`}, not ${turns.value}${fit === 1 ? " times" : ""}`;
+        return { offset: (both ? back : turns).offset, needed: true, noRetry: true, text: `shoulder is ${now} sts: ${both ? "on back and front " : ""}${work}` };
     };
 
     const placed: PlacedCount[] = [];
@@ -118,7 +126,7 @@ export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: 
                 castOns = [];
                 if (half) {
                     place(picked, newShoulder);
-                    note ??= shortRowNote(step.index, picked.offset, shoulder.value, newShoulder);
+                    note ??= shortRowNote(end, step.index, shoulder.value, newShoulder);
                 }
             }
             if (!half) continue;
