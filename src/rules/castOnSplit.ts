@@ -49,9 +49,11 @@ interface Amount {
     offset: number;
 }
 
-export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: Gauge): { placed: PlacedCount[]; notes: YokeNote[] } {
+// `kept` is the offsets of the numbers read that come out as printed: they are
+// settled too, and nothing else may rescale them.
+export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: Gauge): { placed: PlacedCount[]; kept: number[]; notes: YokeNote[] } {
     const { patternText: text, resolved } = context;
-    if (!resolved || !(pattern.sts > 0 && knitter.sts > 0)) return { placed: [], notes: [] };
+    if (!resolved || !(pattern.sts > 0 && knitter.sts > 0)) return { placed: [], kept: [], notes: [] };
     const { totalSizes, position } = resolved;
 
     const amount = (match: RegExpMatchArray, group: number, from = 0): Amount | undefined => {
@@ -78,16 +80,19 @@ export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: 
         const lead = start.value + (first[1] ? 1 : 0);
         const needed = lead + step.value * turns.value;
         if (needed <= now || needed > was) return undefined;
-        const fit = Math.max(0, Math.floor((now - lead) / step.value));
+        const fit = Math.floor((now - lead) / step.value);
         const onBack = TURNS.exec(text.slice(backFrom, from));
         const back = onBack ? amount(onBack, 1, backFrom) : undefined;
         const both = back && same(back, turns);
-        const work = fit === 0 ? "leave out short rows 3-4"
-            : `work short rows 3-4 ${fit === 1 ? "once" : `${fit} times`}, not ${turns.value}${fit === 1 ? " times" : ""}`;
-        return { offset: (both ? back : turns).offset, needed: true, noRetry: true, text: `shoulder is ${now} sts: ${both ? "on back and front " : ""}${work}` };
+        const where = both ? "on back and front " : "";
+        const work = fit < 0 ? `too few for the first short row turn, leave out the short rows${both ? " on back and front" : ""}`
+            : fit === 0 ? `${where}leave out short rows 3-4`
+            : `${where}work short rows 3-4 ${fit === 1 ? "once" : `${fit} times`}, not ${turns.value}${fit === 1 ? " times" : ""}`;
+        return { offset: (both ? back : turns).offset, needed: true, noRetry: true, text: `shoulder is ${now} sts: ${work}` };
     };
 
     const placed: PlacedCount[] = [];
+    const kept: number[] = [];
     const notes: YokeNote[] = [];
 
     for (const split of text.matchAll(SPLIT)) {
@@ -102,8 +107,11 @@ export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: 
         const newShoulder = [-2, -1, 0, 1, 2].map(d => nearest + d).filter(s => s > 0 && newTotal - 2 * s > 0).sort((a, b) => off(a) - off(b))[0];
         if (newShoulder === undefined) continue;
         const own: PlacedCount[] = [];
+        const unchanged: number[] = [];
         const place = ({ offset, value }: Amount, to: number) => {
-            if (to !== value && !isClaimed(context, offset)) own.push({ offset, from: value, to });
+            if (isClaimed(context, offset)) return;
+            if (to === value) unchanged.push(offset);
+            else own.push({ offset, from: value, to });
         };
         let note: YokeNote | undefined;
         let noMiddle = false;
@@ -121,7 +129,7 @@ export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: 
             if (step.index < end) continue;
             const [picked, times, grown, joined, equals, castOn, held] = [1, 2, 3, 4, 5, 6, 7].map(group => step[group] === undefined ? undefined : amount(step, group));
             // Not "pick up 1 st in each st along the shoulder".
-            if (picked && new Set(picked.all).size > 1) {
+            if (picked && picked.all.some(n => n !== 1)) {
                 half = same(picked, shoulder) ? { old: picked, now: newShoulder } : undefined;
                 castOns = [];
                 if (half) {
@@ -152,7 +160,8 @@ export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: 
         }
         if (noMiddle) continue;
         placed.push(...own);
+        kept.push(...unchanged);
         if (note) notes.push(note);
     }
-    return { placed, notes };
+    return { placed, kept, notes };
 }

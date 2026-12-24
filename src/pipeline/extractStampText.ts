@@ -218,7 +218,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
                 const originalNumberText = String(target.numStsPtrn);
                 if (substringIndex + originalNumberText.length > str.length) {
                     // Placed numbers split over items are drawn below.
-                    if (placedOffsets.has(target.offset)) continue;
+                    if (placedOffsets.has(target.offset) || aligned.splitOffsets.includes(target.offset!)) continue;
                     const measured = measureWord(itemInfo.offset + substringIndex, originalNumberText.length);
                     if (!measured) continue;
                     const { str: words, edges, fontSize, from, start, x, y } = measured;

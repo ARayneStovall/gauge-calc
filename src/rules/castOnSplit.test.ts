@@ -70,5 +70,26 @@ test("nothing changes when the halves leave no middle", () => {
     // 88 is 32: a shoulder of 7 grows to 16 with the 9 stitches added as
     // printed, and two of those are all of the front already.
     const found = read(split + front("24 (27, 31, 34)"), "M", { sts: 8, rows: 24 });
-    assert.deepEqual(found, { placed: [], notes: [] });
+    assert.deepEqual(found, { placed: [], kept: [], notes: [] });
+});
+
+test("a shoulder that is the same in every size is still carried to the front", () => {
+    const text = "Sizes S (M). Cast on 80 (90) sts as follows: cast on 20 sts, PM, cast on 40 (50) sts, PM, cast on 20 sts. "
+        + "Left front: pick up and knit 20 sts along the left shoulder. ";
+    assert.deepEqual(changes(text), ["90>74", "20>16", "50>42", "20>16", "20>16"]);
+});
+
+test("a count that comes out as printed is kept", () => {
+    // 80 is 78: shoulders 19, and the neck stays 40.
+    const text = "Sizes S (M). Cast on 80 (80) sts as follows: cast on 20 (20) sts, PM, cast on 40 (40) sts, PM, cast on 20 (20) sts. ";
+    const found = read(text, "M", { sts: 21.45, rows: 24 });
+    assert.equal(found.placed.map(p => `${p.from}>${p.to}`).join(), "80>78,20>19,20>19");
+    assert.deepEqual(found.kept, [text.indexOf("40 (40)") + "40 (".length]);
+});
+
+test("a shoulder narrower than the first turn is said to be", () => {
+    // Size M: 20 + 3 x 1 is all 23 printed stitches, and 19 is left.
+    const text = withShortRows.replace("K 5 (6, 7, 8)", "K 17 (20, 23, 26)").replace("5 (5, 6, 6) sts past", "1 (1, 1, 1) sts past");
+    assert.deepEqual(read(text).notes.map(n => n.text),
+        ["shoulder is 19 sts: too few for the first short row turn, leave out the short rows on back and front"]);
 });
