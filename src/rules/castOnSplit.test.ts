@@ -13,10 +13,12 @@ const front = (grown: string) => "Left front: pick up and knit 20 (23, 26, 29) s
     + "Right front: pick up and knit 20 (23, 26, 29) sts along the right shoulder. Increase 1 st a total of 4 (4, 5, 5) times = 24 (27, 31, 34) sts. "
     + "Cast on 2 sts. Cast on 3 sts = 29 (32, 36, 39) sts. Cast on 22 (24, 24, 26) sts, knit the left front = a total of 80 (88, 96, 104) sts.";
 
-function changes(text: string, size = "M") {
+function read(text: string, size = "M", at = knitter) {
     const context = { patternText: text, slots: findSizeListSlots(text), resolved: resolveSizePosition(text, size) };
-    return readCastOnSplit(context, pattern, knitter).map(p => `${p.from}>${p.to}`);
+    return readCastOnSplit(context, pattern, at);
 }
+
+const changes = (text: string) => read(text).placed.map(p => `${p.from}>${p.to}`);
 
 test("a shoulder, neck, shoulder cast-on carries its shoulder through the front", () => {
     // 88 is 72: shoulders 19 and the neck 34. The front's halves are 19, then
@@ -36,4 +38,21 @@ test("a count that doesn't add up in every size ends that half", () => {
 
 test("parts that don't make the total are left alone", () => {
     assert.deepEqual(changes(split.replace("80 (88, 96, 104)", "80 (88, 96, 106)")), []);
+});
+
+const shortRows = "Row 1: K 5 (6, 7, 8) sts. Turn. Row 3: K until 5 (5, 6, 6) sts past the previous turn. Turn. Work row 3-4 a total of 3 (3, 3, 3) times. ";
+const withShortRows = split + front("24 (27, 31, 34)").replace("shoulder. ", `shoulder. ${shortRows}`);
+
+test("a shoulder too narrow for its short rows gets a note", () => {
+    // Size M's short rows use 6 + 3 x 5 = 21 of 23 stitches, and 72 sts
+    // leaves a shoulder of 19: 2 turns fit.
+    assert.deepEqual(read(withShortRows).notes.map(n => n.text), ["shoulder is 19 sts: on back and front work short rows 3-4 2 times, not 3"]);
+    assert.deepEqual(read(withShortRows, "M", pattern).notes, []);
+});
+
+test("nothing changes when the halves leave no middle", () => {
+    // 88 is 32: a shoulder of 7 grows to 16 with the 9 stitches added as
+    // printed, and two of those are all of the front already.
+    const found = read(split + front("24 (27, 31, 34)"), "M", { sts: 8, rows: 24 });
+    assert.deepEqual(found, { placed: [], notes: [] });
 });

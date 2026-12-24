@@ -1,5 +1,5 @@
 import { isClaimed, type MatchContext } from "./matchRules.js";
-import type { Gauge, PlacedCount } from "../patterns/placements.js";
+import type { Gauge, PlacedCount, YokeNote } from "../patterns/placements.js";
 import { rescaleCount } from "./rescale.js";
 
 // A top-down back cast on as shoulder, neck, shoulder:
@@ -12,7 +12,8 @@ import { rescaleCount } from "./rescale.js";
 // The parts name no piece, so partCounts.ts can't read them, and each later
 // number is built on the shoulder. The increases and short cast-ons stay as
 // printed and every other count follows from the new shoulder. A number is only
-// read when it adds up in every size.
+// read when it adds up in every size. At a gauge so coarse that the halves
+// leave no middle, nothing is changed.
 
 // A size list, or one number for every size.
 const AMOUNT = String.raw`([(\[]?\d+(?:[\s,()\[\]]+\d+)*[)\]]?)`;
@@ -33,6 +34,13 @@ const STEP = phrase([
 // The furthest the front's steps run on from the back's cast-on.
 const REACH = 5000;
 
+// The shoulder's short rows: "K 7 sts. Turn" (or "K1, p 6 sts. Turn"), then
+// "until 6 sts past the previous turn" in rows worked "a total of 3 times".
+const FIRST_TURN = phrase(String.raw`\bK(1, p(?:url)?)? # (?:STS)?\.? Turn`, "di");
+const PAST_TURN = phrase(String.raw`until # (?:STS|m) past the previous turn`, "di");
+const TURNS = phrase(String.raw`row 3-4 a total of # times`, "di");
+const SHORT_ROWS_REACH = 1500;
+
 // A count in every size, with the knitter's number and where it's printed.
 interface Amount {
     all: number[];
@@ -40,13 +48,13 @@ interface Amount {
     offset: number;
 }
 
-export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: Gauge): PlacedCount[] {
+export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: Gauge): { placed: PlacedCount[]; notes: YokeNote[] } {
     const { patternText: text, resolved } = context;
-    if (!resolved || !(pattern.sts > 0 && knitter.sts > 0)) return [];
+    if (!resolved || !(pattern.sts > 0 && knitter.sts > 0)) return { placed: [], notes: [] };
     const { totalSizes, position } = resolved;
 
-    const amount = (match: RegExpMatchArray, group: number): Amount | undefined => {
-        const [start] = match.indices![group]!;
+    const amount = (match: RegExpMatchArray, group: number, from = 0): Amount | undefined => {
+        const start = from + match.indices![group]![0];
         const numbers = [...match[group]!.matchAll(/\d+/g)];
         if (numbers.length !== 1 && numbers.length !== totalSizes) return undefined;
         const own = numbers[numbers.length === 1 ? 0 : position - 1]!;
@@ -56,10 +64,23 @@ export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: 
     const adds = (total: Amount, ...parts: Amount[]) => total.all.every((n, i) => n === parts.reduce((sum, p) => sum + p.all[i]!, 0));
     const same = (a: Amount, b: Amount) => adds(a, b);
 
-    const placed: PlacedCount[] = [];
-    const place = ({ offset, value }: Amount, to: number) => {
-        if (to !== value && !isClaimed(context, offset)) placed.push({ offset, from: value, to });
+    // The short rows are printed as stitch counts and stay, so a much narrower
+    // shoulder can't hold them: say how many turns it can.
+    const shortRowNote = (from: number, offset: number, was: number, now: number): YokeNote | undefined => {
+        const rows = text.slice(from, from + SHORT_ROWS_REACH);
+        const [first, past, times] = [FIRST_TURN, PAST_TURN, TURNS].map(wording => wording.exec(rows));
+        if (!first || !past || !times) return undefined;
+        const start = amount(first, 2, from), step = amount(past, 1, from), turns = amount(times, 1, from);
+        if (!start || !step || !turns || !(step.value > 0)) return undefined;
+        const lead = start.value + (first[1] ? 1 : 0);
+        const needed = lead + step.value * turns.value;
+        if (needed <= now || needed > was) return undefined;
+        const fit = Math.max(0, Math.floor((now - lead) / step.value));
+        return { offset, needed: true, noRetry: true, text: `shoulder is ${now} sts: on back and front work short rows 3-4 ${fit} times, not ${turns.value}` };
     };
+
+    const placed: PlacedCount[] = [];
+    const notes: YokeNote[] = [];
 
     for (const split of text.matchAll(SPLIT)) {
         const [total, shoulder, neck, other] = [1, 2, 3, 4].map(group => amount(split, group));
@@ -72,6 +93,12 @@ export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: 
         const nearest = Math.round(shoulder.value * ratio);
         const newShoulder = [-2, -1, 0, 1, 2].map(d => nearest + d).filter(s => s > 0 && newTotal - 2 * s > 0).sort((a, b) => off(a) - off(b))[0];
         if (newShoulder === undefined) continue;
+        const own: PlacedCount[] = [];
+        const place = ({ offset, value }: Amount, to: number) => {
+            if (to !== value && !isClaimed(context, offset)) own.push({ offset, from: value, to });
+        };
+        let note: YokeNote | undefined;
+        let noMiddle = false;
         place(total, newTotal);
         place(shoulder, newShoulder);
         place(neck, newTotal - 2 * newShoulder);
@@ -89,7 +116,10 @@ export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: 
             if (picked && new Set(picked.all).size > 1) {
                 half = same(picked, shoulder) ? { old: picked, now: newShoulder } : undefined;
                 castOns = [];
-                if (half) place(picked, newShoulder);
+                if (half) {
+                    place(picked, newShoulder);
+                    note ??= shortRowNote(step.index, picked.offset, shoulder.value, newShoulder);
+                }
             }
             if (!half) continue;
             if (times && grown && adds(grown, half.old, times)) {
@@ -105,12 +135,16 @@ export function readCastOnSplit(context: MatchContext, pattern: Gauge, knitter: 
             }
             // The two halves and the neck's middle make the front.
             const middle = castOns[0];
-            if (joined && middle && castOns.length === 1 && same(joined, total) && adds(joined, half.old, middle, half.old) && newTotal - 2 * half.now > 0) {
+            if (joined && middle && castOns.length === 1 && same(joined, total) && adds(joined, half.old, middle, half.old)) {
+                noMiddle = newTotal - 2 * half.now <= 0;
                 place(middle, newTotal - 2 * half.now);
                 place(joined, newTotal);
                 break;
             }
         }
+        if (noMiddle) continue;
+        placed.push(...own);
+        if (note) notes.push(note);
     }
-    return placed;
+    return { placed, notes };
 }

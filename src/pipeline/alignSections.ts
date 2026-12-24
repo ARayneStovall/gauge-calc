@@ -78,7 +78,7 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
     context.taken = new Set();
     claimSizeLists(context, (yoke?.placed ?? []).map(count => count.offset));
     claimRanges(context, yoke?.settled ?? []);
-    const castOnSplit = readCastOnSplit(context, pattern, knitter);
+    const { placed: castOnSplit, notes: castOnNotes } = readCastOnSplit(context, pattern, knitter);
     claim(context, castOnSplit.map(({ offset }) => offset));
     const sectionAt = (offset: number) => [...ranges].find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
     const spelled = findSpelledRepeats(context.patternText, pattern, knitter).map((repeat, i, all) => {
@@ -162,5 +162,5 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
         const index = [...ranges].find(([, range]) => offset >= range.start && offset < range.end)?.[0];
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName: panelNames.get(offset) ?? ((index !== undefined && sectionList[index]?.name) || "yoke"), sectionIndex: index ?? -1, type: "placed", precomputedRescaled: to, offset, canBeZero: canBeZero ?? false };
     });
-    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken, ...underarms.taken, ...underarms.shared], leftAsPrinted: [...(yoke?.leftAsPrinted ?? []), ...lone.leftAsPrinted], partRuns, splitOffsets: castOnSplit.map(({ offset }) => offset) };
+    return { sectionList, placedTargets, extraLetters: spelled.flatMap(({ extraS }) => extraS ?? []), notes: [...(yoke?.notes ?? []), ...castOnNotes, ...shaped.notes], settled: [...(yoke?.settled ?? []), ...parts.taken, ...underarms.taken, ...underarms.shared], leftAsPrinted: [...(yoke?.leftAsPrinted ?? []), ...lone.leftAsPrinted], partRuns, splitOffsets: castOnSplit.map(({ offset }) => offset) };
 }
