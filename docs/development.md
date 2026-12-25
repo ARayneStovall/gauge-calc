@@ -87,6 +87,18 @@ Counts how many of each saved pattern's relations between size lists still hold 
 
 `npm run score -- --no-readers` stamps with the garment readers off, to measure what the general rules get right on the stamp keys.
 
+## The general solver (not in use)
+
+`src/rules/relationSolver.ts` solves size lists tied together as one group.
+Nothing calls it when stamping. To see its answers and score them against the
+stamp keys with the readers off:
+
+    npm run build && node scripts/solve_relations.mjs --from <saved parses>
+
+`--show` prints every answer. On 2026-12-25, with the general rules it got 786
+of 1788 keyed numbers right and 310 wrong, against 645 and 193 for the rules
+alone, so it isn't good enough to stamp from.
+
 ## AI review of pull requests
 
 [PR-Agent](https://github.com/The-PR-Agent/pr-agent) posts a Gemini review on pull requests (`.github/workflows/pr-review.yml`). A PR from a branch of this repo gets one when it's opened. A PR from a fork gets one when the owner or a collaborator comments `/review`, because GitHub doesn't give secrets to fork PRs. Collaborators can also comment `/ask "..."` with a question about the PR. The review rules are in `.pr_agent.toml`, which PR-Agent reads from main only. The key is the `REVIEW_GEMINI_API_KEY` repo secret: a free Google AI Studio key from its own Google project, so reviews never use up the app's quota.
