@@ -54,8 +54,6 @@ interface Node {
     value: number;
     places: Place[];
     kind: Kind;
-    // The same in every size.
-    constant: boolean;
 }
 
 interface Tie { members: Array<{ node: string; coefficient: number }>; constant: number }
@@ -85,7 +83,7 @@ export function solveRelations(context: MatchContext, ratio: number, multipleOf:
             const key = KEY(values);
             if (!nodes.has(key)) {
                 const places = placesOf(context, tuples.get(key)!, position);
-                nodes.set(key, { value: values[position - 1]!, places, kind: kindOf(places), constant: values.every(v => v === values[0]) });
+                nodes.set(key, { value: values[position - 1]!, places, kind: kindOf(places) });
             }
             return { node: key, coefficient };
         }),
@@ -109,14 +107,12 @@ export function solveRelations(context: MatchContext, ratio: number, multipleOf:
     }
 
     // A tie with rows or a measurement in it is someone else's to work out.
-    // A number the same in every size stays unless its words say it's stitches.
-    const fixed = (node: Node) => node.constant && !node.places.some(p => p.kind === "stitches");
     const used = ties.filter(({ members }) => members.every(m => ["stitches", "times"].includes(nodes.get(m.node)!.kind))
-        && members.some(m => nodes.get(m.node)!.kind === "stitches" && !fixed(nodes.get(m.node)!)));
+        && members.some(m => nodes.get(m.node)!.kind === "stitches"));
 
-    for (const group of groupsOf(used, key => !fixed(nodes.get(key)!))) {
+    for (const group of groupsOf(used)) {
         solution.groups++;
-        const keys = [...new Set(group.flatMap(t => t.members.map(m => m.node)))].filter(key => !fixed(nodes.get(key)!));
+        const keys = [...new Set(group.flatMap(t => t.members.map(m => m.node)))];
         const values = solveGroup(group, keys, nodes, ratio, multipleOf, known);
         for (const key of keys) {
             const node = nodes.get(key)!;
@@ -136,20 +132,20 @@ export function solveRelations(context: MatchContext, ratio: number, multipleOf:
     return solution;
 }
 
-// Ties that share a number that can change are solved together.
-function groupsOf(ties: Tie[], changes: (node: string) => boolean): Tie[][] {
+// Ties that share a number are solved together.
+function groupsOf(ties: Tie[]): Tie[][] {
     const parent = new Map<string, string>();
     const root = (key: string): string => {
         const up = parent.get(key) ?? key;
         return up === key ? key : root(up);
     };
     for (const { members } of ties) {
-        const keys = members.map(m => m.node).filter(changes);
+        const keys = members.map(m => m.node);
         for (const key of keys.slice(1)) parent.set(root(key), root(keys[0]!));
     }
     const groups = new Map<string, Tie[]>();
     for (const tie of ties) {
-        const key = root(tie.members.map(m => m.node).find(changes)!);
+        const key = root(tie.members[0]!.node);
         groups.set(key, [...(groups.get(key) ?? []), tie]);
     }
     return [...groups.values()];
@@ -191,11 +187,11 @@ function solveGroup(ties: Tie[], keys: string[], nodes: Map<string, Node>, ratio
         left.delete(next);
     }
     // Each tie is checked once its last number is chosen.
-    const due = order.map((key, i) => ties.filter(t => t.members.some(m => m.node === key) && t.members.every(m => !keys.includes(m.node) || order.indexOf(m.node) <= i)));
+    const due = order.map((key, i) => ties.filter(t => t.members.some(m => m.node === key) && t.members.every(m => order.indexOf(m.node) <= i)));
 
     const chosen = new Map<string, number>();
     const holds = ({ members, constant }: Tie) => {
-        const total = members.reduce((sum, m) => sum + m.coefficient * (chosen.get(m.node) ?? nodes.get(m.node)!.value), 0);
+        const total = members.reduce((sum, m) => sum + m.coefficient * chosen.get(m.node)!, 0);
         return Math.abs(constant) <= KEPT_AS_IS ? total === constant : Math.abs(total - constant * ratio) <= 1;
     };
     let best: Map<string, number> | null = null;
