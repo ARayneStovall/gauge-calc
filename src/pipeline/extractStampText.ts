@@ -20,6 +20,7 @@ import { findRepeatSteps, fixRepeatSteps } from "./repeatSteps.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
 export { describeResults } from "./results.js";
+export { readerSwitch } from "./alignSections.js";
 
 const DEBUG = process.env.DEBUG === "1";
 // How many times a pattern is stamped again to make its repeat steps add up.

@@ -23,6 +23,10 @@ import { readBottomUpBody } from "../readers/body.js";
 import { readFlatPieces } from "../readers/flat.js";
 import { readSock, readToeUpSock } from "../readers/sock.js";
 
+// For scripts that measure what the general rules do without the readers
+// (npm run score -- --no-readers). The server never sets it.
+export const readerSwitch = { off: false };
+
 export interface AlignedSections {
     sectionList: WorkingSection[];
     placedTargets: PlacedTarget[];
@@ -66,7 +70,7 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
     // Routes by general construction first.
     const counts = patternResults.sections.sections.map((s: WorkingSection) => Number(s.stitch_count));
     const construction = classifyConstruction(context.patternText, patternResults.sections.sections);
-    const yoke: YokeResult | null = construction === "sock"
+    const yoke: YokeResult | null = readerSwitch.off ? null : construction === "sock"
         ? readSock(context, pattern, knitter) ?? findYoke(context, counts, pattern, knitter)
         : construction === "top-down-yoke"
             ? readTopDownYoke(context, pattern, knitter) ?? findYoke(context, counts, pattern, knitter)

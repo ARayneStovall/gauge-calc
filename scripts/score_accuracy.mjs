@@ -21,6 +21,8 @@ import { findSamplePdf, hasSampleDir, missingMessage, sampleDir } from "./sample
 //                                         partly and not handled. No per-pattern lines and no
 //                                         mistakes file, for scoring a held-out set the person
 //                                         fixing the code must not see failures from.
+//   npm run score -- --no-readers         stamp with the garment readers off, to
+//                                         measure what the general rules get right
 //
 // It also stamps each pattern that has a stamp key in evalData/stamps/ (see
 // build_stamp_key.mjs) and scores the numbers on the PDF. That's reported
@@ -42,13 +44,14 @@ const SECTION_FIELDS = ["stitch_count", "row_count", "repeat_multiple", "row_rep
 
 function parseArgs() {
   const argv = process.argv.slice(2);
-  const opts = { repeat: 1, files: null, from: null, aggregate: false };
+  const opts = { repeat: 1, files: null, from: null, aggregate: false, noReaders: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--repeat" && argv[i + 1]) opts.repeat = Math.max(1, Number(argv[++i]));
     else if (a === "--files" && argv[i + 1]) opts.files = argv[++i].split(",").map(s => s.trim()).filter(Boolean);
     else if (a === "--from" && argv[i + 1]) opts.from = path.resolve(argv[++i]);
     else if (a === "--aggregate") opts.aggregate = true;
+    else if (a === "--no-readers") opts.noReaders = true;
     else {
       console.error(`Unknown or incomplete argument: ${a}`);
       process.exit(1);
@@ -419,7 +422,8 @@ async function main() {
   }
 
   await loadDotEnv();
-  const { extractPatternText, parsePattern, keepOnlyPrintedRowCounts, stampPattern } = await import("../dist/pipeline/extractStampText.js");
+  const { extractPatternText, parsePattern, keepOnlyPrintedRowCounts, stampPattern, readerSwitch } = await import("../dist/pipeline/extractStampText.js");
+  readerSwitch.off = opts.noReaders;
   const { keys: stampKeys, unreadable } = await loadStampKeys();
   if (stampKeys.length && !hasSampleDir()) console.warn(`${missingMessage}\nScoring the parses only: every stamp key will be skipped.\n`);
   // Uses the answer key's saved pattern text for both sides, so the same
@@ -487,7 +491,7 @@ async function main() {
     return results;
   }
 
-  console.log(`Scoring ${entries.length} reviewed pattern(s): ${source}\n`);
+  console.log(`Scoring ${entries.length} reviewed pattern(s): ${source}${opts.noReaders ? " (stamps made with the readers off)" : ""}\n`);
   // In aggregate mode nothing per pattern is printed.
   const show = opts.aggregate ? () => {} : console.log;
   const fileResults = [];
@@ -523,7 +527,7 @@ async function main() {
     // Only the totals are written. report.json keeps just the sizes, which
     // --from needs to re-score these parses. The parses themselves are still
     // saved in the folder, so keep it away from whoever is fixing the code.
-    await fs.writeFile(path.join(outDir, `${opts.from ? "rescore-" : ""}aggregate.txt`), report + "\n");
+    await fs.writeFile(path.join(outDir, `${opts.from ? "rescore-" : ""}${opts.noReaders ? "noreaders-" : ""}aggregate.txt`), report + "\n");
     if (!opts.from) {
       await fs.writeFile(path.join(outDir, "report.json"), JSON.stringify({ overall, files: fileResults.map(f => ({ file: f.file, preferredSizeLabel: f.preferredSizeLabel })) }, null, 2));
     }
@@ -535,7 +539,7 @@ async function main() {
 
   // Re-scoring a saved folder writes score files beside the parses and
   // leaves its report.json alone (it records the sizes those parses used).
-  const prefix = opts.from ? "rescore-" : "";
+  const prefix = `${opts.from ? "rescore-" : ""}${opts.noReaders ? "noreaders-" : ""}`;
   await fs.writeFile(path.join(outDir, `${prefix}score.txt`), report + "\n");
   await fs.writeFile(path.join(outDir, `${prefix}mistakes.txt`), formatMistakes(fileResults));
   if (!opts.from) {
