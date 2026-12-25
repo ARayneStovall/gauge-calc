@@ -6,6 +6,7 @@
 import { findAcceptableNumberIndex, isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, type MatchContext } from "./matchRules.js";
 import { candidates, findRelations, KEY, type SizeList, type Tuple } from "./relations.js";
 import { integerRange } from "./solver.js";
+import type { Kind as Label } from "./numberKinds.js";
 
 type Kind = "stitches" | "times" | "other" | "unknown";
 
@@ -42,10 +43,15 @@ function kindAt(context: MatchContext, offset: number, list: SizeList | null, te
 
 // Where a number is printed for the knitter's size, and what the words there
 // say it counts.
-function placesOf(context: MatchContext, tuple: Tuple, position: number): Place[] {
+// Where the words say nothing, the LLM's label (numberKinds.ts) does.
+const FROM_LABEL: Record<Label, Kind> = { width: "stitches", fixed: "unknown", times: "times", rows: "other", measurement: "other", other: "other" };
+
+function placesOf(context: MatchContext, tuple: Tuple, position: number, labels: Map<number, Label>): Place[] {
     const at = (offset: number, list: SizeList | null): Place => {
         const text = /^\d+/.exec(context.patternText.slice(offset, offset + 12))![0];
-        return { offset, text, kind: kindAt(context, offset, list, text) };
+        const said = kindAt(context, offset, list, text);
+        const label = labels.get(offset);
+        return { offset, text, kind: said === "unknown" && label ? FROM_LABEL[label] : said };
     };
     return [...tuple.lists.map(list => at(list.offsets[position - 1]!, list)), ...tuple.plain.map(offset => at(offset, null))];
 }
@@ -69,7 +75,7 @@ function kindOf(places: Place[]): Kind {
 
 // `known` is what something else has already worked out, by offset. It stands: a
 // group whose ties can't agree with it is left as printed.
-export function solveRelations(context: MatchContext, ratio: number, multipleOf: (value: number) => number, known: Map<number, number> = new Map()): Solution {
+export function solveRelations(context: MatchContext, ratio: number, multipleOf: (value: number) => number, known: Map<number, number> = new Map(), labels: Map<number, Label> = new Map()): Solution {
     const solution: Solution = { answers: [], unsolved: [], groups: 0 };
     const relations = findRelations(context);
     if (!relations.length || !(ratio > 0)) return solution;
@@ -82,7 +88,7 @@ export function solveRelations(context: MatchContext, ratio: number, multipleOf:
         members: terms.map(({ values, coefficient }) => {
             const key = KEY(values);
             if (!nodes.has(key)) {
-                const places = placesOf(context, tuples.get(key)!, position);
+                const places = placesOf(context, tuples.get(key)!, position, labels);
                 nodes.set(key, { value: values[position - 1]!, places, kind: kindOf(places) });
             }
             return { node: key, coefficient };

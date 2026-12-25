@@ -6,12 +6,14 @@
 //   ... --files "a,b"   names containing these
 //   ... --show          print every answer
 //   ... --mistakes      print what the key says is wrong or missing
+//   ... --kinds <folder>  add rows using the labels ask_kinds.mjs saved there
 //
-// Three scores, each over every keyed number and every saved run: the general
+// Scores over every keyed number and every saved run: the general
 // rules alone, the solver alone, and the general rules with the solver filling
 // in what they left, having been told what they stamped. Saved parses are
 // looked for in each --from folder in order. It also counts why keyed numbers
-// are still not right with both.
+// are still not right with both. The "sts" scores add src/rules/stitchNumbers.ts:
+// numbers that say they're stitches, converted by gauge alone.
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +22,7 @@ import { extractPatternText, readerSwitch, stampPattern } from "../dist/pipeline
 import { buildMatchContext, prepareParse } from "../dist/pipeline/parse.js";
 import { ROW_UNIT_REGEX } from "../dist/rules/matchRules.js";
 import { findRelations } from "../dist/rules/relations.js";
+import { stitchNumbers } from "../dist/rules/stitchNumbers.js";
 import { solveRelations } from "../dist/rules/relationSolver.js";
 import { runsAtSize, savedSizes } from "../dist/scoring/savedParses.js";
 import { parseStampKey, scoreStamps, staleEntries } from "../dist/scoring/stampScore.js";
@@ -33,6 +36,7 @@ if (!from) {
     process.exit(1);
 }
 const names = value("--files")?.split(",");
+const kindsDir = value("--kinds");
 readerSwitch.off = true;
 
 const folders = await Promise.all(from.map(async dir => ({ dir, sizes: await savedSizes(dir) })));
@@ -44,7 +48,7 @@ async function savedParses(file, size) {
     return [];
 }
 
-const ROWS = ["rules alone", "solver alone", "rules + solver"];
+const ROWS = ["rules alone", "solver alone", "rules + solver", "rules + sts", "rules + sts over 8", "rules + solver + sts", "rules + solver + sts over 8", ...kindsDir ? ["rules + labels", "rules + solver + labels", "rules + labels over 8", "rules + solver + labels over 8"] : []];
 const totals = new Map(ROWS.map(row => [row, { expected: 0, right: 0, wrong: 0, missing: 0, extra: 0 }]));
 // Why a keyed number isn't right, roughly: what kind of number it is and
 // whether any tie reaches it.
@@ -96,7 +100,37 @@ for (const name of fs.readdirSync(stampDir).filter(n => n.endsWith(".json")).sor
     const answers = asStamps(solution.answers);
     const has = new Set(rules.stamps.map(s => s.numberOffset));
     const gaps = asStamps(fitted.answers).filter(a => !has.has(a.numberOffset));
+    // Numbers that say they're stitches and that no tie reaches, converted by
+    // gauge wherever nothing else has stamped.
+    const plus = (base, keepUpTo) => {
+        const done = new Set(base.map(s => s.numberOffset));
+        const more = asStamps(stitchNumbers(context, ratio, multipleOf, keepUpTo)).filter(a => !done.has(a.numberOffset));
+        return { stamps: [...base, ...more], notes: rules.notes };
+    };
+    const both = [...rules.stamps, ...gaps];
+    // What the LLM says each number counts. A number it calls fixed is held as
+    // printed while the rest are solved.
+    const kindsFile = kindsDir && path.join(kindsDir, `${key.file.replace(/\.pdf$/i, "")}--${key.size}.json`);
+    const kinds = new Map(kindsFile && fs.existsSync(kindsFile) ? JSON.parse(fs.readFileSync(kindsFile, "utf8")).map(l => [l.offset, l.kind]) : []);
+    const held = new Map([...kinds].filter(([, kind]) => kind === "fixed").map(([offset]) => [offset, Number(/^\d+/.exec(patternText.slice(offset, offset + 12))?.[0])]));
+    const labelled = solveRelations(context, ratio, multipleOf, new Map([...held, ...rules.stamps.map(s => [s.numberOffset, s.rescaledNumber])]), kinds);
+    const labelGaps = asStamps(labelled.answers.filter(a => a.to !== a.from)).filter(a => !has.has(a.numberOffset));
+    const withLabels = (base, keepUpTo) => {
+        const done = new Set(base.map(s => s.numberOffset));
+        const more = asStamps(stitchNumbers(context, ratio, multipleOf, keepUpTo, kinds)).filter(a => !done.has(a.numberOffset) && a.originalNumber !== a.rescaledNumber.toString());
+        return { stamps: [...base, ...more], notes: rules.notes };
+    };
     const stamped = {
+        "rules + sts": plus(rules.stamps, 0),
+        "rules + sts over 8": plus(rules.stamps, 8),
+        "rules + solver + sts": plus(both, 0),
+        "rules + solver + sts over 8": plus(both, 8),
+        ...kindsDir ? {
+            "rules + labels": withLabels(rules.stamps, 0),
+            "rules + solver + labels": withLabels([...rules.stamps, ...labelGaps], 0),
+            "rules + labels over 8": withLabels(rules.stamps, 8),
+            "rules + solver + labels over 8": withLabels([...rules.stamps, ...labelGaps], 8),
+        } : {},
         "rules alone": rules,
         "solver alone": { stamps: answers, notes: [] },
         "rules + solver": { stamps: [...rules.stamps, ...gaps], notes: rules.notes },
@@ -119,4 +153,4 @@ for (const name of fs.readdirSync(stampDir).filter(n => n.endsWith(".json")).sor
 }
 console.log("");
 console.log(`Not right with both: ${[...misses].map(([why, n]) => `${why} ${n}`).join(", ")}`);
-for (const [row, t] of totals) console.log(`${row.padEnd(15)} right ${t.right} of ${t.expected}, wrong ${t.wrong}, missing ${t.missing}, extra ${t.extra}`);
+for (const [row, t] of totals) console.log(`${row.padEnd(28)} right ${t.right} of ${t.expected}, wrong ${t.wrong}, missing ${t.missing}, extra ${t.extra}`);

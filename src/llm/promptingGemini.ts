@@ -3,7 +3,7 @@ import { ApiError, GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { GaugeSchema, buildSystemPrompt } from "./promptShared.js";
 
-const client = new GoogleGenAI({});
+export const client = new GoogleGenAI({});
 
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -16,7 +16,7 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 // others only a short one.
 const RETRYABLE_STATUSES = new Set([429, 500, 503, 504]);
 
-async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 4): Promise<T> {
+export async function withRetry<T>(fn: () => Promise<T>, maxAttempts = 4): Promise<T> {
     for (let attempt = 1; ; attempt++) {
         try {
             return await fn();
