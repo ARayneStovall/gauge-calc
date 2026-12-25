@@ -32,6 +32,13 @@ test("agrees with what's already worked out", () => {
     assert.equal(join, 46 + picked! + 6);
 });
 
+test("leaves a group as printed rather than contradict what's worked out", () => {
+    // No whole join is the parts plus 6 with 80 cast on and the join near its own size.
+    const result = solveRelations(context(shawl), 1.2, one, new Map([[shawl.indexOf("40 ("), 80]]));
+    assert.deepEqual(result.answers, []);
+    assert.equal(result.unsolved.length, 3);
+});
+
 test("leaves a group with no answer as printed", () => {
     // The two must stay 20 apart on repeats of 100, but 1.5 times the gauge needs 30.
     const text = "Cast on 40 (46, 54, 58, 68, 70) sts. Work 60 (66, 74, 78, 88, 90) sts.";

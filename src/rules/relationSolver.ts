@@ -69,8 +69,8 @@ function kindOf(places: Place[]): Kind {
     return times > stitches ? "times" : "stitches";
 }
 
-// `known` is what something else has already worked out, by offset: the solver
-// agrees with it wherever the ties allow.
+// `known` is what something else has already worked out, by offset. It stands: a
+// group whose ties can't agree with it is left as printed.
 export function solveRelations(context: MatchContext, ratio: number, multipleOf: (value: number) => number, known: Map<number, number> = new Map()): Solution {
     const solution: Solution = { answers: [], unsolved: [], groups: 0 };
     const relations = findRelations(context);
@@ -160,6 +160,10 @@ function solveGroup(ties: Tie[], keys: string[], nodes: Map<string, Node>, ratio
     for (const key of keys) {
         const { value, kind, places } = nodes.get(key)!;
         const given = places.map(p => known.get(p.offset)).find(v => v !== undefined);
+        if (given !== undefined) {
+            options.set(key, [{ value: given, error: 0 }]);
+            continue;
+        }
         const ideal = value * ratio;
         const multiple = kind === "stitches" ? Math.max(1, multipleOf(value)) : 1;
         // A repeat count follows the stitches it adds, so it has no size of
@@ -171,7 +175,7 @@ function solveGroup(ties: Tie[], keys: string[], nodes: Map<string, Node>, ratio
                 // Half a stitch's worth against turning odd into even: a count
                 // is odd or even for a reason (a centre stitch, a matched pair).
                 const off = Math.abs(v - ideal) + (kind === "stitches" && (v - value) % 2 !== 0 ? 0.5 : 0);
-                return { value: v, error: weight * (off / Math.max(ideal, 4)) ** 2 + (given !== undefined && v !== given ? 1 : 0) };
+                return { value: v, error: weight * (off / Math.max(ideal, 4)) ** 2  };
             })
             .sort((a, b) => a.error - b.error));
     }

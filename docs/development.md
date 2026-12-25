@@ -95,8 +95,8 @@ stamp keys with the readers off:
 
     npm run build && node scripts/solve_relations.mjs --from <saved parses>
 
-`--show` prints every answer. On 2026-12-25, with the general rules it got 792
-of 1788 keyed numbers right and 319 wrong, against 645 and 193 for the rules
+`--show` prints every answer. On 2026-12-25, with the general rules it got 786
+of 1788 keyed numbers right and 310 wrong, against 645 and 193 for the rules
 alone, so it isn't good enough to stamp from.
 
 ## AI review of pull requests
