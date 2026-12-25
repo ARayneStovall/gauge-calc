@@ -14,9 +14,17 @@ const bag = "Cast on 40 (46, 54, 58, 68, 70) sts for the base. Work each side ov
 const offsetOf = (text: string) => bag.indexOf(text);
 const score = (stamped: Record<number, number>) => scoreRelations(findRelations(context(bag)), 1, 1.1, offset => stamped[offset]);
 
-test("finds numbers that are a fixed distance apart, or add up", () => {
+test("finds numbers that are a fixed distance apart", () => {
     const relations = findRelations(context(bag));
     assert.ok(relations.some(r => r.terms.length === 2 && Math.abs(r.constant) === 6));
+});
+
+// A shawl: two parts with no fixed distance between them, and a third that is both plus 6.
+const shawl = "Cast on 40 (46, 54, 58, 68, 70) sts. Pick up 12 (14, 14, 18, 18, 22) sts. Join: 58 (66, 74, 82, 92, 98) sts.";
+
+test("finds a number made of two others", () => {
+    const relations = findRelations(context(shawl));
+    assert.deepEqual(relations.map(r => [r.terms.length, Math.abs(r.constant)]), [[3, 6]]);
 });
 
 test("finds nothing among numbers that don't go together", () => {
