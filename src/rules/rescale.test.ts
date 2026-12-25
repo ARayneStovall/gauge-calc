@@ -2,7 +2,7 @@
 // `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ordinal, rescaleCount, roundToValidCount } from "./rescale.js";
+import { ordinal, rescaleCount, rescaleLoneCount, roundToValidCount } from "./rescale.js";
 
 test("rounds to the nearest count, not always up", () => {
     assert.equal(roundToValidCount(87.4, 1, 0, "", "stitches"), 87);
@@ -43,6 +43,17 @@ test("a count of 0 stays 0 (it means not stated)", () => {
 
 test("a multiple of 1 is plain rounding to the nearest whole number", () => {
     assert.equal(rescaleCount(20, 22, 92, 1, "", "stitches"), 101); // 101.2
+});
+
+test("a stitch count on its own stays odd or even", () => {
+    assert.equal(rescaleLoneCount(20, 22, 92, 1, "", "stitches"), 102); // 101.2
+    assert.equal(rescaleLoneCount(20, 22, 93, 1, "", "stitches"), 103); // 102.3
+    // 3n + 1 and odd: 6n + 1, so 40.7 goes to 43, not 40.
+    assert.equal(rescaleLoneCount(20, 22, 37, 3, "", "stitches"), 43);
+});
+
+test("only stitch counts keep odd or even", () => {
+    assert.equal(rescaleLoneCount(20, 22, 92, 1, "", "rows"), 101);
 });
 
 test("a gauge that's missing gives 0, not Infinity", () => {

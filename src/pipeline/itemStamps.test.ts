@@ -51,3 +51,10 @@ test("a repeat that isn't needed any more becomes 0, but only where it says more
     // No shaping left at all, so the round written out would be wrong too.
     assert.deepEqual(stamp("Repeat the last round 2 (3) more times.", 1), []);
 });
+
+test("a count on its own stays odd or even, except in a sock", () => {
+    // 30 sts at a gauge of 24 is 28.75 at 23: 28 stays even, a sock takes the nearer 29.
+    const stamp = (text: string) => findItemStamps([target("stitches", 30, { ptrnCnt: 24, knitterCnt: 23 })], text, 0, new Map([[0, { start: 0, end: text.length }]]), contextFor(text, 1, 1)).map(s => s.rescaled);
+    assert.deepEqual(stamp("Cast on 30 sts."), [28]);
+    assert.deepEqual(stamp("Cast on 30 sts. Turn the heel."), [29]);
+});

@@ -1,5 +1,5 @@
 import type { SectionRanges, Target } from "../types.js";
-import { ordinal, rescaleCount } from "../rules/rescale.js";
+import { ordinal, rescaleCount, rescaleLoneCount } from "../rules/rescale.js";
 import { type MatchContext, findAcceptableNumberIndex, isMoreTimes } from "../rules/matchRules.js";
 
 // What's drawn over a number, and how much of the text it covers: "every
@@ -39,6 +39,9 @@ interface ItemStamp {
 // worked out for that number in particular (arm holes, shaping, a yoke) wins.
 export function findItemStamps(targets: Target[], str: string, itemOffset: number, ranges: SectionRanges, context: MatchContext): ItemStamp[] {
     const isPlainCount = (target: Target) => target.type === "stitches" || target.type === "rows";
+    // A sock is worked in halves of its round (heel, instep), and half of an
+    // even round is often odd, so no count there keeps odd or even.
+    const rescale = /\bheel\b/i.test(context.patternText) ? rescaleCount : rescaleLoneCount;
     const stamps = new Map<number, ItemStamp>();
     for (const target of [...targets.filter(t => t.first), ...targets.filter(t => !t.first && !isPlainCount(t)), ...targets.filter(t => !t.first && isPlainCount(t))]) {
         const index = findTargetIndex(target, str, itemOffset, ranges, context);
@@ -46,10 +49,10 @@ export function findItemStamps(targets: Target[], str: string, itemOffset: numbe
         // Shaping targets carry a precomputed value from fitSectionShaping() (it
         // depends on the section's own rescaled start/end stitch counts and row
         // count, not a flat ptrnCnt/knitterCnt ratio), as do the parts worked
-        // out together; the rest go through rescaleCount().
+        // out together; the rest are rounded here.
         const rescaled = target.precomputedRescaled !== undefined
             ? target.precomputedRescaled
-            : rescaleCount(target.ptrnCnt, target.knitterCnt, target.numStsPtrn, target.repeatMultiple, target.sectionName, target.type);
+            : rescale(target.ptrnCnt, target.knitterCnt, target.numStsPtrn, target.repeatMultiple, target.sectionName, target.type);
         // 0 means it couldn't be worked out, e.g. with no row gauge, unless
         // it's how many more times to repeat a round already worked once, or
         // was worked out as 0 for this number in particular.

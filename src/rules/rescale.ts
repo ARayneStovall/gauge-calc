@@ -16,6 +16,16 @@ export function rescaleCount(ptrnCnt: number, knitterCnt: number, numStsPtrn: nu
     return roundToValidCount(numStsToKnitUnrounded, repeatMultiple, numStsPtrn % repeatMultiple, sectionName, type);
 }
 
+// rescaleCount() for a stitch count nothing else is worked out from. An odd
+// count usually has a middle stitch and an even one splits in two, so it stays
+// odd or even as well as fitting its repeat. Counts that other sums are built
+// on round to the repeat alone, or the sums can't be made.
+export function rescaleLoneCount(ptrnCnt: number, knitterCnt: number, numStsPtrn: number, repeatMultiple: number, sectionName: string, type: string) {
+    const multiple = repeatMultiple > 0 ? repeatMultiple : 1;
+    const step = type !== "stitches" || multiple % 2 === 0 ? multiple : multiple * 2;
+    return rescaleCount(ptrnCnt, knitterCnt, numStsPtrn, step, sectionName, type);
+}
+
 // Gauge conversion rarely lands on a whole number, and a whole number isn't
 // enough on its own: most stitch patterns (ribbing, cables, lace) only work
 // on counts that fit their repeat. The valid counts are

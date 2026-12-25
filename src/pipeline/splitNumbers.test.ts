@@ -37,7 +37,7 @@ async function stampBack(section: object, pieces: string[]) {
 test("a count split over two pieces of text is stamped as one number", async () => {
     const whole = await stampCastOn(103, "Cast on 103 sts.");
     assert.equal(whole.boxes, 1);
-    assert.match(whole.stamps.join(), /^103>64@\d+$/);
+    assert.match(whole.stamps.join(), /^103>65@\d+$/);
     // One box over both pieces, with the new number where it is when printed whole.
     assert.deepEqual(await stampCastOn(103, "Cast on 1", "03 sts."), whole);
     assert.deepEqual(await stampCastOn(103, "Cast on 1", "0", "3 sts."), whole);
