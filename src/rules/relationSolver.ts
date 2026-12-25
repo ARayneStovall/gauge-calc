@@ -165,7 +165,7 @@ function solveGroup(ties: Tie[], keys: string[], nodes: Map<string, Node>, ratio
         // A repeat count follows the stitches it adds, so it has no size of
         // its own to be near: it only breaks ties.
         const weight = kind === "stitches" ? 1 : 0.01;
-        options.set(key, integerRange(ideal, Math.max(3, multiple, ideal * 0.1), kind === "times" ? 0 : 1)
+        options.set(key, integerRange(ideal, Math.max(3, multiple, ideal * 0.1), kind === "times" || value === 0 ? 0 : 1)
             .filter(v => (v - value) % multiple === 0)
             .map(v => {
                 // Half a stitch's worth against turning odd into even: a count

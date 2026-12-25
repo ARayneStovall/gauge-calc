@@ -48,3 +48,7 @@ test("finds nothing among numbers that don't go together", () => {
 test("leaves rows alone", () => {
     assert.deepEqual(newValues(shawl.replaceAll("sts", "rows"), 1.2), []);
 });
+
+test("leaves a zero as zero", () => {
+    assert.deepEqual(newValues("Cast on 0 (2, 4, 6, 8, 10) sts. Join: 6 (8, 10, 12, 14, 16) sts.", 1.2), [0, 6]);
+});
