@@ -94,10 +94,10 @@ The frontend (static) and backend (needs a running Node process + your Gemini AP
 
 **Backend — [Render](https://render.com):**
 1. New → Blueprint, connect this repo. Render will read `render.yaml` and set up the build (`npm install --include=dev && npm run build`) and start (`node dist/server.js`) commands automatically.
-2. When prompted for env vars, set `GEMINI_API_KEY` (required), `DATABASE_URL` (optional, see "Recording runs") and `FRONTEND_ORIGIN` (optional — the deployed frontend's URL, once you have it, to restrict CORS instead of allowing any origin). When set, CORS also automatically allows any Vercel preview URL for this same project (matched by a `gaugecalculator-*.vercel.app` pattern in `server.ts`) so preview deployments can hit the same shared backend — update that pattern if you rename the Vercel project.
+2. When prompted for env vars, set `GEMINI_API_KEY` (required), `DATABASE_URL` (optional, see "Recording runs") and `FRONTEND_ORIGIN` (optional — the deployed frontend's URL, once you have it, to restrict CORS instead of allowing any origin). When set, CORS also automatically allows any Vercel preview URL for this same project (matched by a `gaugecalculator-*.vercel.app` pattern in `app.ts`) so preview deployments can hit the same shared backend — update that pattern if you rename the Vercel project.
 3. Note the resulting service URL (`https://<name>.onrender.com`) — the frontend needs it.
 
-Free tier caveats: the service spins down after inactivity, so the first request after idle time takes 10–30s to wake up before PDF processing even starts; uploads are also capped at 20MB (`server.ts`), since the whole file is buffered into memory before processing.
+Free tier caveats: the service spins down after inactivity, so the first request after idle time takes 10–30s to wake up before PDF processing even starts; uploads are also capped at 20MB (`app.ts`), since the whole file is buffered into memory before processing.
 
 **Frontend — [Vercel](https://vercel.com):**
 1. New Project, import this repo, set **Root Directory** to `frontend`. Vercel auto-detects the Vite build.

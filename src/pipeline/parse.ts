@@ -14,11 +14,11 @@ import { refuseCrochet } from "./patternCheck.js";
 // the LLM was observed to confidently hallucinate a complete, plausible
 // -looking gauge output even from zero input text — silently fabricating
 // numbers is worse than failing with a clear reason, so this is checked
-// before ever calling the LLM. server.ts catches this specifically to
+// before ever calling the LLM. app.ts catches this specifically to
 // surface the message to the user instead of a generic error.
 export class InsufficientPatternTextError extends Error {}
 
-// Thrown when the size asked for isn't one of the pattern's. server.ts shows
+// Thrown when the size asked for isn't one of the pattern's. app.ts shows
 // the message, which lists the sizes there are.
 export class UnknownSizeError extends Error {
     constructor(sizes: string[]) {

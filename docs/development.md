@@ -6,7 +6,8 @@ How the code is laid out, and how to test it and measure its accuracy. For what 
 
 The backend's TypeScript is in `src/`, with each unit test beside the file it tests. `npm run build` compiles it to `dist/`.
 
-- `src/server.ts`: the Express API. `/api/sizes` lists a pattern's sizes as soon as it's chosen, and `/api/rescale` returns the stamped PDF. Sent `withResults=1`, it returns a multipart reply with the PDF and a summary for the results page (each change in the pattern's own words, the notes, and the numbers left at the pattern's gauge, with a rough count where one is safe), and knitter messages as JSON.
+- `src/server.ts`: starts the API, clears old records daily, and stops cleanly when Render replaces it.
+- `src/app.ts`: the Express API. `/api/sizes` lists a pattern's sizes as soon as it's chosen, and `/api/rescale` returns the stamped PDF. Sent `withResults=1`, it returns a multipart reply with the PDF and a summary for the results page (each change in the pattern's own words, the notes, and the numbers left at the pattern's gauge, with a rough count where one is safe), and knitter messages as JSON.
 - `src/types.ts`: the parse, the sections as the pipeline works on them, and the numbers to stamp.
 
 **`src/pipeline/`: reading the PDF and drawing on it**
