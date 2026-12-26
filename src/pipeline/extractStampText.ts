@@ -17,7 +17,7 @@ import { buildShapingTargets } from "./shaping.js";
 import { buildHeelTargets, buildToeTargets } from "./sockTargets.js";
 import { alignSections } from "./alignSections.js";
 import { findRepeatSteps } from "./repeatSteps.js";
-import { settleLinks } from "../rules/links.js";
+import { settleLinks, settleSplits } from "../rules/links.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
 export { describeResults } from "./results.js";
@@ -351,16 +351,19 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         // Part lists' numbers are set by the lists, not by a step. A list read
         // from its size lists alone (see isFree()) only once it was split: one
         // that couldn't be is left as printed, and holds nothing in place.
-        const fixes = settleLinks(steps, {
+        const locked = new Set([...aligned.splitOffsets, ...aligned.partRuns.filter(run => !isFree(run) || run.split).flatMap(run => run.numbers.map(n => n.offset))]);
+        const settledSteps = settleLinks(steps, {
             stamped,
             fixes: stepFixes,
             ratio: knitterGaugeSts / Number(patternResults.stitches_per_4in),
-            locked: new Set([...aligned.splitOffsets, ...aligned.partRuns.filter(run => !isFree(run) || run.split).flatMap(run => run.numbers.map(n => n.offset))]),
+            locked,
             canReach: (offset, total) => {
                 const run = aligned.partRuns.find(r => isRunTotal(matchContext, r, offset));
                 return !run || canSplitTo(run, total);
             },
         });
+        // Counts worked one after another, split from their total as it now is.
+        const fixes = settleSplits(aligned.splits, { stamped, fixes: settledSteps, locked });
         if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to)) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1);
     }
     const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));

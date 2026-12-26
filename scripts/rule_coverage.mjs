@@ -33,6 +33,7 @@ const none = () => [];
 const STAGES = {
     castOnSplit: { "rules/castOnSplit.js": { readCastOnSplit: () => ({ placed: [], kept: [], notes: [] }) } },
     spelledRepeats: { "rules/rowRepeats.js": { findSpelledRepeats: none } },
+    countRuns: { "rules/countRuns.js": { findSplits: none } },
     loneTotals: { "pipeline/loneTotals.js": { alignLoneTotals: () => ({ placed: [], leftAsPrinted: [] }) } },
     repeatSteps: { "pipeline/repeatSteps.js": { findRepeatSteps: none } },
     partCounts: { "rules/partCounts.js": { settlePartTotals: none, findPartLists: none, rescalePartCounts: () => ({ placed: [], taken: [] }) } },

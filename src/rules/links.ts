@@ -4,8 +4,8 @@ import { integerRange } from "./solver.js";
 // Links: how a pattern's numbers depend on each other, in one format whatever
 // words they were found by, and the arithmetic that keeps them true. The
 // stages find links (loneTotals.ts, repeatSteps.ts, partCounts.ts,
-// underarm.ts); nothing here reads an
-// instruction beyond the unit after a number.
+// underarm.ts, countRuns.ts); nothing here reads an instruction beyond the
+// unit after a number.
 
 // A size list with a number for every size.
 export interface SizeList {
@@ -46,6 +46,14 @@ export interface SplitPart {
     weight: number;
     // Stitches that don't follow the gauge.
     fixed: boolean;
+}
+
+// Parts that add up to a total, worked `copies` times over ("[...] twice").
+export interface SplitLink {
+    kind: "split";
+    total: Count;
+    copies: number;
+    parts: SplitPart[];
 }
 
 // Sizes a link has to hold in, so it isn't chance.
@@ -365,6 +373,33 @@ export function settleLinks(links: StepsLink[], { stamped, fixes, ratio, locked 
             if (found.times !== repeats) result.set(times.offset, found.times);
             if (found.end !== to) result.set(end.offset, found.end);
         } else if (canBe(end, reached)) result.set(end.offset, reached);
+    }
+    return result;
+}
+
+// The repeat a split's total has to keep for its parts to make it: parts that
+// come in pairs, or are worked twice, only make every other count.
+export function splitMultiple({ parts, copies }: SplitLink): number {
+    const weights = new Map<string, number>();
+    for (const n of parts) if (!n.fixed) weights.set(n.parts.join("+"), (weights.get(n.parts.join("+")) ?? 0) + n.weight);
+    return copies * [...weights.values()].reduce(gcd, 0) || 1;
+}
+
+const gcd = (a: number, b: number): number => b === 0 ? a : gcd(b, a % b);
+
+// The parts' new numbers wherever they no longer make their total as it was
+// stamped. All of a split's parts change or none do: not where one is `locked`,
+// or no whole numbers make the total.
+export function settleSplits(links: SplitLink[], { stamped, fixes, locked = new Set() }: Pick<Settled, "stamped" | "fixes" | "locked">): Map<number, number> {
+    const result = new Map(fixes);
+    const valueOf = ({ offset, value }: { offset: number; value: number }) => result.get(offset) ?? stamped.get(offset) ?? value;
+    for (const { total, copies, parts } of links) {
+        const to = valueOf(total) / copies;
+        if (parts.reduce((sum, n) => sum + n.weight * valueOf(n), 0) === to) continue;
+        if (!Number.isInteger(to) || parts.some(n => locked.has(n.offset))) continue;
+        // Unnamed parts are only equal where they're printed as the same count.
+        const values = solveSplit(parts, to, undefined, false);
+        if (values) for (const n of parts) if (values.get(n.offset) !== valueOf(n)) result.set(n.offset, values.get(n.offset)!);
     }
     return result;
 }
