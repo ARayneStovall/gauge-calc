@@ -140,7 +140,9 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
     // Splits nothing above has settled a part of. A section on a split's total
     // takes a count the parts can make.
     const inPartLists = new Set(partRuns.flatMap(run => run.numbers.map(n => n.offset)));
-    const splits = findSplits(context).filter(({ parts }) => !parts.some(({ offset }) => isClaimed(context, offset) || notParts.has(offset) || inPartLists.has(offset)));
+    const isSettled = ({ offset }: { offset: number }) => isClaimed(context, offset) || notParts.has(offset) || inPartLists.has(offset);
+    const splits = findSplits(context).filter(({ parts }) => !parts.some(isSettled))
+        .map(split => ({ ...split, mentions: split.mentions.filter(mention => !isSettled(mention)) }));
     const onSplitTotals = (s: WorkingSection): WorkingSection => {
         const multiple = splits.filter(split => split.total.value === Number(s.stitch_count)).map(splitMultiple).reduce(lcm, Number(s.repeat_multiple ?? 1) || 1);
         return multiple === (Number(s.repeat_multiple ?? 1) || 1) ? s : { ...s, repeat_multiple: multiple };

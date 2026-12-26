@@ -54,6 +54,8 @@ export interface SplitLink {
     total: Count;
     copies: number;
     parts: SplitPart[];
+    // Parts printed again nearby: the same stitches, so the same number.
+    mentions: { offset: number; value: number; of: number }[];
 }
 
 // Sizes a link has to hold in, so it isn't chance.
@@ -393,13 +395,17 @@ const gcd = (a: number, b: number): number => b === 0 ? a : gcd(b, a % b);
 export function settleSplits(links: SplitLink[], { stamped, fixes, locked = new Set() }: Pick<Settled, "stamped" | "fixes" | "locked">): Map<number, number> {
     const result = new Map(fixes);
     const valueOf = ({ offset, value }: { offset: number; value: number }) => result.get(offset) ?? stamped.get(offset) ?? value;
-    for (const { total, copies, parts } of links) {
+    for (const { total, copies, parts, mentions } of links) {
         const to = valueOf(total) / copies;
-        if (parts.reduce((sum, n) => sum + n.weight * valueOf(n), 0) === to) continue;
-        if (!Number.isInteger(to) || parts.some(n => locked.has(n.offset))) continue;
-        // Unnamed parts are only equal where they're printed as the same count.
-        const values = solveSplit(parts, to, undefined, false);
-        if (values) for (const n of parts) if (values.get(n.offset) !== valueOf(n)) result.set(n.offset, values.get(n.offset)!);
+        if (parts.reduce((sum, n) => sum + n.weight * valueOf(n), 0) !== to && Number.isInteger(to) && !parts.some(n => locked.has(n.offset))) {
+            // Unnamed parts are only equal where they're printed as the same count.
+            const values = solveSplit(parts, to, undefined, false);
+            if (values) for (const n of parts) if (values.get(n.offset) !== valueOf(n)) result.set(n.offset, values.get(n.offset)!);
+        }
+        for (const mention of mentions) {
+            const now = valueOf(parts.find(n => n.offset === mention.of)!);
+            if (now !== valueOf(mention) && !locked.has(mention.offset)) result.set(mention.offset, now);
+        }
     }
     return result;
 }

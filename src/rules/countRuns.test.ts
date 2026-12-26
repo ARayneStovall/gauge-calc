@@ -42,6 +42,18 @@ test("the parts are split again from their total as stamped", () => {
     assert.deepEqual(settleSplits(found, { stamped: new Map([[found[0]!.total.offset, 100]]), fixes: new Map(), locked: new Set([middle]) }), new Map());
 });
 
+test("a part printed before the split takes its new number too", () => {
+    const found = splits("Round 1: bind off 40 (44, 48, 52) sts. " + TEXT);
+    assert.deepEqual(found[0]!.mentions.map(m => m.value), [40]);
+});
+
+test("a part printed again after it takes its new number", () => {
+    const found = splits(TEXT + " Later, knit 40 (44, 48, 52) sts, then work 40 (44, 48, 52) rows.");
+    assert.deepEqual(found[0]!.mentions.map(m => m.value), [40]);
+    const fixes = settleSplits(found, { stamped: new Map([[found[0]!.total.offset, 100]]), fixes: new Map() });
+    assert.equal(fixes.get(found[0]!.mentions[0]!.offset), 50);
+});
+
 test("a total keeps to what its parts can make", () => {
     assert.equal(splitMultiple(splits(TEXT)[0]!), 1);
     assert.equal(splitMultiple(splits("Cast on 36 (40, 44, 52) sts. k3 (3, 4, 4), p12 (14, 14, 18), knit to end.")[0]!), 2);

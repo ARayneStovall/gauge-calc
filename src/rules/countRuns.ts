@@ -1,4 +1,4 @@
-import { FEWEST_SIZES, countOf, fullSizeLists, type SizeList, type SplitLink } from "./links.js";
+import { FEWEST_SIZES, countOf, fullSizeLists, sameValues, type SizeList, type SplitLink } from "./links.js";
 import type { MatchContext } from "./matchRules.js";
 
 // Splits a pattern spells out as an instruction, with no part named:
@@ -6,7 +6,9 @@ import type { MatchContext } from "./matchRules.js";
 //   "[k2, p8 (8, 10), k2, PM, k22 (26, 28), PM] twice" out of 68 (76, 84)
 //   "k3 (3, 4), p12 (14, 14), knit to end" out of 36 (40, 44)
 // Counts worked one after another are a split where they add up to a count
-// printed nearby in every size. Nothing here knows what the parts are for.
+// printed nearby in every size. A part's size list printed again nearby,
+// as stitches to work, is the same count. Nothing here knows what the parts
+// are for.
 // partCounts.ts reads the lists that name their parts.
 
 // Words before or after a number that make it stitches to work.
@@ -22,6 +24,8 @@ const MOST_BETWEEN = 70;
 const TOTAL_BEFORE = 2500;
 const TOTAL_AFTER = 120;
 const MOST_PARTS = 14;
+// How far off a part is still the same count.
+const MENTIONED_WITHIN = 3000;
 // "knit to end" straight after the last part: whatever is left.
 const TO_END = /^[^.;:\d]{0,12}\b(?:knit|purl|k|p|work)\s+(?:to|until)\s+(?:the\s+)?end\b/i;
 // The parts are worked twice: "[...] twice", "*..., repeat from * once more".
@@ -44,6 +48,7 @@ export function findSplits(context: MatchContext): SplitLink[] {
     // first, then the last one before. Not a list with too few different
     // counts to tell it from chance.
     const totals = lists.filter(list => new Set(list.values).size >= 3);
+    const sameAs = (a: SizeList) => (b: SizeList) => sameValues(a, b);
     const totalOf = (from: number, to: number, sums: number[]) => {
         const adds = (list: SizeList) => list.values.every((value, i) => value === sums[i]);
         return totals.find(list => list.start >= to && list.start - to <= TOTAL_AFTER && adds(list))
@@ -69,7 +74,7 @@ export function findSplits(context: MatchContext): SplitLink[] {
                 const total = totalOf(from, to, sums);
                 if (!total) continue;
                 best = { last: j, link: {
-                    kind: "split", total: countOf(context, total), copies,
+                    kind: "split", total: countOf(context, total), copies, mentions: [],
                     // Counts that are the same in every size as each other stay
                     // equal; one that never changes belongs to the stitch pattern.
                     parts: parts.map((part, p) => ({ offset: part.own, value: part.values[resolved.position - 1]!, parts: [part.values.join()], weight: weights[p]!, fixed: !varies(part) })),
@@ -80,6 +85,19 @@ export function findSplits(context: MatchContext): SplitLink[] {
         if (!best) continue;
         found.push(best.link);
         i = best.last;
+    }
+    // Not a number that's itself a part or a total, or one that two parts
+    // printed alike could both be.
+    const linked = new Set(found.flatMap(link => [link.total.offset, ...link.parts.map(part => part.offset)]));
+    const parts = found.flatMap(link => link.parts.flatMap(part => {
+        const list = part.fixed ? undefined : totals.find(l => l.own === part.offset);
+        return list ? [{ link, list }] : [];
+    }));
+    for (const list of totals) {
+        if (linked.has(list.own) || !isWorked(list)) continue;
+        const of = parts.filter(part => sameAs(list)(part.list) && Math.abs(list.start - part.list.start) <= MENTIONED_WITHIN);
+        const nearest = of.sort((a, b) => Math.abs(a.list.start - list.start) - Math.abs(b.list.start - list.start))[0];
+        if (nearest) nearest.link.mentions.push({ ...countOf(context, list), of: nearest.list.own });
     }
     return found;
 }
