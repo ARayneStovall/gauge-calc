@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rescalePartCounts, settlePartTotals } from "./partCounts.js";
-import { alignUnderarms, shareLike, underarmEndMultiples } from "./underarm.js";
+import { alignUnderarms, underarmEndMultiples } from "./underarm.js";
+import { shareLike } from "./links.js";
 import { alignShapingEnds } from "../pipeline/shaping.js";
 import { claimRanges, findSizeListSlots, type MatchContext } from "./matchRules.js";
 import type { Gauge } from "../patterns/placements.js";

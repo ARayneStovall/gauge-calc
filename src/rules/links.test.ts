@@ -1,7 +1,7 @@
 // Links between a pattern's numbers, and the arithmetic that keeps them true. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fitSteps, nearestSplitTotal, settleLinks, solveSplit, solveSteps, splitHolding, type Count, type SizeList, type SplitPart, type StepsLink } from "./links.js";
+import { fitSteps, nearestSplitTotal, settleLinks, solveSplit, solveSteps, solveTies, splitHolding, type Count, type SizeList, type SplitPart, type StepsLink } from "./links.js";
 
 const list = (values: Array<number | null>): SizeList => ({ start: 0, end: 1, values, own: 0 });
 const count = (offset: number, all: number[]): Count => ({ offset, all, value: all[0]! });
@@ -68,4 +68,23 @@ test("a held part keeps its count, and the others make up the rest", () => {
     assert.deepEqual([...splitHolding(PARTS, 120, n => n.offset === 0 ? 26 : undefined)!], [[0, 26], [1, 62], [2, 6]]);
     // 2 x 30 leaves 54, too far from the other's share of 63.
     assert.equal(splitHolding(PARTS, 120, n => n.offset === 0 ? 30 : undefined), null);
+});
+
+test("links that share numbers are solved together, the nearest first", () => {
+    // c = a + b, and d = 100 - 2a + 2b + 1.
+    const unknowns = { a: { printed: 20, ideal: 25.4, weight: 2, near: 25 }, b: { printed: 6, ideal: 7.5, weight: 2, near: 8 }, c: { printed: 26, ideal: 32.5, weight: 1 }, d: { printed: 73, ideal: 91, weight: 1, multiple: 4 }, start: { printed: 100, ideal: 125, weight: 0, known: 126 } };
+    const ties = [{ end: "c", from: { a: 1, b: 1 }, fixed: 0 }, { end: "d", from: { start: 1, a: -2, b: 2 }, fixed: 1 }];
+    const solutions = solveTies(unknowns, ties);
+    assert.ok(solutions.length > 1);
+    for (const { values: { a, b, c, d } } of solutions) {
+        assert.equal(c, a! + b!);
+        assert.equal(d, 127 - 2 * a! + 2 * b!);
+        // Its stitch pattern's repeat of 4.
+        assert.equal((d! - 73) % 4, 0);
+    }
+    assert.ok(solutions.every(({ cost }, i) => i === 0 || cost >= solutions[i - 1]!.cost));
+    // One that's settled leaves only the counts that make it.
+    const settled = solveTies({ ...unknowns, d: { ...unknowns.d, multiple: 1 }, c: { ...unknowns.c, known: 31 } }, ties);
+    assert.ok(settled.length > 0 && settled.every(({ values }) => values.a! + values.b! === 31));
+    assert.deepEqual(solveTies({ ...unknowns, c: { ...unknowns.c, known: 60 } }, ties), []);
 });

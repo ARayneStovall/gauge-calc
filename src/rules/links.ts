@@ -1,8 +1,10 @@
 import { STITCH_UNIT_REGEX, type MatchContext } from "./matchRules.js";
+import { integerRange } from "./solver.js";
 
 // Links: how a pattern's numbers depend on each other, in one format whatever
 // words they were found by, and the arithmetic that keeps them true. The
-// stages find links (loneTotals.ts, repeatSteps.ts, partCounts.ts); nothing here reads an
+// stages find links (loneTotals.ts, repeatSteps.ts, partCounts.ts,
+// underarm.ts); nothing here reads an
 // instruction beyond the unit after a number.
 
 // A size list with a number for every size.
@@ -50,8 +52,8 @@ export interface SplitPart {
 export const FEWEST_SIZES = 4;
 // The most stitches one repeat can add or take away.
 const MOST_PER_TIME = 40;
-// Furthest from the closest whole number each part may move to make the total.
-const MOST_OFF = 2;
+// Furthest from the closest whole number a number may move to make the others add up.
+export const MOST_OFF = 2;
 const MOST_TRIES = 20000;
 
 // "7 (8, 9) times", "10 (10) 11 more times", "a total of 16 times".
@@ -241,6 +243,77 @@ export function nearestSplitTotal(parts: SplitPart[], aim: number, multiple = 1)
         }
     }
     return null;
+}
+
+// `total` shared the way `values` are, the larger shares first: 7 + 7 as 15
+// is 8 + 7.
+export function shareLike(values: number[], total: number): number[] | null {
+    const sum = values.reduce((a, b) => a + b, 0);
+    if (!(sum > 0) || total < values.length) return null;
+    const exact = values.map(v => v * total / sum);
+    const shares = exact.map(Math.floor);
+    let left = total - shares.reduce((a, b) => a + b, 0);
+    const order = exact.map((e, i) => i).sort((a, b) => (exact[b]! - shares[b]!) - (exact[a]! - shares[a]!) || a - b);
+    for (const i of order) if (left-- > 0) shares[i]!++;
+    return shares.some(s => s < 1) ? null : shares;
+}
+
+// A number in a group of links that are solved together.
+export interface Unknown {
+    printed: number;
+    // Its count at the new gauge, and how much being off it matters.
+    ideal: number;
+    weight: number;
+    // Settled already: it can't be anything else.
+    known?: number | undefined;
+    // Where to look for it, a few of its stitch pattern's repeats either way.
+    // One with neither this nor `known` follows from the others.
+    near?: number;
+    // Its stitch pattern's repeat, which it keeps to.
+    multiple?: number;
+}
+
+// end = fixed + each number in `from` times its multiplier. Both kinds of link
+// are one of these: a split's parts make its total, and a start and some times
+// make an end. Listed so that each only needs numbers settled before it.
+export interface Tie {
+    end: string;
+    from: Record<string, number>;
+    fixed: number;
+}
+
+export interface Solution { values: Record<string, number>; cost: number }
+
+// Every set of counts near their sizes at the new gauge that keeps all the
+// ties, the nearest first. For links that share numbers, where settling one at
+// a time would leave the next no whole number.
+export function solveTies(unknowns: Record<string, Unknown>, ties: Tie[]): Solution[] {
+    const solutions: Solution[] = [];
+    const looked = Object.entries(unknowns).filter(([name]) => !ties.some(tie => tie.end === name));
+    const values: Record<string, number> = {};
+    const fits = ({ known, printed, multiple = 1 }: Unknown, value: number) => known !== undefined ? value === known : (value - printed) % multiple === 0;
+    const finish = () => {
+        const all = { ...values };
+        for (const { end, from, fixed } of ties) {
+            const value = Object.entries(from).reduce((total, [name, times]) => total + times * all[name]!, fixed);
+            if (value < 0 || !fits(unknowns[end]!, value)) return;
+            all[end] = value;
+        }
+        const cost = Object.entries(unknowns).reduce((total, [name, { ideal, weight }]) => total + weight * (all[name]! - ideal) ** 2, 0);
+        solutions.push({ values: all, cost });
+    };
+    const search = (i: number) => {
+        if (i === looked.length) return finish();
+        const [name, unknown] = looked[i]!;
+        const { known, near = unknown.ideal, multiple = 1 } = unknown;
+        const options = known !== undefined ? [known] : integerRange(near, MOST_OFF * multiple).filter(value => fits(unknown, value));
+        for (const value of options) {
+            values[name] = value;
+            search(i + 1);
+        }
+    };
+    search(0);
+    return solutions.sort((a, b) => a.cost - b.cost);
 }
 
 export interface Settled {

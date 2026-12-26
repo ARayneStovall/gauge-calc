@@ -2,6 +2,7 @@ import { isClaimed, isKnittersSlot, type MatchContext } from "./matchRules.js";
 import type { Gauge, PlacedCount } from "../patterns/placements.js";
 import type { Range, SectionCounts as Section } from "../types.js";
 import { findPartLists, type Run } from "./partCounts.js";
+import { MOST_OFF, shareLike, solveTies, type Tie, type Unknown } from "./links.js";
 import { rescaleCount } from "./rescale.js";
 
 // Where a top-down sweater splits into body and sleeves, the sleeves go on hold
@@ -48,8 +49,6 @@ const NOT_BODY = /\b(?:sleeves?|neck(?:band|line)?|collar|band)\b/i;
 const ROUND_REACH = 500;
 const AFTER_REACH = 250;
 const SLEEVE_OPENING = 450;
-// How far from its own new count a part may move to make the others add up.
-const MOST_OFF = 2;
 
 function numbersIn(context: MatchContext, from: number, to: number): Num[] {
     const { patternText, slots } = context;
@@ -67,19 +66,6 @@ function numbersIn(context: MatchContext, from: number, to: number): Num[] {
 
 const before = (text: string, n: Num, reach = 40) => text.slice(Math.max(0, n.listStart - reach), n.listStart);
 const after = (text: string, n: Num, reach = 40) => text.slice(n.listEnd, n.listEnd + reach);
-
-// `total` shared the way `values` are, the larger shares first: 7 + 7 as 15
-// is 8 + 7.
-export function shareLike(values: number[], total: number): number[] | null {
-    const sum = values.reduce((a, b) => a + b, 0);
-    if (!(sum > 0) || total < values.length) return null;
-    const exact = values.map(v => v * total / sum);
-    const shares = exact.map(Math.floor);
-    let left = total - shares.reduce((a, b) => a + b, 0);
-    const order = exact.map((e, i) => i).sort((a, b) => (exact[b]! - shares[b]!) - (exact[a]! - shares[a]!) || a - b);
-    for (const i of order) if (left-- > 0) shares[i]!++;
-    return shares.some(s => s < 1) ? null : shares;
-}
 
 interface Round {
     start: number;
@@ -327,56 +313,54 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
         const pinned = list && listH === H ? list.run : undefined;
         const idealH = pinned ? list!.newValues.get(listSleeve![0]!.offset)! : H * ratio;
         const idealU = U * ratio;
-        const castOnShares = (newU: number) => {
-            const shares = round.castOns.map(g => sum(g.map(n => n.value)) === U ? shareLike(g.map(n => n.value), newU) : otherShares[others.indexOf(g)]!);
-            return shares.every(x => x) ? shares as number[][] : null;
-        };
         // The sections around the split on that count move together, and
         // only if none has its count already and no part list adds up to it.
         const alongside = body?.before.index === undefined ? [] : [at!, at! - 1].map(i => sections[i]).filter((s): s is Section => !!s && Number(s.stitch_count) === body!.before.T);
         const moving = alongside.every(s => !shaped(s) && s.new_stitch_count === undefined) && !lists.some(l => l.total === body?.before.T) ? alongside : [];
         const moveBy = moving.map(multipleOf).reduce(lcm, 1);
-        const newTs = !body ? [0] : !moving.length ? [body.before.newT]
-            : Array.from({ length: 2 * MOST_OFF * moveBy + 1 }, (_, k) => body.before.newT - MOST_OFF * moveBy + k).filter(t => (t - body.before.T) % moveBy === 0);
-        const candidates: Array<{ newH: number; newU: number; newT: number; newB?: number; newS: number; knits: number[]; castOns: number[][]; picks: number[]; cost: number }> = [];
-        for (const newT of newTs) for (let newH = Math.round(idealH) - MOST_OFF; newH <= Math.round(idealH) + MOST_OFF; newH++) {
-            for (let newU = Math.round(idealU) - MOST_OFF; newU <= Math.round(idealU) + MOST_OFF; newU++) {
-                if (newH < 1) continue;
-                const coShares = castOnShares(newU);
-                const pickShares = sleeve ? shareLike(picks.map(n => n.value), newU + c) : [];
-                if (!coShares || !pickShares) continue;
-                const newS = newH + newU + c + sum(extras.map(n => n.value));
-                if (sleeve?.fixed !== undefined && newS !== sleeve.fixed) continue;
-                let cost = nH * (newH - idealH) ** 2 + underarms.length * (newU - idealU) ** 2;
-                if (sleeve && sleeve.fixed === undefined && (sleeve.total || sleeve.index !== undefined)) cost += (newS - S * ratio) ** 2;
-                let newB: number | undefined;
-                let knits: number[] = [];
-                if (body) {
-                    const P = body.before.T - nH * H, newP = newT - nH * newH;
-                    if (moving.length) cost += (newT - body.before.T * ratio) ** 2;
-                    newB = newP + underarms.length * newU + sum(otherNew);
-                    if (bodyFixed !== undefined ? newB !== bodyFixed : (newB - body.B.value) % bodyMultiple !== 0) continue;
-                    if (body.knits.length) {
-                        // All the body's parts printed: they make it exactly,
-                        // the same ones the same.
-                        const values = body.knits.map(n => n.value);
-                        const shares = sum(values) === P ? shareLike(values, newP) : values.map(v => Math.round(v * newP / P));
-                        if (!shares || values.some((v, a) => values.some((w, b) => v === w && shares[a] !== shares[b]))) continue;
-                        knits = shares;
-                    }
-                    if (bodyFixed === undefined) cost += (newB - body.B.value * ratio) ** 2;
-                }
-                candidates.push({ newH, newU, newT, ...newB !== undefined ? { newB } : {}, newS, knits, castOns: coShares, picks: pickShares, cost });
-            }
+        const counts: Record<string, Unknown> = {
+            held: { printed: H, ideal: idealH, weight: nH, near: Math.round(idealH) },
+            underarm: { printed: U, ideal: idealU, weight: underarms.length, near: Math.round(idealU) },
+        };
+        const ties: Tie[] = [];
+        if (sleeve) {
+            const stated = sleeve.fixed === undefined && (sleeve.total || sleeve.index !== undefined);
+            counts.sleeve = { printed: S, ideal: S * ratio, weight: stated ? 1 : 0, known: sleeve.fixed };
+            ties.push({ end: "sleeve", from: { held: 1, underarm: 1 }, fixed: c + sum(extras.map(n => n.value)) });
         }
-        candidates.sort((a, b) => a.cost - b.cost || b.newU - a.newU);
+        if (body) {
+            const { T, newT } = body.before, B = body.B.value;
+            counts.yoke = moving.length ? { printed: T, ideal: T * ratio, weight: 1, near: newT, multiple: moveBy } : { printed: T, ideal: newT, weight: 0, known: newT };
+            // The yoke less the sleeves.
+            counts.across = { printed: T - nH * H, ideal: 0, weight: 0 };
+            counts.body = { printed: B, ideal: B * ratio, weight: bodyFixed === undefined ? 1 : 0, known: bodyFixed, multiple: bodyMultiple };
+            ties.push({ end: "across", from: { yoke: 1, held: -nH }, fixed: 0 }, { end: "body", from: { across: 1, underarm: underarms.length }, fixed: sum(otherNew) });
+        }
+        // Each count in the pieces it's worked in, or null if it can't be.
+        const inPieces = (values: Record<string, number>) => {
+            const castOns = round.castOns.map((g, k) => totals[k] === U ? shareLike(g.map(n => n.value), values.underarm!) : otherShares[others.indexOf(g)]!);
+            const pickUps = sleeve ? shareLike(picks.map(n => n.value), values.underarm! + c) : [];
+            let knits: number[] | null = [];
+            if (body?.knits.length) {
+                // All the body's parts printed: they make it exactly, the same
+                // ones the same.
+                const printed = body.knits.map(n => n.value), P = counts.across!.printed;
+                const shares = knits = sum(printed) === P ? shareLike(printed, values.across!) : printed.map(v => Math.round(v * values.across! / P));
+                if (!shares || printed.some((v, a) => printed.some((w, b) => v === w && shares[a] !== shares[b]))) return null;
+            }
+            return castOns.every(x => x) && pickUps && knits ? { castOns: castOns as number[][], picks: pickUps, knits } : null;
+        };
+        // Of two as near, the one with the larger underarm.
+        const candidates = solveTies(counts, ties)
+            .sort((a, b) => a.cost - b.cost || b.values.underarm! - a.values.underarm!)
+            .flatMap(({ values }) => { const pieces = inPieces(values); return pieces ? [{ values, ...pieces }] : []; });
         const chosen = candidates.find(k => {
             if (!pinned) return true;
             const had = pinned.given.get("sleeve");
-            if (had !== undefined && had !== k.newH) return false;
-            pinned.given.set("sleeve", k.newH);
+            if (had !== undefined && had !== k.values.held) return false;
+            pinned.given.set("sleeve", k.values.held!);
             const again = findPartLists(context, sections, ranges, pattern, knitter, freeRuns).find(l => l.run === pinned);
-            const ok = !!again && listSleeve!.every(n => again.newValues.get(n.offset) === k.newH) && (body?.before.list !== list || again.newTotal === body?.before.newT);
+            const ok = !!again && listSleeve!.every(n => again.newValues.get(n.offset) === k.values.held) && (body?.before.list !== list || again.newTotal === body?.before.newT);
             if (!ok) {
                 if (had === undefined) pinned.given.delete("sleeve");
                 else pinned.given.set("sleeve", had);
@@ -389,12 +373,12 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
         round.castOns.forEach((g, k) => g.forEach((n, m) => place(n, chosen.castOns[k]![m]!)));
         // The held count again where the sleeve takes them back, whether or
         // not its pick-ups add up.
-        for (const n of [...round.held, ...heldAgain.filter(free)]) place(n, chosen.newH, !!pinned);
+        for (const n of [...round.held, ...heldAgain.filter(free)]) place(n, chosen.values.held!, !!pinned);
         if (body) {
             body.knits.forEach((n, k) => place(n, chosen.knits[k]!));
-            place(body.B, chosen.newB!);
-            for (const s of moving) s.new_stitch_count = chosen.newT;
-            for (const index of bodySections) if (sections[index]!.new_stitch_count === undefined) sections[index]!.new_stitch_count = chosen.newB!;
+            place(body.B, chosen.values.body!);
+            for (const s of moving) s.new_stitch_count = chosen.values.yoke!;
+            for (const index of bodySections) if (sections[index]!.new_stitch_count === undefined) sections[index]!.new_stitch_count = chosen.values.body!;
         }
         if (sleeve) {
             picks.forEach((n, k) => place(n, chosen.picks[k]!));
@@ -402,11 +386,11 @@ export function alignUnderarms(context: MatchContext, sections: Section[], range
                 used.add(n.offset);
                 taken.push({ start: n.listStart, end: n.listEnd });
             }
-            if (sleeve.total) place(sleeve.total, chosen.newS);
+            if (sleeve.total) place(sleeve.total, chosen.values.sleeve!);
             if (sleeve.index !== undefined && !sleeve.settled) {
                 const s = sections[sleeve.index]!;
-                if (shaped(s)) s.new_start_count ??= chosen.newS;
-                else s.new_stitch_count ??= chosen.newS;
+                if (shaped(s)) s.new_start_count ??= chosen.values.sleeve!;
+                else s.new_stitch_count ??= chosen.values.sleeve!;
             }
         }
     }
