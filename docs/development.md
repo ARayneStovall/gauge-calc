@@ -21,6 +21,7 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `printedNumbers.ts`: small helpers the stages share for finding a number where the pattern prints it.
 - `loneTotals.ts`: a total built from a start and some repeats, when nothing else works it out. The pattern's own size lists show how they're related (total = start + a number + a number x repeats, the same in every size), so the start and repeats follow the gauge and the total lands where they take it. If no relation holds in every size, the total is left as printed and listed as missed.
 - `repeatSteps.ts`: a start, the repeats that change it and the total they make ("Cast on 72 (80) sts ... a total of 18 (20) times ... 396 (440) sts"), worked out together by the same size-list relation, so the repeat count follows its total.
+- `src/rules/links.ts`: what `loneTotals.ts` and `repeatSteps.ts` share. A link is a start, some times and an end, with the stitches each time adds and a fixed number that doesn't follow the gauge. This file checks that a link holds in every size, finds the times that take the start nearest the end, and settles which number changes. The two stages only find the links.
 - `itemStamps.ts`: which piece of text on the page each new number replaces.
 - `results.ts`: the results the server sends back, and `describeResults` for the results page.
 - `stampLayout.ts`: where a new number or note goes on the page.
