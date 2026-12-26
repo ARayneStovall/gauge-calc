@@ -1,6 +1,6 @@
 // Thrown for a crochet pattern. The rescaling rules only know knitting, so a
 // crochet pattern came back with a few odd numbers changed and most left as
-// printed. server.ts shows the message instead.
+// printed. app.ts shows the message instead.
 export class CrochetPatternError extends Error {}
 
 export const CROCHET_MESSAGE = "This looks like a crochet pattern. gaugeCalc only recalculates knitting patterns for now.";
