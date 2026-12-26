@@ -216,7 +216,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
                 const originalNumberText = String(target.numStsPtrn);
                 if (substringIndex + originalNumberText.length > str.length) {
                     // Placed numbers split over items are drawn below.
-                    if (placedOffsets.has(target.offset) || aligned.splitOffsets.includes(target.offset!)) continue;
+                    if (placedOffsets.has(target.offset)) continue;
                     const measured = measureWord(itemInfo.offset + substringIndex, originalNumberText.length);
                     if (!measured) continue;
                     const { str: words, edges, fontSize, from, start, x, y } = measured;
@@ -340,7 +340,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         // Part lists' numbers are set by the lists, not by a step. A list read
         // from its size lists alone (see isFree()) only once it was split: one
         // that couldn't be is left as printed, and holds nothing in place.
-        const locked = new Set([...aligned.splitOffsets, ...aligned.partRuns.filter(run => !isFree(run) || run.split).flatMap(run => run.numbers.map(n => n.offset))]);
+        const locked = new Set([...aligned.partRuns.filter(run => !isFree(run) || run.split).flatMap(run => run.numbers.map(n => n.offset))]);
         const settledSteps = settleLinks(steps, {
             stamped,
             fixes: stepFixes,

@@ -31,7 +31,6 @@ const value = name => args.includes(name) ? args[args.indexOf(name) + 1] : undef
 const sectionsAsTheyAre = sections => sections;
 const none = () => [];
 const STAGES = {
-    castOnSplit: { "rules/castOnSplit.js": { readCastOnSplit: () => ({ placed: [], kept: [], notes: [] }) } },
     countRuns: { "rules/countRuns.js": { findSplits: none } },
     loneTotals: { "pipeline/loneTotals.js": { alignLoneTotals: () => ({ placed: [], leftAsPrinted: [] }) } },
     repeatSteps: { "pipeline/repeatSteps.js": { findRepeatSteps: none } },
