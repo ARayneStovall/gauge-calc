@@ -40,7 +40,7 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 
 **`src/patterns/`: shapes whose numbers only work together.** Each checks the pattern's own arithmetic first and leaves it to the general rules if it doesn't add up.
 - `yoke.ts`: `findYoke` tries each whole-garment module below. It also covers round yokes, cardigans and V-necks itself, with `vNeckYoke.ts`. `placements.ts` has the helpers they share.
-- `heelTurn.ts`, `toe.ts`, `cuffPanel.ts`: sock heels, gussets and toes, and a panel down the front of a sock, kept in the middle of the top of the foot.
+- `heelTurn.ts`, `toe.ts`: sock heels, gussets and toes.
 - `toeUpSock.ts`: socks knit from the toe up with a short-row heel.
 - `armHoles.ts`: arm holes cast on in a round, and the numbers to stamp for them.
 - `splitBody.ts`: tops worked from the hem and split in half under the arms.
