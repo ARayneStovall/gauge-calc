@@ -67,8 +67,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows, sectionStarts, stepFixes };
     // alignSections cuts some ranges short, and a missed number still needs its section.
     const fullRanges = [...rangeByIndex];
-    const aligned = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
-    const { sectionList, extraLetters, notes, settled, leftAsPrinted } = aligned;
+    const aligned = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext);
+    const { sectionList, notes, settled, leftAsPrinted } = aligned;
     const sectionIndexAt = (offset: number) => fullRanges.find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
     const fixTargets: PlacedTarget[] = [...stepFixes].map(([offset, to]) => {
         const index = sectionIndexAt(offset) ?? -1;
@@ -287,13 +287,6 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
                 offset: start,
                 numberOffset: offset
             });
-        }
-        // The "s" of "times" is covered, with nothing in its place.
-        for (const offset of extraLetters) {
-            const measured = measureWord(offset, 1);
-            if (!measured) continue;
-            const { str, edges, fontSize, from, x, y } = measured;
-            candidates.push({ layout: layoutStamp(str, from, from + 1, edges, x, y, fontSize, 0), baselineY: y, stsRescaled: "" });
         }
 
         // Second pass: hide every old number, then draw every new one, so a

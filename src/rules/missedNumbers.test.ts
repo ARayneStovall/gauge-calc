@@ -274,3 +274,12 @@ test("a plain rough count is never the pattern's own number", () => {
     assert.ok(missed.every(({ original, suggestion }) => suggestion === null || suggestion !== Number(original)), JSON.stringify(missed));
     assert.ok(!missed.some(({ original }) => original === "2"), JSON.stringify(missed));
 });
+
+test("a repeat count written as a word is flagged if it wasn't stamped", () => {
+    const text = "Repeat Rounds 1 and 2 twenty-nine more times. Wrap the yarn two times.";
+    const context = { patternText: text, slots: findSizeListSlots(text), resolved: null };
+    const flagged = (stamped: number[], rows: number) => findUnlistedMissedNumbers(context, new Set(stamped), { sts: 20, rows: 28 }, { sts: 20, rows }).map(n => [n.original, n.kind, n.suggestion]);
+    assert.deepEqual(flagged([], 20), [["twenty-nine", "times", null]]);
+    assert.deepEqual(flagged([text.indexOf("twenty")], 20), []);
+    assert.deepEqual(flagged([], 28), []);
+});
