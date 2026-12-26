@@ -1,7 +1,7 @@
 // Links between a pattern's numbers, and the arithmetic that keeps them true. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fitSteps, settleLinks, solveSteps, type Count, type SizeList, type StepsLink } from "./links.js";
+import { fitSteps, nearestSplitTotal, settleLinks, solveSplit, solveSteps, splitHolding, type Count, type SizeList, type SplitPart, type StepsLink } from "./links.js";
 
 const list = (values: Array<number | null>): SizeList => ({ start: 0, end: 1, values, own: 0 });
 const count = (offset: number, all: number[]): Count => ({ offset, all, value: all[0]! });
@@ -40,4 +40,32 @@ test("a link's new end is where the next one starts", () => {
     ];
     // 60 x 1.25 is 75: 50 + 4 x 6 = 74, then 86.
     assert.deepEqual([...settleLinks(links, { stamped: new Map([[0, 50]]), fixes: new Map(), ratio: 1.25 })], [[1, 6], [2, 74], [3, 86]]);
+});
+
+// 2 x 20 + 50 + 6 that stay = 96. The names mean nothing to the arithmetic.
+const PARTS: SplitPart[] = [
+    { offset: 0, value: 20, parts: ["a"], weight: 2, fixed: false },
+    { offset: 1, value: 50, parts: ["b"], weight: 1, fixed: false },
+    { offset: 2, value: 6, parts: ["edge"], weight: 1, fixed: true },
+];
+
+test("a split's parts add up to the new total, and fixed stitches stay", () => {
+    // Shares of 120 - 6: 25.3 twice and 63.3.
+    assert.deepEqual([...solveSplit(PARTS, 120)!], [[0, 25], [1, 64], [2, 6]]);
+});
+
+test("parts with as many stitches in all stay equal", () => {
+    const equal = [PARTS[0]!, { ...PARTS[1]!, value: 40 }, PARTS[2]!];
+    assert.deepEqual([...solveSplit(equal, 106)!], [[0, 25], [1, 50], [2, 6]]);
+    // 101 is odd, and 102 is no pair of 2 x a.
+    assert.equal(solveSplit(equal, 107), null);
+    assert.equal(solveSplit(equal, 108), null);
+    // 106 and 110 are as near: the lower.
+    assert.equal(nearestSplitTotal(equal, 108), 106);
+});
+
+test("a held part keeps its count, and the others make up the rest", () => {
+    assert.deepEqual([...splitHolding(PARTS, 120, n => n.offset === 0 ? 26 : undefined)!], [[0, 26], [1, 62], [2, 6]]);
+    // 2 x 30 leaves 54, too far from the other's share of 63.
+    assert.equal(splitHolding(PARTS, 120, n => n.offset === 0 ? 30 : undefined), null);
 });
