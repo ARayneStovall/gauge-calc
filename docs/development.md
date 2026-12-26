@@ -87,6 +87,22 @@ Counts how many of each saved pattern's relations between size lists still hold 
 
 `npm run score -- --no-readers` stamps with the garment readers off, to measure what the general rules get right on the stamp keys.
 
+## Whether the instructions still hold
+
+```
+npm run build && node scripts/score_links.mjs
+node scripts/score_links.mjs --files "Example" --broken
+```
+Checks a hand-made list of links between a pattern's numbers ("front + back + underarms = body"), read off its instructions, and counts the ones a stamped pattern breaks. Every link is first checked against the printed pattern in every size it's for. The lists are in the private `evalData/links/`; the format is described at the top of the script.
+
+## Which patterns each stage changes
+
+```
+npm run build && node scripts/rule_coverage.mjs
+node scripts/rule_coverage.mjs --patterns
+```
+Switches the calculator's stages off one at a time and counts the saved patterns, and the numbers in them, that come out differently. A stage that only ever changes one pattern is probably fitted to it. It doesn't say whether a change was right.
+
 ## The general solver (not in use)
 
 `src/rules/relationSolver.ts` solves size lists tied together as one group.
