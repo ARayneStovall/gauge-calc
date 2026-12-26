@@ -41,7 +41,6 @@ const STAGES = {
     shaping: { "pipeline/shaping.js": { alignShaping: sectionsAsTheyAre, alignShapingEnds: sections => ({ sections, notes: [] }) } },
     sockTargets: { "pipeline/sockTargets.js": { alignSock: sectionsAsTheyAre, buildHeelTargets: none, buildToeTargets: none } },
     ribbedEdges: { "pipeline/ribbedEdges.js": { alignRibbedEdges: sectionsAsTheyAre } },
-    openings: { "rules/techniques/openings.js": { buildArmHoleTargets: none } },
 };
 
 // ---- one pattern, in its own process so that memory doesn't build up ----

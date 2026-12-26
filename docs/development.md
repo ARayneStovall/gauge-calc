@@ -42,7 +42,6 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `yoke.ts`: `findYoke` tries each whole-garment module below. It also covers round yokes, cardigans and V-necks itself, with `vNeckYoke.ts`. `placements.ts` has the helpers they share.
 - `heelTurn.ts`, `toe.ts`: sock heels, gussets and toes.
 - `toeUpSock.ts`: socks knit from the toe up with a short-row heel.
-- `armHoles.ts`: arm holes cast on in a round, and the numbers to stamp for them.
 - `splitBody.ts`: tops worked from the hem and split in half under the arms.
 - `collarYoke.ts`: cardigans picked up from a garter collar. If the yoke would come out too shallow, or its start too far from the pattern's width, it can leave out the fast increase rows and add a note.
 - `hatCrown.ts`: one-size hats closed with a square crown.

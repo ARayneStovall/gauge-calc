@@ -3,7 +3,6 @@ import type { TextItem, TextMarkedContent } from "pdfjs-dist/types/src/display/a
 import { numberAt, toNumberWordLike } from "../rules/numberWords.js";
 import { canSplitTo, isFree, isRunTotal } from "../rules/partCounts.js";
 import { findMissedNumbers, findUnlistedMissedNumbers, keepSuggestion, wordsAround } from "../rules/missedNumbers.js";
-import { buildArmHoleTargets } from "../rules/techniques/openings.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { type MatchContext } from "../rules/matchRules.js";
 import { type StampLayout, characterEdges, fallbackWidth, layoutStamp, placeInMargin, placeNote, readGlyphs, spacesDrawn } from "./stampLayout.js";
@@ -123,9 +122,6 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const gaugeInfoToe = sectionList.flatMap((_: WorkingSection, index: number) =>
             buildToeTargets(sectionList, index, { sts: Number(stsCnt || 0), rows: Number(rowCnt || 0) }, { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) }, rangeByIndex, matchContext)
         );
-        const gaugeInfoArmHoles = sectionList.flatMap((_: WorkingSection, index: number) =>
-            buildArmHoleTargets(sectionList, index, Number(stsCnt || 0), Number(knitterGaugeSts || 0), rangeByIndex, matchContext)
-        );
         const gaugeInfoFixed = sectionList.flatMap((s: WorkingSection, index: number) =>
             (s.fixed_counts ?? []).map(([from, to, type]: [number, number, string]) => fixedTarget(sectionList, index, from, to, type))
         );
@@ -134,7 +130,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             // A toe replaces its section's stitch count, and its shaping if the
             // toe's repeats were worked out.
             .filter((entry: Target) => entry.type === "rows" || !gaugeInfoToe.some((toe: Target) => toe.sectionIndex === entry.sectionIndex && (entry.type === "stitches" || toe.type === "heel_repeat")))
-            .concat(gaugeInfoHeel, gaugeInfoToe, gaugeInfoArmHoles, gaugeInfoFixed, placedTargets);
+            .concat(gaugeInfoHeel, gaugeInfoToe, gaugeInfoFixed, placedTargets);
 
         // Drop targets that can't be searched for reliably: a repeat
         // multiple of 0 would divide-by-zero in the rounding step, and a
