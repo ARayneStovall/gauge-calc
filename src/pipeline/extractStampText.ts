@@ -15,6 +15,7 @@ import { buildShapingTargets } from "./shaping.js";
 import { buildHeelTargets, buildToeTargets } from "./sockTargets.js";
 import { alignSections } from "./alignSections.js";
 import { findRepeatSteps } from "./repeatSteps.js";
+import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import { settleLinks, settleSplits } from "../rules/links.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
@@ -326,12 +327,12 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
 
     // A count, its repeats and their total that no longer add up: stamped
     // again with the numbers that make them, until they all do.
+    const skip = new Set(sectionList.flatMap((s: WorkingSection, i: number) => s.heel_turns?.length || /\b(?:heel|toe|gusset)\b/i.test(s.name ?? "") ? [i] : []));
+    // A number left as printed (see loneTotals.ts) can still be worked out
+    // here: it was left because nothing settled it, not because it clashes.
+    // A step holds exactly in every size, so a misprint is never in one.
+    const steps = findRepeatSteps(matchContext, new Map(fullRanges), skip);
     if (stepPass < MOST_STEP_PASSES) {
-        const skip = new Set(sectionList.flatMap((s: WorkingSection, i: number) => s.heel_turns?.length || /\b(?:heel|toe|gusset)\b/i.test(s.name ?? "") ? [i] : []));
-        // A number left as printed (see loneTotals.ts) can still be worked out
-        // here: it was left because nothing settled it, not because it clashes.
-        // A step holds exactly in every size, so a misprint is never in one.
-        const steps = findRepeatSteps(matchContext, new Map(fullRanges), skip);
         const stamped = new Map(stamps.map(stamp => [stamp.numberOffset, Number(stamp.rescaledNumber)]));
         // Part lists' numbers are set by the lists, not by a step. A list read
         // from its size lists alone (see isFree()) only once it was split: one
@@ -360,23 +361,29 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const patternGauge = { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) };
     const knitterGauge = { sts: knitterGaugeSts, rows: knitterGaugeRow };
     const stampedOffsets = new Set(stamps.map(stamp => stamp.numberOffset));
+    const pageOf = (offset: number) => pageTextInfoArrays.findLastIndex(items => items.some(item => item.offset >= 0 && item.offset <= offset)) + 1;
     const onPage = (numbers: ReturnType<typeof findUnlistedMissedNumbers>) => numbers.map(number => {
         const section = sectionList[fullRanges.find(([, range]) => range.start >= 0 && number.offset >= range.start && number.offset < range.end)?.[0] ?? -1];
         return {
             ...number,
             suggestion: keepSuggestion(number, section),
-            page: pageTextInfoArrays.findLastIndex(items => items.some(item => item.offset >= 0 && item.offset <= number.offset)) + 1,
+            page: pageOf(number.offset),
             sectionName: section?.name ?? ""
         };
     });
     const missed = findMissedNumbers(matchContext, stampedOffsets, patternGauge, knitterGauge, isKept);
     const manualReview = onPage(findUnlistedMissedNumbers(matchContext, stampedOffsets, patternGauge, knitterGauge, isKept));
     const words = wordsAround(matchContext);
+    const links = pageLinks(steps, aligned.splits, aligned.partRuns, offset => Number(numberAt(patternText, offset)));
+    const unbalanced = unbalancedTotals(links, new Map(stamps.map(stamp => [stamp.numberOffset, Number(stamp.rescaledNumber)]))).map(({ offset, was, now, parts }) => {
+        const { text, textIndex } = words(offset, String(was));
+        return { page: pageOf(offset), words: text, at: textIndex, was: String(was), now: String(now), parts };
+    });
     const changes = [...new Map(stamps.map(stamp => [stamp.numberOffset, stamp])).values()]
         .sort((a, b) => a.numberOffset - b.numberOffset)
         .map(({ sectionName, page, originalNumber, rescaledNumber, numberOffset }) => {
             const { text, textIndex } = words(numberOffset, originalNumber);
             return { section: sectionName, page, was: originalNumber, now: String(rescaledNumber), words: text, at: textIndex };
         });
-    return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes, missed: missed === null ? null : onPage(missed), manualReview, changes };
+    return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes, missed: missed === null ? null : onPage(missed), manualReview, changes, unbalanced };
 }

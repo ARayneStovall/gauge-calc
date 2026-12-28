@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { byPart, capitalize, partName, snippet, twoColumns, type MissedChange, type PatternChange, type PatternResults } from './resultsText';
+import { byPart, capitalize, partName, snippet, twoColumns, type MissedChange, type PatternChange, type PatternResults, type UnbalancedTotal } from './resultsText';
 import { FEEDBACK_FORM, feedbackLink } from './feedback';
 
 // What the knitter asked for, shown at the top of either screen.
@@ -195,6 +195,45 @@ function ManualReviewPanel({ numbers }: { numbers: MissedChange[] }) {
   );
 }
 
+// Totals that came out different from the numbers they're made of. Only the
+// ones we know how to check, so this can't promise that the rest add up.
+function UnbalancedPanel({ totals }: { totals: UnbalancedTotal[] }) {
+  if (!totals.length) return null;
+  return (
+    <section className="panel panel-alert">
+      <h2>{totals.length === 1 ? 'One total doesn’t add up' : `${countWord(totals.length)} totals don’t add up`}</h2>
+      <p>The numbers around {totals.length === 1 ? 'this total' : 'these totals'} no longer agree at your gauge. Check them before you knit.</p>
+      <div className="part">
+        <table aria-label="Totals that don’t add up">
+          <thead>
+            <tr>
+              <th scope="col" className="where">Where</th>
+              <th scope="col" className="number">Pattern</th>
+              <th scope="col" className="number">Yours</th>
+              <th scope="col" className="number">Parts make</th>
+              <th scope="col" className="number">Page</th>
+            </tr>
+          </thead>
+          <tbody>
+            {totals.map((total, index) => {
+              const { before, number, after } = snippet(total);
+              return (
+                <tr key={index}>
+                  <th scope="row" className="where">{before}{number && <mark>{number}</mark>}{after}</th>
+                  <td className="number">{total.was}</td>
+                  <td className="number"><strong className="new">{total.now}</strong></td>
+                  <td className="number">{total.parts}</td>
+                  <td className="number">{total.page}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export function ReadyScreen({ recalculation, results, download }: {
   recalculation: Recalculation;
   results: PatternResults;
@@ -219,6 +258,9 @@ export function ReadyScreen({ recalculation, results, download }: {
   }
   if (notes.length) lede += ` ${notesWord}, so read the ${notes.length === 1 ? 'note' : 'notes'} before you start.`;
 
+  const unbalanced = results.unbalanced ?? [];
+  if (unbalanced.length) lede += ` ${unbalanced.length === 1 ? 'One total doesn’t' : `${countWord(unbalanced.length)} totals don’t`} add up, so check ${unbalanced.length === 1 ? 'it' : 'them'} too.`;
+
   const sameSummary = sameCount ? ` ${countWord(sameCount)} ${sameCount === 1 ? 'comes' : 'come'} out the same at your gauge.` : '';
 
   return (
@@ -234,6 +276,7 @@ export function ReadyScreen({ recalculation, results, download }: {
         </>
       }
     >
+      <UnbalancedPanel totals={unbalanced} />
       <MissedPanel missed={results.missed} parts={results.missedParts} hasPdf />
       <ManualReviewPanel numbers={manualReview} />
 
@@ -257,6 +300,7 @@ export function ReadyScreen({ recalculation, results, download }: {
           <div className="updated-intro">
             <h2>Updated in your PDF</h2>
             <p><span className="screen-only">New numbers are printed in red over the old ones.</span><span className="print-only">New numbers are bold and underlined.</span>{sameSummary}</p>
+            <p>We can only check some of a pattern’s totals, so count your stitches against them as you knit.</p>
           </div>
           <div className="columns">
             {[left, right].filter(column => column.length).map((column, index) => (

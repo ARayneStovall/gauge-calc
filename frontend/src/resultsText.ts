@@ -22,6 +22,17 @@ export interface MissedChange {
   suggestion: number | null;
 }
 
+// A total that no longer adds up: the PDF shows `now`, but the numbers it's
+// made of add up to `parts`.
+export interface UnbalancedTotal {
+  page: number;
+  words: string;
+  at: number;
+  was: string;
+  now: string;
+  parts: number;
+}
+
 export interface PatternResults {
   changes: PatternChange[];
   notes: Array<{ page: number; text: string }>;
@@ -31,6 +42,8 @@ export interface PatternResults {
   missed?: MissedChange[];
   // Likely count-like numbers outside size lists, shown for manual checking.
   manualReview?: MissedChange[];
+  // Missing from a server older than the page.
+  unbalanced?: UnbalancedTotal[];
 }
 
 // Section names come as the pattern prints them: "collar", "RIBBING".

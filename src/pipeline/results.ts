@@ -25,6 +25,8 @@ export interface StampedNote {
 }
 
 export interface StampedPattern {
+    // Totals the stamped page no longer keeps (see pageCheck.ts).
+    unbalanced: UnbalancedTotal[];
     pdfBytes: Uint8Array;
     stamps: StampDiagnostic[];
     notes: StampedNote[];
@@ -62,6 +64,17 @@ export interface MissedChange {
     suggestion: number | null;
 }
 
+// A total that no longer adds up on the stamped page: `now` is what's printed
+// there, and `parts` what the numbers it's made of add up to.
+export interface UnbalancedTotal {
+    page: number;
+    words: string;
+    at: number;
+    was: string;
+    now: string;
+    parts: number;
+}
+
 // What the results page shows. `missedParts` are the sections with numbers
 // still at the pattern's gauge, and `missed` the numbers themselves, in the
 // pattern's order.
@@ -73,9 +86,11 @@ export interface PatternResults {
     // Not stored in run records; these broad scan results can include false
     // positives and are shown only so the knitter can check them.
     manualReview?: MissedChange[];
+    // Not stored in run records.
+    unbalanced?: UnbalancedTotal[];
 }
 
-export function describeResults({ changes, notes, missed, manualReview = [] }: Pick<StampedPattern, "changes" | "notes" | "missed" | "manualReview">): PatternResults {
+export function describeResults({ changes, notes, missed, manualReview = [], unbalanced = [] }: Pick<StampedPattern, "changes" | "notes" | "missed" | "manualReview"> & Partial<Pick<StampedPattern, "unbalanced">>): PatternResults {
     const inOrder = [...(missed ?? [])].sort((a, b) => a.offset - b.offset);
     const toMissedChange = ({ sectionName, page, original, text, textIndex, suggestion }: MissedOnPage) =>
         ({ section: sectionName, page, was: original, words: text, at: textIndex, suggestion });
@@ -84,7 +99,8 @@ export function describeResults({ changes, notes, missed, manualReview = [] }: P
         notes: notes.map(({ page, text }) => ({ page, text })),
         missedParts: [...new Set(inOrder.map(({ sectionName }) => sectionName || "Other parts"))],
         missed: inOrder.map(toMissedChange),
-        manualReview: [...manualReview].sort((a, b) => a.offset - b.offset).map(toMissedChange)
+        manualReview: [...manualReview].sort((a, b) => a.offset - b.offset).map(toMissedChange),
+        unbalanced
     };
 }
 
