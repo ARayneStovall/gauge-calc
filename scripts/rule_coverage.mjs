@@ -38,7 +38,6 @@ const STAGES = {
     underarm: { "rules/underarm.js": { alignUnderarms: () => ({ placed: [], taken: [], shared: [] }), underarmEndMultiples: () => new Map() } },
     shaping: { "pipeline/shaping.js": { alignShaping: sectionsAsTheyAre, alignShapingEnds: sections => ({ sections, notes: [] }) } },
     sockTargets: { "pipeline/sockTargets.js": { alignSock: sectionsAsTheyAre, buildHeelTargets: none, buildToeTargets: none } },
-    ribbedEdges: { "pipeline/ribbedEdges.js": { alignRibbedEdges: sectionsAsTheyAre } },
 };
 
 // ---- one pattern, in its own process so that memory doesn't build up ----

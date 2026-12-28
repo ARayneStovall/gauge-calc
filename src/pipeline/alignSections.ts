@@ -10,7 +10,6 @@ import { claimRanges, claimSizeLists, isClaimed } from "../rules/matchRules.js";
 import { checkRowMultiple } from "../rules/rowRepeats.js";
 import { findSplits } from "../rules/countRuns.js";
 import { splitMultiple, type SplitLink } from "../rules/links.js";
-import { alignRibbedEdges } from "./ribbedEdges.js";
 import { alignShaping, alignShapingEnds, fitSectionShaping } from "./shaping.js";
 import { alignSock } from "./sockTargets.js";
 import { alignLoneTotals } from "./loneTotals.js";
@@ -113,7 +112,7 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
     };
     const sock = alignSock(sections, ranges, context).map(onSplitTotals);
     // A yoke the underarms split in equal parts ends on a count that splits so.
-    const shaped = alignShapingEnds(alignRibbedEdges(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context), pattern, knitter, ranges, context, underarmEndMultiples(context, sock, ranges, notParts));
+    const shaped = alignShapingEnds(alignShaping(sock, pattern.sts, knitter.sts, ranges, context), pattern, knitter, ranges, context, underarmEndMultiples(context, sock, ranges, notParts));
     const sectionList = shaped.sections;
     // How a total is split between the yoke's parts, and the parts' later mentions.
     // The underarms where the sleeves are split off, and the sleeves' held

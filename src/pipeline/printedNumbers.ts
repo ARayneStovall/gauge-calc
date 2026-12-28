@@ -55,9 +55,6 @@ export function printedNumbers(type: string, range: Range | undefined, context: 
         .map(m => Number(m[0]));
 }
 
-// "Knit 3 (3) 4 (4), CO 10 (11) 12 (14) Sts, Knit 28 (34) 40 (44), CO ...", and
-// the later "Knit 25 (29) 34 (38), CO 4" for a hole every size makes the same.
-export const SIZE_LIST = String.raw`(\d+(?:[\s,()]+\d+)+\)?)`;
 // Numbers are found on the page by value, so two that print the same but
 // rescale differently can't be told apart. Null if there are any.
 export function uniquePairs(pairs: Array<[number, number]>): Array<[number, number]> | null {

@@ -17,7 +17,6 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `sectionRanges.ts`: where each section's text starts and ends.
 - `shaping.ts`: periodic shaping in each section, fitted to the new gauge, with its end carried into the sections worked on the same count.
 - `sockTargets.ts`: heel flaps, heel turns, gussets and toes.
-- `ribbedEdges.ts`: ribbing worked over the first and last stitches of a round and bound off, and the flat piece decreased from what's left.
 - `printedNumbers.ts`: small helpers the stages share for finding a number where the pattern prints it.
 - `loneTotals.ts`: a total built from a start and some repeats, when nothing else works it out. The pattern's own size lists show how they're related (total = start + a number + a number x repeats, the same in every size), so the start and repeats follow the gauge and the total lands where they take it. If no relation holds in every size, the total is left as printed and listed as missed.
 - `repeatSteps.ts`: a start, the repeats that change it and the total they make ("Cast on 72 (80) sts ... a total of 18 (20) times ... 396 (440) sts"), worked out together by the same size-list relation, so the repeat count follows its total.

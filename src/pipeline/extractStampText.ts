@@ -9,7 +9,6 @@ import { type StampLayout, characterEdges, fallbackWidth, layoutStamp, placeInMa
 import { findItemStamps, stampedText } from "./itemStamps.js";
 import { InsufficientPatternTextError, MIN_PATTERN_TEXT_LENGTH, NO_TEXT_MESSAGE, buildMatchContext, prepareParse, prompting } from "./parse.js";
 import { type TextItemInfo, extractPatternText, findWordItems } from "./pdfText.js";
-import { fixedTarget } from "./printedNumbers.js";
 import type { StampDiagnostic, StampedNote, StampedPattern } from "./results.js";
 import { computeSectionRanges } from "./sectionRanges.js";
 import { buildShapingTargets } from "./shaping.js";
@@ -122,15 +121,12 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const gaugeInfoToe = sectionList.flatMap((_: WorkingSection, index: number) =>
             buildToeTargets(sectionList, index, { sts: Number(stsCnt || 0), rows: Number(rowCnt || 0) }, { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) }, rangeByIndex, matchContext)
         );
-        const gaugeInfoFixed = sectionList.flatMap((s: WorkingSection, index: number) =>
-            (s.fixed_counts ?? []).map(([from, to, type]: [number, number, string]) => fixedTarget(sectionList, index, from, to, type))
-        );
         const gaugeInfoArray = [...gaugeInfoSts, ...gaugeInfoRows, ...gaugeInfoShaping]
             .filter((entry: Target) => !sectionList[entry.sectionIndex]?.heel_turns?.length && !gaugeInfoHeel.some((heel: Target) => heel.sectionIndex === entry.sectionIndex && heel.type.startsWith("heel_")))
             // A toe replaces its section's stitch count, and its shaping if the
             // toe's repeats were worked out.
             .filter((entry: Target) => entry.type === "rows" || !gaugeInfoToe.some((toe: Target) => toe.sectionIndex === entry.sectionIndex && (entry.type === "stitches" || toe.type === "heel_repeat")))
-            .concat(gaugeInfoHeel, gaugeInfoToe, gaugeInfoFixed, placedTargets);
+            .concat(gaugeInfoHeel, gaugeInfoToe, placedTargets);
 
         // Drop targets that can't be searched for reliably: a repeat
         // multiple of 0 would divide-by-zero in the rounding step, and a
