@@ -22,6 +22,8 @@
 // it, and that appear once. "words@2" is the second place they appear. A link
 // for only some sizes gives them, counting from 1: "sizes": "5-9". A pattern
 // whose sizes the app can't read gives "size": { "position": 3, "of": 3 }.
+// "=words" is one number for every size, for a number printed in a list that
+// isn't a size list, like marker positions "(15, 27, 49, 61)".
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,7 +53,7 @@ function sizeRange(sizes, of) {
 // (null where the pattern prints a dash). A plain number is the same in all.
 function locate(context, name, range, { position, of }) {
     const { patternText: text, slots } = context;
-    const [, words, nth] = /^(.*?)(?:@(\d+))?$/.exec(name);
+    const [, plain, words, nth] = /^(=?)(.*?)(?:@(\d+))?$/.exec(name);
     const digits = /\d+$/.exec(words);
     if (!digits) throw new Error(`"${name}" should end with a number`);
     const places = [];
@@ -60,7 +62,7 @@ function locate(context, name, range, { position, of }) {
     }
     if (nth ? places.length < nth : places.length !== 1) throw new Error(`"${name}" is in the text ${places.length} times`);
     const offset = places[(nth ?? 1) - 1] + digits.index;
-    const slot = slots.get(offset);
+    const slot = plain ? undefined : slots.get(offset);
     if (!slot) return { at: () => Number(digits[0]), value: Number(digits[0]), own: offset };
     // A list for only some of the sizes starts at the first of them.
     const skipped = slot.length === of ? 0 : range.first - 1;
