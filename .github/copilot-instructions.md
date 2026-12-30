@@ -1,7 +1,7 @@
-# gaugeCalc: notes for GitHub Copilot
+# Regauge: notes for GitHub Copilot
 
 ## What it is
-- gaugeCalc takes a knitting pattern PDF and the knitter's gauge (sts and rows per 4 in / 10 cm) and returns the same PDF with the numbers recalculated, stamped in red over the old ones. A results page lists what changed and which size-list numbers were left at the pattern's gauge ("missed").
+- Regauge takes a knitting pattern PDF and the knitter's gauge (sts and rows per 4 in / 10 cm) and returns the same PDF with the numbers recalculated, stamped in red over the old ones. A results page lists what changed and which size-list numbers were left at the pattern's gauge ("missed").
 - Frontend on Vercel, backend on Render (free tier).
 - Backend: Node 24 (`.node-version`), TypeScript, Express 5, pdfjs-dist (reading), pdf-lib (stamping), `@google/genai` with Zod structured output. Model `gemini-3.5-flash-lite` at temperature 0, free tier. Claude is an alternative parser (`LLM_PROVIDER=claude`).
 - Frontend: React + TypeScript + Vite in `frontend/`, linted with oxlint.

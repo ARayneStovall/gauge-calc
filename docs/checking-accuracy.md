@@ -1,6 +1,6 @@
-# Checking gaugeCalc's accuracy
+# Checking Regauge's accuracy
 
-This guide is for anyone who wants to check how accurate gaugeCalc is, on knitting patterns of their own choosing. You don't need to knit: each check comes down to finding a number in a PDF and doing some arithmetic.
+This guide is for anyone who wants to check how accurate Regauge is, on knitting patterns of their own choosing. You don't need to knit: each check comes down to finding a number in a PDF and doing some arithmetic.
 
 You'll build two kinds of hand-checked key for each pattern, then score the app against them:
 

@@ -1,4 +1,4 @@
-# Developing gaugeCalc
+# Developing Regauge
 
 How the code is laid out, and how to test it and measure its accuracy. For what the app does and how to run it, see the [README](../README.md).
 
