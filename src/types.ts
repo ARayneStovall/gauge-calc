@@ -107,8 +107,6 @@ export interface WorkingSection extends Optional<Omit<ParsedSection, "shaping_ph
     // Per shaping phase: how the page gives the spacing, and where.
     shaping_wording?: Array<"every" | "plain" | null> | undefined;
     shaping_offsets?: ShapingOffsets[] | undefined;
-    // Numbers already worked out, as [printed, new, target type].
-    fixed_counts?: Array<[number, number, string]> | undefined;
 }
 
 // The few fields partCounts.ts and underarm.ts read, all optional so their

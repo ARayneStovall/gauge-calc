@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { findRepeatSteps, fixRepeatSteps } from "./repeatSteps.js";
+import { findRepeatSteps } from "./repeatSteps.js";
+import { settleLinks, type StepsLink } from "../rules/links.js";
 import { stampPattern } from "./extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 import { canSplitTo, type Run } from "../rules/partCounts.js";
@@ -16,13 +17,15 @@ function read(text: string) {
 
 // A sample pattern's yoke: 8 stitches a repeat.
 const YOKE = "YOKE A total of 296 (304, 312, 320, 328) sts. Round 1: *knit to 1 st before marker, m1L, k1, m1R*, repeat 4 times. Round 2: Knit. Work round 1-2 a total of 7 (7, 8, 8, 9) times = 352 (360, 376, 384, 400) sts.";
-const pattern = { sts: 24, rows: 32 }, knitter = { sts: 30, rows: 32 };
+// 30 sts against the pattern's 24.
+const settle = (steps: StepsLink[], stamped: Map<number, number>, locked?: Set<number>, canReach?: (offset: number, total: number) => boolean) =>
+    settleLinks(steps, { stamped, fixes: new Map(), ratio: 30 / 24, ...locked && { locked }, ...canReach && { canReach } });
 
 test("a step is a count, repeats and a total that add up the same way in every size", () => {
     const { steps, at } = read(YOKE);
     assert.equal(steps.length, 1);
     const [step] = steps;
-    assert.deepEqual([step!.start.own, step!.repeats!.own, step!.total.own, step!.perRepeat, step!.k], [at("328)"), at("9)"), at("400)"), 8, 0]);
+    assert.deepEqual([step!.start.offset, step!.times!.offset, step!.end.offset, step!.perTime, step!.fixed], [at("328)"), at("9)"), at("400)"), 8, 0]);
 });
 
 test("not a step: repeats of short rows, plain rows, or a total off by more than two repeats", () => {
@@ -33,54 +36,54 @@ test("not a step: repeats of short rows, plain rows, or a total off by more than
 });
 
 test("with the start and total stamped, the repeats are what takes one to the other", () => {
-    const { context, steps, at } = read(YOKE);
+    const { steps, at } = read(YOKE);
     // 410 + 8 x 11 is 498; 500 can't be reached, so the total moves to it.
-    const fixes = fixRepeatSteps(context, steps, new Map([[at("328)"), 410], [at("400)"), 500]]), new Map(), pattern, knitter);
+    const fixes = settle(steps, new Map([[at("328)"), 410], [at("400)"), 500]]));
     assert.deepEqual([...fixes], [[at("9)"), 11], [at("400)"), 498]]);
     // Not to a total its parts can't add up to: the next nearest.
-    const odd = fixRepeatSteps(context, steps, new Map([[at("328)"), 410], [at("400)"), 500]]), new Map(), pattern, knitter, new Set(), (_, total) => total !== 498);
+    const odd = settle(steps, new Map([[at("328)"), 410], [at("400)"), 500]]), new Set(), (_, total) => total !== 498);
     assert.deepEqual([...odd], [[at("9)"), 12], [at("400)"), 506]]);
     // Already adding up: nothing to do.
-    assert.equal(fixRepeatSteps(context, steps, new Map([[at("328)"), 410], [at("9)"), 11], [at("400)"), 498]]), new Map(), pattern, knitter).size, 0);
+    assert.equal(settle(steps, new Map([[at("328)"), 410], [at("9)"), 11], [at("400)"), 498]])).size, 0);
 });
 
 test("with the repeats and total stamped, the start is worked back from them", () => {
     // A sample pattern's fronts: "45 sts ... Repeat Rows 1-4, 7 more times ... 53 sts", one more stitch than repeats.
     const text = "FRONT 37 (41, 43, 48, 45) sts. Row 1 (RS): K3, M1L, K across. Row 2: P across. Repeat Rows 1-4, 6 (6, 6, 7, 7) more times, for a total of 28 (28, 28, 32, 32) rows. 44 (48, 50, 56, 53) sts.";
-    const { context, steps, at } = read(text);
-    const fixes = fixRepeatSteps(context, steps, new Map([[at("7) more"), 8], [at("53)"), 59]]), new Map(), pattern, knitter);
+    const { steps, at } = read(text);
+    const fixes = settle(steps, new Map([[at("7) more"), 8], [at("53)"), 59]]));
     assert.deepEqual([...fixes], [[at("45)"), 50]]);
 });
 
 test("with only the start stamped, the repeats take the total near its gauge's count", () => {
-    const { context, steps, at } = read(YOKE);
+    const { steps, at } = read(YOKE);
     // 400 at 30 for 24 is 500: 410 + 8 x 11 = 498 is the nearest.
-    assert.deepEqual([...fixRepeatSteps(context, steps, new Map([[at("328)"), 410]]), new Map(), pattern, knitter)], [[at("9)"), 11], [at("400)"), 498]]);
+    assert.deepEqual([...settle(steps, new Map([[at("328)"), 410]]))], [[at("9)"), 11], [at("400)"), 498]]);
     // With nothing stamped, it adds up as printed.
-    assert.equal(fixRepeatSteps(context, steps, new Map(), new Map(), pattern, knitter).size, 0);
+    assert.equal(settle(steps, new Map()).size, 0);
 });
 
 test("a part of a part list isn't moved: only repeats that make it exactly", () => {
-    const { context, steps, at } = read(YOKE);
+    const { steps, at } = read(YOKE);
     const stamped = new Map([[at("328)"), 410], [at("400)"), 500]]);
-    assert.equal(fixRepeatSteps(context, steps, stamped, new Map(), pattern, knitter, new Set([at("400)")])).size, 0);
+    assert.equal(settle(steps, stamped, new Set([at("400)")])).size, 0);
     // 410 + 8 x 11 = 498 exactly.
-    assert.deepEqual([...fixRepeatSteps(context, steps, new Map([[at("328)"), 410], [at("400)"), 498]]), new Map(), pattern, knitter, new Set([at("400)")]))], [[at("9)"), 11]]);
+    assert.deepEqual([...settle(steps, new Map([[at("328)"), 410], [at("400)"), 498]]), new Set([at("400)")]))], [[at("9)"), 11]]);
 });
 
 test("a total a fixed number more than the one before it follows it", () => {
     // A sample pattern: 8 increases and 4 cast-on stitches after the 396.
     const text = "YOKE There are now 372 (372, 392, 392, 396) sts on the needle. Row 1: *knit to marker, M1R, k1, M1L*, cast on 4 new sts. There are now a total of 384 (384, 404, 404, 408) sts on the needles.";
-    const { context, steps, at } = read(text);
-    assert.deepEqual(steps.map(s => [s.repeats, s.k]), [[null, 12]]);
-    assert.deepEqual([...fixRepeatSteps(context, steps, new Map([[at("396)"), 432]]), new Map(), pattern, knitter)], [[at("408)"), 444]]);
+    const { steps, at } = read(text);
+    assert.deepEqual(steps.map(s => [s.times, s.fixed]), [[null, 12]]);
+    assert.deepEqual([...settle(steps, new Map([[at("396)"), 432]]))], [[at("408)"), 444]]);
     // Not without shaping or a cast-on between: they may be different pieces.
     assert.equal(read(text.replace("*knit to marker, M1R, k1, M1L*, cast on 4 new sts", "knit")).steps.length, 0);
 });
 
 test("a total after '=' is a total too", () => {
     const text = "YOKE There are now 372 (372, 392, 392, 396) sts on the needle. Row 1: *knit to marker, M1R, k1, M1L*, cast on 4 new sts = 384 (384, 404, 404, 408) sts.";
-    assert.deepEqual(read(text).steps.map(s => [s.repeats, s.k]), [[null, 12]]);
+    assert.deepEqual(read(text).steps.map(s => [s.times, s.fixed]), [[null, 12]]);
 });
 
 test("a fixed step holds in as many sizes as a relation needs, counting only the sizes with both counts", () => {
@@ -91,18 +94,18 @@ test("a fixed step holds in as many sizes as a relation needs, counting only the
 
 test("a start isn't worked back to a count its part list can't be split to", () => {
     const text = "FRONT 37 (41, 43, 48, 45) sts. Row 1 (RS): K3, M1L, K across. Row 2: P across. Repeat Rows 1-4, 6 (6, 6, 7, 7) more times, for a total of 28 (28, 28, 32, 32) rows. 44 (48, 50, 56, 53) sts.";
-    const { context, steps, at } = read(text);
+    const { steps, at } = read(text);
     const stamped = new Map([[at("7) more"), 8], [at("53)"), 59]]);
-    assert.equal(fixRepeatSteps(context, steps, stamped, new Map(), pattern, knitter, new Set(), (offset, total) => !(offset === at("45)") && total === 50)).size, 0);
+    assert.equal(settle(steps, stamped, new Set(), (offset, total) => !(offset === at("45)") && total === 50)).size, 0);
 });
 
 test("a start that's another step's total isn't worked back: that step has settled it", () => {
     // 372 + 12 = 384, 384 + 12 = 396: the 384 ends one and starts the other.
     const text = "YOKE There are now 372 (372, 392, 392, 396) sts. Row 1: *knit to marker, M1R, k1, M1L*, cast on 4 new sts. There are now a total of 384 (384, 404, 404, 408) sts. Row 2: *knit to marker, M1R, k1, M1L*, cast on 4 new sts. There are now a total of 396 (396, 416, 416, 420) sts.";
-    const { context, steps, at } = read(text);
+    const { steps, at } = read(text);
     assert.equal(steps.length, 2);
     // Only the last total stamped: the 408 isn't moved to 444 - 12.
-    assert.equal(fixRepeatSteps(context, steps, new Map([[at("420)"), 444]]), new Map(), pattern, knitter).size, 0);
+    assert.equal(settle(steps, new Map([[at("420)"), 444]])).size, 0);
 });
 
 test("whether a part list can be split to a total, with a part a later section was given held", () => {
@@ -173,4 +176,13 @@ test("a section a part list's total is the count of has the count the total move
     // Both 400s are 498, not the 500 the gauge alone gives.
     assert.equal(drawn.filter(d => d === "400>498").length, 2, `${drawn}`);
     assert.ok(!drawn.includes("400>500"), `${drawn}`);
+});
+
+test("a total a fixed number more than the last, opening with a bracket or set aside on hold", () => {
+    const before = "Pick up (22) 25 (30) 34 (35) sts. Increase (5) 5 (6) 6 (6) times = (27) 30 (36) 40 (41) sts. Cast on 2 sts. ";
+    for (const after of ["= (29) 32 (38) 42 (43) sts.", "Place the (29) 32 (38) 42 (43) sts on hold."]) {
+        const { steps, at } = read(before + after);
+        const fixed = steps.filter(step => !step.times);
+        assert.deepEqual(fixed.map(step => [step.start.offset, step.end.offset, step.fixed]), [[at("41)"), at("43)"), 2]]);
+    }
 });

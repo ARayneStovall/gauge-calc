@@ -1,22 +1,23 @@
 import type { ParseInput, PlacedTarget, Target, WorkingSection } from "../types.js";
 import type { TextItem, TextMarkedContent } from "pdfjs-dist/types/src/display/api.js";
-import { numberAt, toNumberWordLike } from "../rules/numberWords.js";
+import { numberAt, toNumberWordLike, readNumber } from "../rules/numberWords.js";
 import { canSplitTo, isFree, isRunTotal } from "../rules/partCounts.js";
 import { findMissedNumbers, findUnlistedMissedNumbers, keepSuggestion, wordsAround } from "../rules/missedNumbers.js";
-import { buildArmHoleTargets } from "../rules/techniques/openings.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { type MatchContext } from "../rules/matchRules.js";
 import { type StampLayout, characterEdges, fallbackWidth, layoutStamp, placeInMargin, placeNote, readGlyphs, spacesDrawn } from "./stampLayout.js";
 import { findItemStamps, stampedText } from "./itemStamps.js";
 import { InsufficientPatternTextError, MIN_PATTERN_TEXT_LENGTH, NO_TEXT_MESSAGE, buildMatchContext, prepareParse, prompting } from "./parse.js";
 import { type TextItemInfo, extractPatternText, findWordItems } from "./pdfText.js";
-import { fixedTarget } from "./printedNumbers.js";
 import type { StampDiagnostic, StampedNote, StampedPattern } from "./results.js";
 import { computeSectionRanges } from "./sectionRanges.js";
 import { buildShapingTargets } from "./shaping.js";
 import { buildHeelTargets, buildToeTargets } from "./sockTargets.js";
 import { alignSections } from "./alignSections.js";
-import { findRepeatSteps, fixRepeatSteps } from "./repeatSteps.js";
+import { findRepeatSteps } from "./repeatSteps.js";
+import { pageLinks, unbalancedTotals } from "./pageCheck.js";
+import { settleLinks, settleSplits } from "../rules/links.js";
+import { settleTotalledRepeats } from "../rules/rowRepeats.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
 export { describeResults } from "./results.js";
@@ -68,11 +69,11 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     // alignSections cuts some ranges short, and a missed number still needs its section.
     const fullRanges = [...rangeByIndex];
     const aligned = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
-    const { sectionList, extraLetters, notes, settled, leftAsPrinted } = aligned;
+    const { sectionList, notes, settled, leftAsPrinted } = aligned;
     const sectionIndexAt = (offset: number) => fullRanges.find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
     const fixTargets: PlacedTarget[] = [...stepFixes].map(([offset, to]) => {
         const index = sectionIndexAt(offset) ?? -1;
-        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: Number(numberAt(patternText, offset)), repeatMultiple: 1, sectionName: sectionList[index]?.name || "yoke", sectionIndex: index, type: "placed", precomputedRescaled: to, offset, canBeZero: true, first: true };
+        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: readNumber(numberAt(patternText, offset) ?? ""), repeatMultiple: 1, sectionName: sectionList[index]?.name || "yoke", sectionIndex: index, type: "placed", precomputedRescaled: to, offset, canBeZero: true, first: true };
     });
     const placedTargets = [...fixTargets, ...aligned.placedTargets.filter(target => !stepFixes.has(target.offset))];
 
@@ -122,18 +123,12 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const gaugeInfoToe = sectionList.flatMap((_: WorkingSection, index: number) =>
             buildToeTargets(sectionList, index, { sts: Number(stsCnt || 0), rows: Number(rowCnt || 0) }, { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) }, rangeByIndex, matchContext)
         );
-        const gaugeInfoArmHoles = sectionList.flatMap((_: WorkingSection, index: number) =>
-            buildArmHoleTargets(sectionList, index, Number(stsCnt || 0), Number(knitterGaugeSts || 0), rangeByIndex, matchContext)
-        );
-        const gaugeInfoFixed = sectionList.flatMap((s: WorkingSection, index: number) =>
-            (s.fixed_counts ?? []).map(([from, to, type]: [number, number, string]) => fixedTarget(sectionList, index, from, to, type))
-        );
         const gaugeInfoArray = [...gaugeInfoSts, ...gaugeInfoRows, ...gaugeInfoShaping]
             .filter((entry: Target) => !sectionList[entry.sectionIndex]?.heel_turns?.length && !gaugeInfoHeel.some((heel: Target) => heel.sectionIndex === entry.sectionIndex && heel.type.startsWith("heel_")))
             // A toe replaces its section's stitch count, and its shaping if the
             // toe's repeats were worked out.
             .filter((entry: Target) => entry.type === "rows" || !gaugeInfoToe.some((toe: Target) => toe.sectionIndex === entry.sectionIndex && (entry.type === "stitches" || toe.type === "heel_repeat")))
-            .concat(gaugeInfoHeel, gaugeInfoToe, gaugeInfoArmHoles, gaugeInfoFixed, placedTargets);
+            .concat(gaugeInfoHeel, gaugeInfoToe, placedTargets);
 
         // Drop targets that can't be searched for reliably: a repeat
         // multiple of 0 would divide-by-zero in the rounding step, and a
@@ -219,7 +214,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
                 const originalNumberText = String(target.numStsPtrn);
                 if (substringIndex + originalNumberText.length > str.length) {
                     // Placed numbers split over items are drawn below.
-                    if (placedOffsets.has(target.offset) || aligned.splitOffsets.includes(target.offset!)) continue;
+                    if (placedOffsets.has(target.offset)) continue;
                     const measured = measureWord(itemInfo.offset + substringIndex, originalNumberText.length);
                     if (!measured) continue;
                     const { str: words, edges, fontSize, from, start, x, y } = measured;
@@ -291,9 +286,10 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
                 numberOffset: offset
             });
         }
+
         // The "s" of "times" is covered, with nothing in its place.
-        for (const offset of extraLetters) {
-            const measured = measureWord(offset, 1);
+        for (const { times, extraS } of aligned.repeats) {
+            const measured = extraS !== undefined && stepFixes.get(times.offset) === 1 ? measureWord(extraS, 1) : null;
             if (!measured) continue;
             const { str, edges, fontSize, from, x, y } = measured;
             candidates.push({ layout: layoutStamp(str, from, from + 1, edges, x, y, fontSize, 0), baselineY: y, stsRescaled: "" });
@@ -340,20 +336,31 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
 
     // A count, its repeats and their total that no longer add up: stamped
     // again with the numbers that make them, until they all do.
+    const skip = new Set(sectionList.flatMap((s: WorkingSection, i: number) => s.heel_turns?.length || /\b(?:heel|toe|gusset)\b/i.test(s.name ?? "") ? [i] : []));
+    // A number left as printed (see loneTotals.ts) can still be worked out
+    // here: it was left because nothing settled it, not because it clashes.
+    // A step holds exactly in every size, so a misprint is never in one.
+    const steps = findRepeatSteps(matchContext, new Map(fullRanges), skip);
     if (stepPass < MOST_STEP_PASSES) {
-        const skip = new Set(sectionList.flatMap((s: WorkingSection, i: number) => s.heel_turns?.length || /\b(?:heel|toe|gusset)\b/i.test(s.name ?? "") ? [i] : []));
-        // A number left as printed (see loneTotals.ts) can still be worked out
-        // here: it was left because nothing settled it, not because it clashes.
-        // A step holds exactly in every size, so a misprint is never in one.
-        const steps = findRepeatSteps(matchContext, new Map(fullRanges), skip);
         const stamped = new Map(stamps.map(stamp => [stamp.numberOffset, Number(stamp.rescaledNumber)]));
         // Part lists' numbers are set by the lists, not by a step. A list read
         // from its size lists alone (see isFree()) only once it was split: one
         // that couldn't be is left as printed, and holds nothing in place.
-        const fixes = fixRepeatSteps(matchContext, steps, stamped, stepFixes, { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) }, { sts: knitterGaugeSts, rows: knitterGaugeRow }, new Set([...aligned.splitOffsets, ...aligned.partRuns.filter(run => !isFree(run) || run.split).flatMap(run => run.numbers.map(n => n.offset))]), (offset, total) => {
-            const run = aligned.partRuns.find(r => isRunTotal(matchContext, r, offset));
-            return !run || canSplitTo(run, total);
+        const locked = new Set([...aligned.partRuns.filter(run => !isFree(run) || run.split).flatMap(run => run.numbers.map(n => n.offset))]);
+        const settledSteps = settleLinks(steps, {
+            stamped,
+            fixes: stepFixes,
+            ratio: knitterGaugeSts / Number(patternResults.stitches_per_4in),
+            locked,
+            canReach: (offset, total) => {
+                const run = aligned.partRuns.find(r => isRunTotal(matchContext, r, offset));
+                return !run || canSplitTo(run, total);
+            },
         });
+        // Counts worked one after another, split from their total as it now is.
+        const splitFixes = settleSplits(aligned.splits, { stamped, fixes: settledSteps, locked });
+        // "N more times (T rounds total)": the count follows its total.
+        const fixes = settleTotalledRepeats(aligned.repeats, stamped, splitFixes);
         if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to)) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1);
     }
     const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
@@ -365,23 +372,29 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const patternGauge = { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) };
     const knitterGauge = { sts: knitterGaugeSts, rows: knitterGaugeRow };
     const stampedOffsets = new Set(stamps.map(stamp => stamp.numberOffset));
+    const pageOf = (offset: number) => pageTextInfoArrays.findLastIndex(items => items.some(item => item.offset >= 0 && item.offset <= offset)) + 1;
     const onPage = (numbers: ReturnType<typeof findUnlistedMissedNumbers>) => numbers.map(number => {
         const section = sectionList[fullRanges.find(([, range]) => range.start >= 0 && number.offset >= range.start && number.offset < range.end)?.[0] ?? -1];
         return {
             ...number,
             suggestion: keepSuggestion(number, section),
-            page: pageTextInfoArrays.findLastIndex(items => items.some(item => item.offset >= 0 && item.offset <= number.offset)) + 1,
+            page: pageOf(number.offset),
             sectionName: section?.name ?? ""
         };
     });
     const missed = findMissedNumbers(matchContext, stampedOffsets, patternGauge, knitterGauge, isKept);
     const manualReview = onPage(findUnlistedMissedNumbers(matchContext, stampedOffsets, patternGauge, knitterGauge, isKept));
     const words = wordsAround(matchContext);
+    const links = pageLinks(steps, aligned.foundSplits, aligned.partRuns, offset => Number(numberAt(patternText, offset)));
+    const unbalanced = unbalancedTotals(links, new Map(stamps.map(stamp => [stamp.numberOffset, Number(stamp.rescaledNumber)]))).map(({ offset, was, now, parts }) => {
+        const { text, textIndex } = words(offset, String(was));
+        return { page: pageOf(offset), words: text, at: textIndex, was: String(was), now: String(now), parts };
+    });
     const changes = [...new Map(stamps.map(stamp => [stamp.numberOffset, stamp])).values()]
         .sort((a, b) => a.numberOffset - b.numberOffset)
         .map(({ sectionName, page, originalNumber, rescaledNumber, numberOffset }) => {
             const { text, textIndex } = words(numberOffset, originalNumber);
             return { section: sectionName, page, was: originalNumber, now: String(rescaledNumber), words: text, at: textIndex };
         });
-    return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes, missed: missed === null ? null : onPage(missed), manualReview, changes };
+    return { pdfBytes: await pdfDoc.save(), stamps, notes: stampedNotes, missed: missed === null ? null : onPage(missed), manualReview, changes, unbalanced };
 }

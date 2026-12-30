@@ -5,8 +5,7 @@
 
 import { isAcceptableMatch, type MatchContext } from "./matchRules.js";
 import { NUMBER_WORD, readNumber } from "./numberWords.js";
-import { rescaleCount } from "./rescale.js";
-import type { Gauge, PlacedCount } from "../types.js";
+import type { Gauge } from "../types.js";
 
 export interface RepeatedRows {
     before: number;
@@ -76,75 +75,74 @@ export function checkRowMultiple(rowCount: number, multiple: number, range: { st
     return fromRows ?? fromTimes ?? multiple;
 }
 
-const SPELLED_REPEAT_REGEX = new RegExp(String.raw`\brepeat\s+(round|rnd|row)s?\s+(\d+)(?:\s*(?:and|to|&|-|–)\s*(?:(?:round|rnd|row)\s+)?(\d+))?\s+(${NUMBER_WORD})\s+more\s+(?:ti|\uFFFD)me(s)\s*\(\s*(\d+)\s+(?:rounds|rnds|rows)\s+total\s*\)`, "dgi");
+// "Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total)": the rounds
+// are worked once and then `times` more, so the total is a whole number of
+// repeats.
+export interface TotalledRepeat {
+    times: { offset: number; value: number };
+    total: { offset: number; value: number };
+    // Rows in one repeat.
+    rows: number;
+    // Worked back and forth, so an even total stays even and an odd one odd.
+    flat: boolean;
+    // The "s" to take off "times" when it becomes one more time.
+    extraS?: number | undefined;
+    // Where the rows it repeats are written out, if they are.
+    repeatsFrom?: number | undefined;
+    // False unless those rows are plain knits and purls, outside a gauge swatch.
+    plain: boolean;
+    // Later places that come back to the total.
+    mentions: number[];
+}
 
-// The only words allowed in rounds that are rescaled by row gauge: plain knits and
+const TOTALLED_REPEAT_REGEX = new RegExp(String.raw`(?<![\d.])\b(\d+|${NUMBER_WORD})\s+(?:more|additional|further)\s+(?:ti|\uFFFD)me(s)?\s*[([]\s*(\d+)\s+(rows|rounds|rnds)\s+(?:in\s+)?total\s*[)\]]`, "dgi");
+// "Repeat Rounds 1 and 2", straight before the count.
+const REPEATED_REGEX = /\brepeat\s+(round|rnd|row)s?\s+(\d+)(?:\s*(?:and|to|&|-|–)\s*(?:(?:round|rnd|row)\s+)?(\d+))?\s*$/i;
+
+// The only words allowed in rows that are rescaled by row gauge: plain knits and
 // purls. There are too many ways to write a decrease or increase to list them
 // ("k2tog", "knit 2 together", "slip, slip, knit"), and lace can't be told from
 // shaping, so anything else leaves the repeat as it's printed.
 const PLAIN_WORD_REGEX = /^(?:\d+|[kp]\d*|knit|purl|rounds?|rnds?|rows?|repeat|rep|from|to|the|and|across|around|all|last|remaining|end|sts?|stitch|stitches|times|rs|ws)$/i;
-
 // "Knit to last 5 (6, 7) sts." with nothing to do with those 5: short rows, even
 // where the pattern doesn't say to turn. Not "purl last 5 sts", which works them.
 const STITCHES = String.raw`\d+(?:\s*\([\d\s,]*\)(?:\s*\d+)?)*\s*(?:sts?|stitch(?:es)?)?`;
 const STOPS_SHORT_REGEX = new RegExp(String.raw`\bto\s+(?:the\s+)?(?:(?:last|remaining)\s+${STITCHES}|${STITCHES}\s+from\s+(?:the\s+)?end)\s*(?:[.;:)\]]|$|,?\s*(?:rounds?|rnds?|rows?)\b)`, "i");
 
 function isPlainKnitting(instructions: string): boolean {
-    const words = instructions.replace(/�/g, "ti").split(/[\s*:;,.()[\]–—-]+/).filter(Boolean);
+    const words = instructions.replace(/\uFFFD/g, "ti").split(/[\s*:;,.()[\]–—-]+/).filter(Boolean);
     return words.every(word => PLAIN_WORD_REGEX.test(word)) && !STOPS_SHORT_REGEX.test(instructions.replace(/\uFFFD/g, "ti"));
 }
 
-export interface SpelledRepeat {
-    // Where the line starts.
-    offset: number;
-    // Where the rounds it repeats are written out, or -1 if they aren't.
-    repeatsFrom: number;
-    // The word and the total, and what they become.
-    word: PlacedCount;
-    total: PlacedCount;
-    // The "s" to take off "times" when it becomes one more time.
-    extraS?: number;
-    // False if the line is better left as it's printed, total and all.
-    canChange: boolean;
-}
-
-// "Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total)": the word and
-// the total have to agree, so they change together or not at all. They're left
-// alone if the pattern's own numbers don't agree, in a gauge swatch, and where
-// the rounds repeated aren't written out or aren't plain knits and purls.
-export function findSpelledRepeats(patternText: string, pattern: Gauge, knitter: Gauge): SpelledRepeat[] {
-    return [...patternText.matchAll(SPELLED_REPEAT_REGEX)].map(match => {
-        const [line, unit, first, last, printed, , printedTotal] = match;
-        const rounds = last ? Number(last) - Number(first) + 1 : 1;
-        const more = readNumber(printed!);
+// Only where the printed numbers agree, and the count isn't one of a size list.
+export function findTotalledRepeats({ patternText, slots }: Pick<MatchContext, "patternText" | "slots">): TotalledRepeat[] {
+    return [...patternText.matchAll(TOTALLED_REPEAT_REGEX)].flatMap(match => {
+        const [, count, , printedTotal, totalUnit] = match;
+        const offset = match.indices![1]![0];
+        const value = readNumber(count!);
         const total = Number(printedTotal);
-        const addsUp = rounds > 0 && total === rounds * (more + 1);
-        // Rows have a right and a wrong side, so an even total stays even and an
-        // odd one odd.
-        const isFlat = /row/i.test(unit!) || /\brows\s+total/i.test(line);
-        const multiple = isFlat && rounds % 2 === 1 ? 2 * rounds : rounds;
-        // At least one repeat after the first, or the line makes no sense.
-        const fewest = total % multiple === 0 ? 2 * rounds : 3 * rounds;
-        const newTotal = addsUp && pattern.rows > 0 && knitter.rows > 0 ? Math.max(fewest, rescaleCount(pattern.rows, knitter.rows, total, multiple, "repeat", "rows")) : 0;
+        const rows = total / (value + 1);
+        if (!(value >= 1) || !Number.isInteger(rows) || rows < 1 || slots.has(offset)) return [];
 
-        const newMore = newTotal / rounds - 1;
-
-        // The rounds being repeated, from the last time the first one is written
+        const before = patternText.slice(0, offset);
+        const close = before.slice(-80);
+        const named = REPEATED_REGEX.exec(close);
+        const [, unit = "", first, last] = named ?? [];
+        // The rows being repeated, from the last time the first one is written
         // out ("Round 1: ...") and not only mentioned ("work as for Round 1").
-        // Without that, there's no telling what they are.
-        const before = patternText.slice(0, match.index);
-        const label = [...before.matchAll(new RegExp(String.raw`(?<!\b(?:as|for|of|like|in|work|repeat)\s+)\b(?:round|rnd|row)s?\s+${first}\b[^:.;]{0,30}:`, "gi"))].at(-1);
-        const repeated = label ? before.slice(label.index) : "";
-        const hasLast = !last || new RegExp(String.raw`\b${last}\b[^:.;]{0,30}:`).test(repeated);
+        const label = named ? [...before.matchAll(new RegExp(String.raw`(?<!\b(?:as|for|of|like|in|work|repeat)\s+)\b(?:round|rnd|row)s?\s+${first}\b[^:.;]{0,30}:`, "gi"))].at(-1) : undefined;
+        const repeated = label ? before.slice(label.index, before.length - close.length + named!.index) : "";
+        const isWrittenOut = label !== undefined && (!last || new RegExp(String.raw`\b${last}\b[^:.;]{0,30}:`).test(repeated))
+            && rows === (last ? Number(last) - Number(first) + 1 : 1);
         const isSwatch = /\b(?:swatch|gauge|tension)\b/i.test(before.slice(-200));
-        return {
-            offset: match.index,
-            repeatsFrom: label?.index ?? -1,
-            word: { offset: match.indices![4]![0], from: more, to: newMore },
-            total: { offset: match.indices![6]![0], from: total, to: newTotal },
-            ...(newMore === 1 ? { extraS: match.indices![5]![0] } : {}),
-            canChange: newTotal > 0 && label !== undefined && hasLast && isPlainKnitting(repeated) && !isSwatch,
-        };
+        return [{
+            times: { offset, value }, total: { offset: match.indices![3]![0], value: total }, rows,
+            flat: /row/i.test(unit) || /row/i.test(totalUnit!),
+            extraS: match.indices![2]?.[0],
+            repeatsFrom: label?.index,
+            plain: isWrittenOut && isPlainKnitting(repeated) && !isSwatch,
+            mentions: [],
+        }];
     });
 }
 
@@ -154,8 +152,8 @@ export function findSpelledRepeats(patternText: string, pattern: Gauge, knitter:
 const REFERS_BACK_REGEX = /\b(?:when|once|after|these|those|all)\s+(?:(?:all|the|these|those|you|you\W?ve|have|worked|working|completed|completing|a|total|of)\s+)*$/i;
 const CONTINUES_UNTIL_REGEX = /\b(?:continue|or)\s+(?:(?:in|this|way|manner|as|established|pattern|working|repeating|these|the|rounds|rnds|rows)\s+)*until\s+(?:(?:you|you\W?ve|have|worked|completed|all|a|total|of)\s+)*$/i;
 
-export function findTotalMentions(total: PlacedCount, end: number, context: MatchContext): number[] {
-    const numberText = String(total.from);
+export function findTotalMentions(total: TotalledRepeat["total"], end: number, context: MatchContext): number[] {
+    const numberText = String(total.value);
     const mentions: number[] = [];
     for (let at = context.patternText.indexOf(numberText, total.offset + numberText.length); at !== -1 && at < end; at = context.patternText.indexOf(numberText, at + 1)) {
         if (!isAcceptableMatch(context, at, numberText, "rows")) continue;
@@ -168,4 +166,24 @@ export function findTotalMentions(total: PlacedCount, end: number, context: Matc
         else if (isRows) break;
     }
     return mentions;
+}
+
+// Where the total was stamped with a new number, the count that gives it. A total
+// that isn't whole repeats, or that would leave flat knitting on the other side,
+// is moved to the nearest one that fits, with at least one repeat after the first.
+export function settleTotalledRepeats(repeats: TotalledRepeat[], stamped: Map<number, number>, fixes: Map<number, number>): Map<number, number> {
+    const settled = new Map(fixes);
+    for (const { times, total, rows, flat, mentions } of repeats) {
+        const now = stamped.get(total.offset);
+        if (now === undefined || now === total.value) continue;
+        const step = flat && rows % 2 === 1 ? 2 * rows : rows;
+        const rest = total.value % step;
+        const fewest = rest === 0 ? 2 * rows : 3 * rows;
+        const whole = Math.max(fewest, rest + step * Math.round((now - rest) / step));
+        for (const offset of [total.offset, ...mentions]) {
+            if (whole !== now || stamped.get(offset) !== whole) settled.set(offset, whole);
+        }
+        settled.set(times.offset, whole / rows - 1);
+    }
+    return settled;
 }

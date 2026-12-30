@@ -17,10 +17,11 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `sectionRanges.ts`: where each section's text starts and ends.
 - `shaping.ts`: periodic shaping in each section, fitted to the new gauge, with its end carried into the sections worked on the same count.
 - `sockTargets.ts`: heel flaps, heel turns, gussets and toes.
-- `ribbedEdges.ts`: ribbing worked over the first and last stitches of a round and bound off, and the flat piece decreased from what's left.
 - `printedNumbers.ts`: small helpers the stages share for finding a number where the pattern prints it.
 - `loneTotals.ts`: a total built from a start and some repeats, when nothing else works it out. The pattern's own size lists show how they're related (total = start + a number + a number x repeats, the same in every size), so the start and repeats follow the gauge and the total lands where they take it. If no relation holds in every size, the total is left as printed and listed as missed.
 - `repeatSteps.ts`: a start, the repeats that change it and the total they make ("Cast on 72 (80) sts ... a total of 18 (20) times ... 396 (440) sts"), worked out together by the same size-list relation, so the repeat count follows its total.
+- `src/rules/links.ts`: the arithmetic `loneTotals.ts`, `repeatSteps.ts`, `partCounts.ts`, `underarm.ts` and `countRuns.ts` share, with no garment words in it. A steps link is a start, some times and an end, with the stitches each time adds and a fixed number that doesn't follow the gauge. A split is parts that add up to a total. This file checks that a steps link holds in every size, finds the times that take the start nearest the end, splits a total so its parts add up and equal ones stay equal, and settles which number changes. Links that share numbers, like a body, its sleeves and the underarms between them, are solved together by `solveTies()`. The stages find the links.
+- `src/rules/countRuns.ts`: finds splits a pattern spells out as an instruction, with no part named ("K51, pm, k90, pm, k51", "[...] twice", "k3, p12, knit to end"). Counts worked one after another are a split where they add up to a count printed nearby in every size. Parts that other stages have settled are left to them, and the parts are split again if the total they make is stamped with a new number. A part printed again nearby takes the same new number.
 - `itemStamps.ts`: which piece of text on the page each new number replaces.
 - `results.ts`: the results the server sends back, and `describeResults` for the results page.
 - `stampLayout.ts`: where a new number or note goes on the page.
@@ -29,18 +30,17 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `rescale.ts`: gauge rescaling and rounding to a whole repeat.
 - `matchRules.ts`: which places a number appears in the text count as a match (whole numbers, size-list slots, repeat sentences for shaping).
 - `resolveSize.ts`: finds the pattern's size list and where the knitter's size sits in it.
-- `rowRepeats.ts`: checks a stitch pattern's row repeat against what the pattern prints, and rescales spelled-out repeats ("nineteen more times").
+- `rowRepeats.ts`: checks a stitch pattern's row repeat against what the pattern prints, and has a repeat count follow its total ("nineteen more times (20 rows total)") where the rows it repeats are written out and are plain knits and purls. Flat knitting keeps to the same side, and later mentions of the total follow.
 - `relations.ts`: finds the size lists that are tied to each other in every size (a fixed distance apart, or one is another plus a multiple of a third), and checks which still hold after stamping. Used by the raglan solver and `scripts/score_relations.mjs`.
 - `numberWords.ts`: reads and writes numbers spelled as words ("nineteen").
 - `partCounts.ts`: lists of how a total is split between parts ("Back: 102 sts, Sleeves: 68 sts each"), split again from the new total so they still add up.
 - `underarm.ts`: where a top-down sweater splits into body and sleeves, the held sleeves, underarm cast-ons and pick-ups, worked out together.
-- `missedNumbers.ts`: after stamping, lists size-list numbers for the knitter's size that remain at the pattern's gauge, with a rough suggestion for plain stitch counts. A separate text scan flags likely count-like numbers outside size lists for the knitter to check; those suggestions can include false positives. `stampPattern` returns them as `missed` and `manualReview`.
+- `missedNumbers.ts`: after stamping, lists size-list numbers for the knitter's size that remain at the pattern's gauge, with a rough suggestion for plain stitch counts. A separate text scan flags likely count-like numbers outside size lists, and repeat counts written as words ("nineteen more times") that weren't stamped, for the knitter to check; those suggestions can include false positives. `stampPattern` returns them as `missed` and `manualReview`.
 
 **`src/patterns/`: shapes whose numbers only work together.** Each checks the pattern's own arithmetic first and leaves it to the general rules if it doesn't add up.
 - `yoke.ts`: `findYoke` tries each whole-garment module below. It also covers round yokes, cardigans and V-necks itself, with `vNeckYoke.ts`. `placements.ts` has the helpers they share.
-- `heelTurn.ts`, `toe.ts`, `cuffPanel.ts`: sock heels, gussets and toes, and a panel down the front of a sock, kept in the middle of the top of the foot.
+- `heelTurn.ts`, `toe.ts`: sock heels, gussets and toes.
 - `toeUpSock.ts`: socks knit from the toe up with a short-row heel.
-- `armHoles.ts`: arm holes cast on in a round, and the numbers to stamp for them.
 - `splitBody.ts`: tops worked from the hem and split in half under the arms.
 - `collarYoke.ts`: cardigans picked up from a garter collar. If the yoke would come out too shallow, or its start too far from the pattern's width, it can leave out the fast increase rows and add a note.
 - `hatCrown.ts`: one-size hats closed with a square crown.
@@ -86,6 +86,22 @@ node scripts/score_relations.mjs --set new --no-readers
 Counts how many of each saved pattern's relations between size lists still hold after stamping. It needs no stamp key, so it works on patterns nothing was built for, but it shows that numbers agree with each other, not that they're right. Some relations are coincidences: on patterns whose stamps all match their key, about 1 in 8 still show as broken. Compare one build or setting with another rather than reading the figure on its own.
 
 `npm run score -- --no-readers` stamps with the garment readers off, to measure what the general rules get right on the stamp keys.
+
+## Whether the instructions still hold
+
+```
+npm run build && node scripts/score_links.mjs
+node scripts/score_links.mjs --files "Example" --broken
+```
+Checks a hand-made list of links between a pattern's numbers ("front + back + underarms = body"), read off its instructions, and counts the ones a stamped pattern breaks. Every link is first checked against the printed pattern in every size it's for. The lists are in the private `evalData/links/`; the format is described at the top of the script.
+
+## Which patterns each stage changes
+
+```
+npm run build && node scripts/rule_coverage.mjs
+node scripts/rule_coverage.mjs --patterns
+```
+Switches the calculator's stages off one at a time and counts the saved patterns, and the numbers in them, that come out differently. A stage that only ever changes one pattern is probably fitted to it. It doesn't say whether a change was right.
 
 ## The general solver (not in use)
 

@@ -1,6 +1,7 @@
 import type { Gauge, PlacedCount } from "../patterns/placements.js";
 import type { SectionRanges, WorkingSection } from "../types.js";
-import { STITCH_UNIT_REGEX, claim, claimSizeLists, isClaimed, type MatchContext } from "../rules/matchRules.js";
+import { countOf, fitSteps, fullSizeLists, isStitchCount, isTimes, sameValues, solveSteps, type SizeList } from "../rules/links.js";
+import { claim, claimSizeLists, isClaimed, type MatchContext } from "../rules/matchRules.js";
 import { rescaleCount } from "../rules/rescale.js";
 import { fitSectionShaping } from "./shaping.js";
 
@@ -19,16 +20,6 @@ import { fitSectionShaping } from "./shaping.js";
 // and only the repeats change. Where no relation holds, the total is left as
 // printed (and so listed as missed), since one that doesn't add up is worse.
 
-// A size list with a number for every size.
-export interface SizeList {
-    start: number;
-    end: number;
-    // By size, null for a placeholder.
-    values: Array<number | null>;
-    // Where the knitter's number is.
-    own: number;
-}
-
 // How a total is built, size by size: total = start + k + perRepeat * repeats
 // + perExtra * extra. k is the same in every size, and so are the others'
 // multipliers. A missing start is one that's the same in every size, and is
@@ -41,15 +32,6 @@ export interface Relation {
     perExtra: number;
 }
 
-// Sizes a relation has to hold in, so it isn't chance.
-const FEWEST_SIZES = 4;
-// The most stitches one repeat can add or take away.
-const MOST_PER_REPEAT = 40;
-
-// "7 (8, 9) times", "10 (10) 11 more times", "a total of 16 times".
-const TIMES_AFTER = /^[\s)\]]*(?:(?:more|additional|further|extra)\s+)?(?:ti|\uFFFD)mes?\b/i;
-// A start: "Cast on 44 (48) sts", "CO 80 (84)", "pick up 60 (64)".
-const START_BEFORE = /\b(?:co|cast\s+on|pick\s+up(?:\s+and\s+knit)?|pu)\s*$/i;
 // Wording that says the total is built from what comes before it: "2 sts
 // inc'd", or repeats of rows that increase or decrease. Not repeats of plain
 // rows ("Work Round 2 a total of 6 times" in rib), or "rep from * once more" or
@@ -73,27 +55,6 @@ const UNTIL_BEFORE = /\buntil\b[^.;:]{0,40}$/i;
 const OWN_CAST_ON = /\b(?:co|cast\s+on)\s+\d/i;
 const OPENING = 150;
 
-// Every size list of counts with a place for every size, in text order. Not
-// lengths ("10.5 (12)"), or a list with a placeholder in the knitter's place.
-export function fullSizeLists(context: MatchContext): SizeList[] {
-    const { resolved, patternText } = context;
-    if (!resolved) return [];
-    const lists = new Map<number, SizeList>();
-    const lengths = new Set<number>();
-    for (const [offset, slot] of context.slots) {
-        if (slot.length !== resolved.totalSizes) continue;
-        let list = lists.get(slot.listStart);
-        if (!list) lists.set(slot.listStart, list = { start: slot.listStart, end: slot.listEnd, values: Array(slot.length).fill(null), own: -1 });
-        const printed = /^\d+(?:\.\d+)?/.exec(patternText.slice(offset))![0];
-        if (printed.includes(".")) lengths.add(slot.listStart);
-        list.values[slot.slot - 1] = Number(printed);
-        if (slot.slot === resolved.position) list.own = offset;
-    }
-    return [...lists.values()].filter(list => list.own >= 0 && !lengths.has(list.start)).sort((a, b) => a.start - b.start);
-}
-
-const sameValues = (a: SizeList, b: SizeList) => a.values.every((v, i) => v === b.values[i]);
-
 // Lists with the same numbers are the same count printed again: one group.
 function groupByValues(lists: SizeList[]): SizeList[][] {
     const groups: SizeList[][] = [];
@@ -103,36 +64,6 @@ function groupByValues(lists: SizeList[]): SizeList[][] {
         else groups.push([list]);
     }
     return groups;
-}
-
-// The multipliers that make total - start - b * repeats - b2 * extra the same
-// in every size that has all four, or null. At least FEWEST_SIZES sizes.
-// Repeats that are the same in every size fit with any multiplier, so they
-// aren't repeats here (the start-only relation covers them).
-function fit(total: SizeList, start: SizeList | null, repeats: SizeList | null, extra: SizeList | null): { perRepeat: number; perExtra: number } | null {
-    const sizes = total.values.flatMap((t, i) => {
-        const s = start ? start.values[i] : 0;
-        const r = repeats ? repeats.values[i] : 0;
-        const e = extra ? extra.values[i] : 0;
-        return t === null || s === null || s === undefined || r === null || r === undefined || e === null || e === undefined ? [] : [{ t, s, r, e }];
-    });
-    if (sizes.length < FEWEST_SIZES) return null;
-    if (repeats && new Set(sizes.map(({ r }) => r)).size === 1) return null;
-    if (extra && new Set(sizes.map(({ e }) => e)).size === 1) return null;
-    const perRepeats = repeats ? [...Array(2 * MOST_PER_REPEAT + 1).keys()].map(i => i - MOST_PER_REPEAT).filter(b => b !== 0) : [0];
-    for (const perRepeat of perRepeats) {
-        const left = sizes.map(({ t, s, r, e }) => ({ k: t - s - perRepeat * r, e }));
-        // The extra's multiplier is the one two sizes with different extras
-        // give: there's only one.
-        let perExtra = 0;
-        if (extra) {
-            const a = left[0]!, b = left.find(({ e }) => e !== a.e)!;
-            perExtra = (b.k - a.k) / (b.e - a.e);
-            if (!Number.isInteger(perExtra) || perExtra === 0 || Math.abs(perExtra) > MOST_PER_REPEAT) continue;
-        }
-        if (new Set(left.map(({ k, e }) => k - perExtra * e)).size === 1) return { perRepeat, perExtra };
-    }
-    return null;
 }
 
 // How the total is built from the lists before it: the simplest relation that
@@ -154,11 +85,11 @@ export function findRelation(total: SizeList, starts: SizeList[][], repeats: Siz
     for (const tier of tiers) {
         const found: Relation[] = [];
         for (const { start, repeats: r, extra } of tier) {
-            const multipliers = fit(total, start?.[0] ?? null, r?.[0] ?? null, extra?.[0] ?? null);
+            const multipliers = fitSteps(total, start?.[0] ?? null, r?.[0] ?? null, extra?.[0] ?? null);
             if (!multipliers) continue;
             // A start the total equals in every size isn't building it.
             if (!r && start && sameValues(start[0]!, total)) continue;
-            found.push({ start, repeats: r, extra, ...multipliers });
+            found.push({ start, repeats: r, extra, perRepeat: multipliers.perTime, perExtra: multipliers.perExtra });
         }
         if (found.length === 1) return found[0]!;
         if (found.length > 1) return null;
@@ -206,10 +137,10 @@ export function alignLoneTotals(context: MatchContext, sections: WorkingSection[
         const castOn = OWN_CAST_ON.exec(text.slice(range.start, Math.min(totalList.start, range.start + OPENING)));
         const from = castOn ? range.start + castOn.index : previous && previous.start >= 0 && previous.start < range.start ? previous.start : range.start;
         const before = lists.filter(list => list.start >= from && list.end <= totalList.start && !sameValues(list, totalList));
-        const starts = groupByValues(before.filter(list => STITCH_UNIT_REGEX.test(text.slice(list.end, list.end + 20)) || START_BEFORE.test(text.slice(Math.max(0, list.start - 25), list.start))));
-        const repeats = groupByValues(before.filter(list => list.start >= range.start && TIMES_AFTER.test(text.slice(list.end, list.end + 30))));
+        const starts = groupByValues(before.filter(list => isStitchCount(text, list)));
+        const repeats = groupByValues(before.filter(list => list.start >= range.start && isTimes(text, list)));
         const relation = findRelation(totalList, starts, repeats);
-        const rescaled = relation && rescaleRelation(relation, totalList, section, sections, sectionAt, pattern, knitter, own, newCount);
+        const rescaled = relation && rescaleRelation(context, relation, totalList, section, sections, sectionAt, pattern, knitter, own, newCount);
         if (!rescaled) {
             if (UNTIL_BEFORE.test(text.slice(Math.max(0, totalList.start - 60), totalList.start))) return;
             // Left as printed wherever it's printed in its section.
@@ -256,7 +187,7 @@ interface Rescaled {
 
 // The new start, repeats and total. Null where no count of repeats gives a
 // total above nothing: at least one repeat, or none where a size has none.
-function rescaleRelation(relation: Relation, totalList: SizeList, section: WorkingSection, sections: WorkingSection[], sectionAt: (offset: number) => number | undefined, pattern: Gauge, knitter: Gauge, own: (list: SizeList) => number, newCount: (section: WorkingSection) => number): Rescaled | null {
+function rescaleRelation(context: MatchContext, relation: Relation, totalList: SizeList, section: WorkingSection, sections: WorkingSection[], sectionAt: (offset: number) => number | undefined, pattern: Gauge, knitter: Gauge, own: (list: SizeList) => number, newCount: (section: WorkingSection) => number): Rescaled | null {
     const total = own(totalList);
     const startList = relation.start?.[0];
     const start = startList ? own(startList) : 0;
@@ -273,24 +204,9 @@ function rescaleRelation(relation: Relation, totalList: SizeList, section: Worki
         if (!(newStart > 0)) return null;
     }
 
-    if (!relation.repeats) {
-        const newTotal = newStart + k;
-        return newTotal > 0 ? { total: newTotal, start: newStart, repeats: 0, startSection, startPlaced: !startSection } : null;
-    }
-    // The repeats take the total as near the gauge's as they can, keeping to
-    // its stitch pattern's repeat where one that does is within a repeat of it.
-    const ideal = total * knitter.sts / pattern.sts;
-    const multiple = multipleOf(section);
-    const fewest = Math.min(1, ...relation.repeats[0]!.values.filter((v): v is number => v !== null));
-    const b = relation.perRepeat;
-    const nearest = Math.round((ideal - newStart - k) / b);
-    let best: { repeats: number; total: number; fits: boolean; off: number } | null = null;
-    for (let r = nearest - multiple - 2; r <= nearest + multiple + 2; r++) {
-        const newTotal = newStart + k + b * r;
-        if (r < fewest || newTotal <= 0) continue;
-        const candidate = { repeats: r, total: newTotal, fits: (newTotal - total) % multiple === 0 && Math.abs(newTotal - ideal) <= multiple, off: Math.abs(newTotal - ideal) };
-        if (!best || (candidate.fits && !best.fits) || (candidate.fits === best.fits && candidate.off < best.off)) best = candidate;
-    }
-    if (!best) return null;
-    return { total: best.total, start: newStart, repeats: best.repeats, startSection, startPlaced: !!startList && !startSection };
+    // The repeats take the total as near the gauge's as they can. A second set
+    // stays as printed, so what it adds is part of k.
+    const link = { times: relation.repeats && countOf(context, relation.repeats[0]!), perTime: relation.perRepeat, end: countOf(context, totalList), fixed: k };
+    const solved = solveSteps(link, newStart, total * knitter.sts / pattern.sts, multipleOf(section));
+    return solved && { total: solved.end, start: newStart, repeats: solved.times, startSection, startPlaced: !!startList && !startSection };
 }

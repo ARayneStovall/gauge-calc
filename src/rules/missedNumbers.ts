@@ -4,6 +4,7 @@
 
 import { isOrdinal, isRowLabel, isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, WORKED_ROWS_REGEX, knitterSlot, type MatchContext, type PartHeading, type SizeListSlot } from "./matchRules.js";
 import type { Gauge } from "../patterns/placements.js";
+import { NUMBER_WORD, readNumber } from "./numberWords.js";
 import { findSizeSubsetClauses, type ResolvedSize } from "./resolveSize.js";
 
 export type MissedKind = "stitches" | "rows" | "times" | "other";
@@ -67,6 +68,8 @@ export function findPartHeadings(text: string, resolved: ResolvedSize): PartHead
 const RANGE_REGEX = /\d+[-–—]\d+/g;
 const RANGE_LIST_REGEX = /(?<![\d–—-])\d+[-–—]\d+(?:[\s,()[\]]+\d+[-–—]\d+)+(?![\d–—-])/g;
 const UNLISTED_COUNT_REGEX = /(?<![\d.A-Za-z])\d+(?:\.\d+)?(?:[-–—]\d+(?:\.\d+)?)?(?![\d.])/g;
+// "nineteen more times": a repeat count written as a word.
+const WORD_REPEAT_REGEX = new RegExp(String.raw`\b${NUMBER_WORD}(?=\s+(?:more|additional|further)\s+(?:ti|\uFFFD)mes?\b)`, "gi");
 const isRange = (original: string) => /[-–—]/.test(original);
 
 // The knitter's number in every size list.
@@ -291,10 +294,18 @@ export function findUnlistedMissedNumbers(context: MatchContext, stamped: Set<nu
         if (left.length) unlisted.push({ number, kind, left });
     }
 
+    // No stage works these out, so the knitter is told of one still as printed.
+    for (const { 0: original, index: offset } of text.matchAll(WORD_REPEAT_REGEX)) {
+        if (stamped.has(offset) || kept(offset) || staysTheSame(String(readNumber(original)), "times", pattern, knitter)) continue;
+        unlisted.push({ number: { offset, original, listStart: offset, listEnd: offset + original.length }, kind: "times", left: [0] });
+    }
+    unlisted.sort((a, b) => a.number.offset - b.number.offset);
+
     const all = [...listed, ...unlisted.map(({ number }) => number)].sort((a, b) => a.offset - b.offset);
     return unlisted.flatMap(({ number, kind, left }) => {
         const at = left[0]!;
-        const isWhole = left.length === (/[-–—]/.test(number.original) ? 2 : 1);
+        // A range, not a hyphenated word like "twenty-nine".
+        const isWhole = left.length === (/\d[-–—]\d/.test(number.original) ? 2 : 1);
         const original = isWhole ? number.original : number.original.split(/[-–—]/)[at === 0 ? 0 : 1]!;
         if (staysTheSame(original, kind, pattern, knitter)) return [];
         const suggestion = pattern.sts > 0 && canSuggest(text, kind, number) ? Math.round(Number(original) * knitter.sts / pattern.sts) : null;

@@ -1,7 +1,8 @@
 // Totals rescaled with the start and repeats that build them. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alignLoneTotals, findRelation, type SizeList } from "./loneTotals.js";
+import { alignLoneTotals, findRelation } from "./loneTotals.js";
+import type { SizeList } from "../rules/links.js";
 import { findSizeListSlots, isClaimed, type MatchContext } from "../rules/matchRules.js";
 import type { WorkingSection } from "../types.js";
 

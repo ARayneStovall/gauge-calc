@@ -421,7 +421,7 @@ export function isAcceptableMatch(context: MatchContext, offset: number, numberT
     // go by the "p" or "k" right before the number instead.
     if (type === "heel_row") {
         if (!/(?:^|[^A-Za-z])[pk]$/i.test(patternText.slice(Math.max(0, (slot?.listStart ?? offset) - 2), slot?.listStart ?? offset))) return false;
-    } else if ((type.startsWith("heel_") || type === "round_shift" || type === "arm_hole" || type === "listed") && !(slot && resolved)) return false;
+    } else if ((type.startsWith("heel_") || type === "round_shift" || type === "listed") && !(slot && resolved)) return false;
 
     if (!slot && isRowLabel(patternText, offset, offset + numberText.length)) return false;
     const start = slot ? slot.listStart : offset;

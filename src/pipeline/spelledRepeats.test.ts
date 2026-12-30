@@ -1,8 +1,4 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import { test } from "node:test";
 import { getDocument, OPS } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { PDFDocument, StandardFonts } from "pdf-lib";
@@ -26,7 +22,7 @@ async function stampLine(...pieces: string[]) {
         });
         y -= 20;
     }
-    const rows = Number(/(\d+) rounds total/.exec(pieces.join(""))![1]);
+    const rows = Number(/(\d+) (?:rounds|rows) total/.exec(pieces.join(""))![1]);
     const parsed = { stitches_per_4in: 32, rows_per_4in: 48, stitch_count: 0, sections: { sections: [{ name: "Leg", source_quote: "Leg Round 1: k2", stitch_count: 0, row_count: rows, repeat_multiple: 1, row_repeat_multiple: 1 }] } };
     const { stamps, pdfBytes } = await stampPattern(Buffer.from(await doc.save()), 20, 28, 0, "S", parsed);
     const stamped = await (await getDocument({ data: new Uint8Array(pdfBytes) }).promise).getPage(1);
@@ -50,33 +46,6 @@ test("one more times loses its s", async () => {
     assert.equal((await stampLine("Repeat Round 1 nineteen more times (20 rounds total)")).boxes, 2);
 });
 
-test("the output inspector finds a number stamped as a word", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "inspect-"));
-    const save = async (folder: string, name: string, text: string) => {
-        const doc = await PDFDocument.create();
-        doc.addPage([400, 400]).drawText(text, { x: 40, y: 300, size: 11 });
-        fs.mkdirSync(path.join(dir, folder), { recursive: true });
-        fs.writeFileSync(path.join(dir, folder, name), await doc.save());
-    };
-    try {
-        await save("samplePatterns", "a.pdf", "nineteen");
-        await save("output", "a-stamped.pdf", "eleven");
-        fs.mkdirSync(path.join(dir, "diagnostics"));
-        const inspect = (rescaledNumber: number) => {
-            fs.writeFileSync(path.join(dir, "diagnostics", "a-diagnostics.json"), JSON.stringify({ diagnostics: [{ page: 1, rescaledNumber }] }));
-            return execFileSync(process.execPath, [path.resolve("scripts/inspect_output.mjs")], { cwd: dir, encoding: "utf8", env: { ...process.env, SAMPLE_PATTERNS_DIR: path.join(dir, "samplePatterns") } });
-        };
-        assert.match(inspect(11), /expected rescaled values: 11/);
-        assert.doesNotMatch(inspect(11), /MISSING/);
-        assert.match(inspect(12), /MISSING .*12/);
-        await save("output", "a-stamped.pdf", "one");
-        assert.match(inspect(1), /expected rescaled values: 1/);
-        assert.doesNotMatch(inspect(1), /MISSING/);
-    } finally {
-        fs.rmSync(dir, { recursive: true });
-    }
-});
-
 test("a later mention of a repeat's total agrees with it", async () => {
     const line = (round: string, after: string) => stampLine(`Round 1: ${round}. Round 2: knit. Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total).`, `\n${after}`);
     // 35 rounds is nearest, but the repeat needs an even number.
@@ -92,4 +61,38 @@ test("a later mention of a repeat's total agrees with it", async () => {
     assert.deepEqual((await line("k2tog, knit", "Work 60 rounds even.")).stamps, ["60>35"]);
     // After that, 60 could mean either, so it's left to the usual rules.
     assert.deepEqual((await stampLine("Round 1: knit. Round 2: knit. Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total).", "\nWork 60 rounds even.", "\nAfter 60 rounds even, stop.")).stamps, ["60>35", "60>35", "60>36", "twenty-nine>17"]);
+});
+
+test("decreases, short rows and rows that aren't written out leave the repeat and its total alone", async () => {
+    const repeat = "Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total).";
+    assert.deepEqual((await stampLine(`Round 1: k1, ssk, k to end. Round 2: knit. ${repeat}`)).stamps, []);
+    assert.deepEqual((await stampLine(`Round 1: k to last 5 sts. Round 2: knit. ${repeat}`)).stamps, []);
+    assert.deepEqual((await stampLine("Repeat Rounds 3 and 4 twenty-nine more times (60 rounds total).")).stamps, []);
+});
+
+test("flat knitting ends on the same side", async () => {
+    // 9 rows is nearest, but 16 rows ends on an even one.
+    assert.deepEqual((await stampLine("Row 1: knit. Repeat Row 1 fifteen more times (16 rows total).")).stamps, ["16>10", "fifteen>9"]);
+});
+
+// A whole page of lines, at the pattern's 24 stitches against `sts`.
+async function stampPage(lines: string[], sts: number, sections: Array<{ name: string; source_quote: string; stitch_count: number }>) {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([600, 800]);
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const filler = Array(12).fill("Weave in the ends and block to the finished measurements.");
+    [...lines, ...filler].forEach((line, i) => page.drawText(line, { x: 20, y: 760 - 20 * i, size: 9, font }));
+    const parsed = { stitches_per_4in: 24, rows_per_4in: 32, stitch_count: 0, sections: { sections: sections.map(s => ({ row_count: 0, repeat_multiple: 1, row_repeat_multiple: 1, ...s })) } };
+    return stampPattern(Buffer.from(await doc.save()), sts, 32, 0, "S", parsed);
+}
+
+test("a count that equals a split's total elsewhere isn't rounded to the split", async () => {
+    const { changes } = await stampPage([
+        "Sizes S (M, L, XL)",
+        "Body",
+        "Cast on 36 (40, 44, 52) sts. Set-up round: k3 (3, 4, 4), p12 (14, 14, 18), knit to end.",
+        "Sleeve",
+        "Cast on 36 sts and work even.",
+    ], 26, [{ name: "Body", source_quote: "Cast on 36 (40", stitch_count: 36 }, { name: "Sleeve", source_quote: "Cast on 36 sts and", stitch_count: 36 }]);
+    assert.equal(changes.find(c => c.section === "Sleeve")?.now, "39");
 });
