@@ -76,14 +76,14 @@ test("flat knitting ends on the same side", async () => {
 });
 
 // A whole page of lines, at the pattern's 24 stitches against `sts`.
-async function stampPage(lines: string[], sts: number, sections: Array<{ name: string; source_quote: string; stitch_count: number }>) {
+async function stampPage(lines: string[], sts: number, knitterRows: number, sections: Array<{ name: string; source_quote: string; stitch_count: number; row_count?: number }>) {
     const doc = await PDFDocument.create();
     const page = doc.addPage([600, 800]);
     const font = await doc.embedFont(StandardFonts.Helvetica);
     const filler = Array(12).fill("Weave in the ends and block to the finished measurements.");
     [...lines, ...filler].forEach((line, i) => page.drawText(line, { x: 20, y: 760 - 20 * i, size: 9, font }));
     const parsed = { stitches_per_4in: 24, rows_per_4in: 32, stitch_count: 0, sections: { sections: sections.map(s => ({ row_count: 0, repeat_multiple: 1, row_repeat_multiple: 1, ...s })) } };
-    return stampPattern(Buffer.from(await doc.save()), sts, 32, 0, "S", parsed);
+    return stampPattern(Buffer.from(await doc.save()), sts, knitterRows, 0, "S", parsed);
 }
 
 test("a count that equals a split's total elsewhere isn't rounded to the split", async () => {
@@ -93,6 +93,34 @@ test("a count that equals a split's total elsewhere isn't rounded to the split",
         "Cast on 36 (40, 44, 52) sts. Set-up round: k3 (3, 4, 4), p12 (14, 14, 18), knit to end.",
         "Sleeve",
         "Cast on 36 sts and work even.",
-    ], 26, [{ name: "Body", source_quote: "Cast on 36 (40", stitch_count: 36 }, { name: "Sleeve", source_quote: "Cast on 36 sts and", stitch_count: 36 }]);
+    ], 26, 32, [{ name: "Body", source_quote: "Cast on 36 (40", stitch_count: 36 }, { name: "Sleeve", source_quote: "Cast on 36 sts and", stitch_count: 36 }]);
     assert.equal(changes.find(c => c.section === "Sleeve")?.now, "39");
+});
+
+// A sock leg that says its rounds before the repeat does.
+const leg = (above: string, round: string) => stampPage([
+    "Sizes S (M, L, XL)", above, "Leg", "Cast on 40 (44, 48, 52) sts. Work 60 rounds as follows.", `Round 1: ${round}. Round 2: purl.`,
+    "Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total).",
+], 24, 20, [{ name: "Leg", source_quote: "Leg Cast on 40", stitch_count: 40, row_count: 60 }]);
+const rounds = async (above: string, round: string) => (await leg(above, round)).changes.filter(c => c.was === "60" || c.was === "twenty-nine").map(c => `${c.was}>${c.now}`);
+
+test("a gauge statement nearby doesn't make a repeat part of a swatch", async () => {
+    assert.deepEqual(await rounds("Gauge: 24 sts and 32 rows = 4 inches.", "knit"), ["60>38", "twenty-nine>18", "60>38"]);
+    // A swatch still is one.
+    assert.ok(!(await rounds("Gauge swatch", "knit")).includes("twenty-nine>18"));
+});
+
+test("where a repeat can't change, the same count before it doesn't either", async () => {
+    assert.deepEqual(await rounds("Weave as you go.", "k1, ssk, k to end"), []);
+});
+
+test("a blocked repeat leaves the repeat before it to change", async () => {
+    const after = async (...between: string[]) => (await stampPage([
+        "Sizes S (M, L, XL)", "Leg", "Cast on 40 (44, 48, 52) sts. Work 60 rounds as follows.", "Round 1: knit. Round 2: purl.",
+        "Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total).", ...between,
+        "Round 3: k1, ssk, k to end. Round 4: purl.", "Repeat Rounds 3 and 4 twenty-nine more times (60 rounds total).",
+    ], 24, 20, [{ name: "Leg", source_quote: "Leg Cast on 40", stitch_count: 40, row_count: 60 }])).changes.filter(c => c.was === "60" || c.was === "twenty-nine").map(c => `${c.was}>${c.now}`);
+    assert.deepEqual(await after(), ["60>38", "twenty-nine>18", "60>38"]);
+    // Its later mention changes with it.
+    assert.deepEqual(await after("When 60 rounds have been worked, place a marker."), ["60>38", "twenty-nine>18", "60>38", "60>38"]);
 });

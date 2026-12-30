@@ -114,6 +114,10 @@ function isPlainKnitting(instructions: string): boolean {
     return words.every(word => PLAIN_WORD_REGEX.test(word)) && !STOPS_SHORT_REGEX.test(instructions.replace(/\uFFFD/g, "ti"));
 }
 
+// "Gauge: 24 sts ..." states the pattern's gauge: it doesn't open a swatch.
+const GAUGE_STATEMENT_REGEX = /\b(?:gauge|tension)\s*:\s*(?=\d)/gi;
+const SWATCH_REGEX = /\b(?:swatch|gauge|tension)\b/i;
+
 // Only where the printed numbers agree, and the count isn't one of a size list.
 export function findTotalledRepeats({ patternText, slots }: Pick<MatchContext, "patternText" | "slots">): TotalledRepeat[] {
     return [...patternText.matchAll(TOTALLED_REPEAT_REGEX)].flatMap(match => {
@@ -134,7 +138,7 @@ export function findTotalledRepeats({ patternText, slots }: Pick<MatchContext, "
         const repeated = label ? before.slice(label.index, before.length - close.length + named!.index) : "";
         const isWrittenOut = label !== undefined && (!last || new RegExp(String.raw`\b${last}\b[^:.;]{0,30}:`).test(repeated))
             && rows === (last ? Number(last) - Number(first) + 1 : 1);
-        const isSwatch = /\b(?:swatch|gauge|tension)\b/i.test(before.slice(-200));
+        const isSwatch = SWATCH_REGEX.test(before.slice(-200).replace(GAUGE_STATEMENT_REGEX, ""));
         return [{
             times: { offset, value }, total: { offset: match.indices![3]![0], value: total }, rows,
             flat: /row/i.test(unit) || /row/i.test(totalUnit!),
@@ -166,6 +170,20 @@ export function findTotalMentions(total: TotalledRepeat["total"], end: number, c
         else if (isRows) break;
     }
     return mentions;
+}
+
+// The total printed as a row count before its repeat: "Work 60 rounds as
+// follows". Where the repeat can't change, these mustn't either. The repeat
+// before this one keeps its own total, the counts before that and its mentions.
+export function findEarlierCounts({ times, total }: TotalledRepeat, start: number, context: MatchContext, previous?: TotalledRepeat & { mentions: number[] }): number[] {
+    const numberText = String(total.value);
+    const counts: number[] = [];
+    const from = Math.max(start, previous ? previous.total.offset + String(previous.total.value).length : 0);
+    for (let at = context.patternText.indexOf(numberText, from); at !== -1 && at < times.offset; at = context.patternText.indexOf(numberText, at + 1)) {
+        if (previous?.mentions.includes(at)) continue;
+        if (isAcceptableMatch(context, at, numberText, "rows") && ROWS.test(context.patternText.slice(at + numberText.length, at + 40))) counts.push(at);
+    }
+    return counts;
 }
 
 // Where the total was stamped with a new number, the count that gives it. A total

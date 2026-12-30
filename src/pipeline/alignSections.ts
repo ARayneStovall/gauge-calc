@@ -10,7 +10,7 @@ import { rescalePartCounts, settlePartTotals } from "../rules/partCounts.js";
 import { alignUnderarms, underarmEndMultiples } from "../rules/underarm.js";
 import { rescaleCount } from "../rules/rescale.js";
 import { claim, claimRanges, claimSizeLists, isClaimed } from "../rules/matchRules.js";
-import { checkRowMultiple, findTotalledRepeats, findTotalMentions, type TotalledRepeat } from "../rules/rowRepeats.js";
+import { checkRowMultiple, findEarlierCounts, findTotalledRepeats, findTotalMentions, type TotalledRepeat } from "../rules/rowRepeats.js";
 import { findSplits } from "../rules/countRuns.js";
 import { splitMultiple, type SplitLink } from "../rules/links.js";
 import { alignShaping, alignShapingEnds, fitSectionShaping } from "./shaping.js";
@@ -90,11 +90,13 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
     const sectionAt = (offset: number) => [...ranges].find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
     const found = findTotalledRepeats(context);
     const isOnOneLine = (offset: number, length: number) => textItems.some(items => findWordItems(items, offset, length));
-    const repeats = found.map((repeat, i) => {
+    const withMentions = found.map((repeat, i) => {
         // Later mentions of the total, up to the next repeat.
         const end = Math.min(ranges.get(sectionAt(repeat.times.offset) ?? -1)?.end ?? 0, found[i + 1]?.times.offset ?? Infinity);
         return { ...repeat, mentions: findTotalMentions(repeat.total, end, context) };
-    }).filter(({ times, total, extraS, repeatsFrom, plain, mentions }) => {
+    });
+    const repeats = withMentions.filter((repeat, i) => {
+        const { times, total, extraS, repeatsFrom, plain, mentions } = repeat;
         const index = sectionAt(times.offset) ?? -1;
         // The rows it repeats have to be in the same section.
         const section = (repeatsFrom ?? -1) >= (ranges.get(index)?.start ?? Infinity) ? patternResults.sections.sections[index] : undefined;
@@ -105,7 +107,9 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
             && (extraS === undefined || isOnOneLine(extraS, 1));
         if (plain && onPage && section && !section.shaping_phases?.length && !section.heel_turns?.length && !/\bheel\b/i.test(section.name ?? "")) return true;
         // Nothing else may change the total either.
-        claim(context, [total.offset, ...mentions]);
+        const start = ranges.get(index)?.start ?? -1;
+        const earlier = start >= 0 ? findEarlierCounts(repeat, start, context, withMentions[i - 1]) : [];
+        claim(context, [total.offset, ...mentions, ...earlier]);
         return false;
     });
     // Shaping the yoke's reader has stamped itself isn't the general rules' to rescale again.
