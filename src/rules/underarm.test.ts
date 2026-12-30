@@ -5,7 +5,7 @@ import { alignUnderarms, underarmEndMultiples } from "./underarm.js";
 import { shareLike } from "./links.js";
 import { alignShapingEnds } from "../pipeline/shaping.js";
 import { claimRanges, findSizeListSlots, type MatchContext } from "./matchRules.js";
-import type { Gauge } from "../patterns/placements.js";
+import type { Gauge } from "../types.js";
 import { resolveSizePosition } from "./resolveSize.js";
 import { findPartHeadings } from "./missedNumbers.js";
 

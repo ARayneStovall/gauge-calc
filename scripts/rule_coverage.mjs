@@ -7,13 +7,11 @@
 //   npm run build && node scripts/rule_coverage.mjs
 //   node scripts/rule_coverage.mjs --set new          only one set of parses
 //   node scripts/rule_coverage.mjs --files "a,b"      names containing these
-//   node scripts/rule_coverage.mjs --readers          leave the garment readers on
 //   node scripts/rule_coverage.mjs --jobs 2           patterns at a time (default 3)
 //   node scripts/rule_coverage.mjs --patterns         name the patterns under each stage
 //
 // Uses the first run of each pattern in evalData/compare/, at the pattern's
-// gauge x1.2. The garment readers are off unless asked for: they settle numbers
-// first, which hides the stages after them.
+// gauge x1.2.
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import { registerHooks } from "node:module";
@@ -87,8 +85,7 @@ async function measure(parsePath) {
     if (!gauge.every(n => n > 0)) return { skipped: "no gauge" };
     const pdf = fs.readFileSync(pdfPath);
     const state = addSwitches();
-    const { readerSwitch, stampPattern } = await import("../dist/pipeline/extractStampText.js");
-    readerSwitch.off = !args.includes("--readers");
+    const { stampPattern } = await import("../dist/pipeline/extractStampText.js");
     const stampsWithout = async stage => {
         state.off = stage;
         const { stamps } = await stampPattern(pdf, gauge[0], gauge[1], 0, size || "3", structuredClone(parse));
@@ -123,11 +120,10 @@ async function main() {
         }
     }
     const results = [];
-    const passedOn = args.includes("--readers") ? ["--readers"] : [];
     const work = async () => {
         for (let item = queue.shift(); item; item = queue.shift()) {
             const { set, file, parsePath } = item;
-            const result = await new Promise(done => execFile(process.execPath, [self, "--measure", parsePath, ...passedOn], { maxBuffer: 1e8 }, (error, stdout) => {
+            const result = await new Promise(done => execFile(process.execPath, [self, "--measure", parsePath], { maxBuffer: 1e8 }, (error, stdout) => {
                 const line = stdout.split("\n").find(l => l.startsWith("RESULT "));
                 done(line && !error ? JSON.parse(line.slice(7)) : { failed: String(error?.message ?? "no result").split("\n").slice(0, 3).join(" ") });
             }));

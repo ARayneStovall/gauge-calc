@@ -31,28 +31,11 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `matchRules.ts`: which places a number appears in the text count as a match (whole numbers, size-list slots, repeat sentences for shaping).
 - `resolveSize.ts`: finds the pattern's size list and where the knitter's size sits in it.
 - `rowRepeats.ts`: checks a stitch pattern's row repeat against what the pattern prints, and has a repeat count follow its total ("nineteen more times (20 rows total)") where the rows it repeats are written out and are plain knits and purls. Flat knitting keeps to the same side, and later mentions of the total follow. Where the repeat can't change, the total stays as printed, including where it's given as a row count earlier in the section.
-- `relations.ts`: finds the size lists that are tied to each other in every size (a fixed distance apart, or one is another plus a multiple of a third), and checks which still hold after stamping. Used by the raglan solver and `scripts/score_relations.mjs`.
+- `relations.ts`: finds the size lists that are tied to each other in every size (a fixed distance apart, or one is another plus a multiple of a third), and checks which still hold after stamping. Used by `relationSolver.ts` and `scripts/score_relations.mjs`.
 - `numberWords.ts`: reads and writes numbers spelled as words ("nineteen").
 - `partCounts.ts`: lists of how a total is split between parts ("Back: 102 sts, Sleeves: 68 sts each"), split again from the new total so they still add up.
 - `underarm.ts`: where a top-down sweater splits into body and sleeves, the held sleeves, underarm cast-ons and pick-ups, worked out together.
 - `missedNumbers.ts`: after stamping, lists size-list numbers for the knitter's size that remain at the pattern's gauge, with a rough suggestion for plain stitch counts. A separate text scan flags likely count-like numbers outside size lists, and repeat counts written as words ("nineteen more times") that weren't stamped, for the knitter to check; those suggestions can include false positives. `stampPattern` returns them as `missed` and `manualReview`.
-
-**`src/patterns/`: shapes whose numbers only work together.** Each checks the pattern's own arithmetic first and leaves it to the general rules if it doesn't add up.
-- `yoke.ts`: `findYoke` tries each whole-garment module below. It also covers round yokes, cardigans and V-necks itself, with `vNeckYoke.ts`. `placements.ts` has the helpers they share.
-- `heelTurn.ts`, `toe.ts`: sock heels, gussets and toes.
-- `toeUpSock.ts`: socks knit from the toe up with a short-row heel.
-- `splitBody.ts`: tops worked from the hem and split in half under the arms.
-- `collarYoke.ts`: cardigans picked up from a garter collar. If the yoke would come out too shallow, or its start too far from the pattern's width, it can leave out the fast increase rows and add a note.
-- `hatCrown.ts`: one-size hats closed with a square crown.
-- `measuredRaglan.ts`: one-size raglans whose yoke is knit to a length.
-- `ribRaglan.ts`: raglans in k2, p2 rib from neck to hem, chosen so the rib never breaks.
-- `chartYoke.ts`: round yokes worked from a chart.
-- `shortRowRaglan.ts`: raglans with short rows at the back neck.
-- `setupRaglan.ts`: raglans whose first round sets up the parts.
-- `slitHemRaglan.ts`: raglans from a ribbed collar down to slit hems.
-- `flatVest.ts`: legacy fallback for vests knit flat from the shoulders.
-
-**`src/readers/`: construction readers** generalize those construction-specific calculations across patterns. `flat.ts` reads flat-knit shoulder vests and keeps the legacy flat-vest reader as a fallback.
 
 **`src/llm/`: reading the pattern with an LLM**
 - `promptingGemini.ts`: sends pattern text to Gemini and returns structured gauge and section data. `promptingClaude.ts` does the same with Claude (`LLM_PROVIDER=claude`).
@@ -81,11 +64,9 @@ Builds, then runs every `*.test.ts` with Node's built-in test runner. These cove
 
 ```
 npm run build && node scripts/score_relations.mjs
-node scripts/score_relations.mjs --set new --no-readers
+node scripts/score_relations.mjs --set new
 ```
 Counts how many of each saved pattern's relations between size lists still hold after stamping. It needs no stamp key, so it works on patterns nothing was built for, but it shows that numbers agree with each other, not that they're right. Some relations are coincidences: on patterns whose stamps all match their key, about 1 in 8 still show as broken. Compare one build or setting with another rather than reading the figure on its own.
-
-`npm run score -- --no-readers` stamps with the garment readers off, to measure what the general rules get right on the stamp keys.
 
 ## Whether the instructions still hold
 
@@ -107,7 +88,7 @@ Switches the calculator's stages off one at a time and counts the saved patterns
 
 `src/rules/relationSolver.ts` solves size lists tied together as one group.
 Nothing calls it when stamping. To see its answers and score them against the
-stamp keys with the readers off:
+stamp keys:
 
     npm run build && node scripts/solve_relations.mjs --from <saved parses>
 
@@ -121,7 +102,7 @@ alone, so it isn't good enough to stamp from.
 
 ## Testing against sample patterns
 
-The scripts below run real pattern PDFs through the pipeline outside the UI. The PDFs aren't in this repo: they're published by their designers (most are free to download), and the copyright is theirs. Keep your own copies in a folder named `gaugeCalcPatterns/` beside the main checkout (every worktree finds that one), or name another folder with `SAMPLE_PATTERNS_DIR=...` in `.env`: a full path, one starting with `~`, or one relative to the repo root. The scripts read it through `scripts/sampleDir.mjs`. If it's missing, the scripts that run every pattern (batch, validate, test:patterns, stamp-key, eval:dataset) stop with a message; `npm run score` warns and scores the parses without the stamps, and `inspect_output.mjs` skips each PDF it can't find. The scripts that run every pattern use only the PDFs at the top of the folder (the patterns with a module); `npm run score` also finds an answer key's PDF in a subfolder, such as `unbuilt/`. Outputs go to `output/` and `diagnostics/` (both gitignored).
+The scripts below run real pattern PDFs through the pipeline outside the UI. The PDFs aren't in this repo: they're published by their designers (most are free to download), and the copyright is theirs. Keep your own copies in a folder named `gaugeCalcPatterns/` beside the main checkout (every worktree finds that one), or name another folder with `SAMPLE_PATTERNS_DIR=...` in `.env`: a full path, one starting with `~`, or one relative to the repo root. The scripts read it through `scripts/sampleDir.mjs`. If it's missing, the scripts that run every pattern (batch, validate, test:patterns, stamp-key, eval:dataset) stop with a message; `npm run score` warns and scores the parses without the stamps, and `inspect_output.mjs` skips each PDF it can't find. The scripts that run every pattern use only the PDFs at the top of the folder (the original sample patterns); `npm run score` also finds an answer key's PDF in a subfolder, such as `unbuilt/`. Outputs go to `output/` and `diagnostics/` (both gitignored).
 
 ```
 npm run batch -- --sts 20 --row 28 --preferredSize 3 --stampDx 0
@@ -204,7 +185,7 @@ It lists every number that changes. Work out what each should be from the patter
 
 ```
 npm run compare -- main                # this checkout against main (about 6 minutes)
-npm run compare -- main --set new      # only the patterns without a module (about 30 seconds)
+npm run compare -- main --set new      # only the newer patterns (about 30 seconds)
 npm run compare -- main my-branch      # two git refs, or a checkout folder in place of either
 ```
 
@@ -216,7 +197,7 @@ npm run compare -- main --parses testRuns/2026-12-19-01
 
 Each `run-N-parse.json` is stamped at the gauge it was run with, at the pattern's own gauge x1.1 and at 20x28, and the PDF is found by name in `SAMPLE_PATTERNS_DIR`. Pass one pattern's folder inside the run folder to check just that pattern.
 
-Otherwise it uses two sets of saved parses, so it makes no LLM calls and gives the same answer every time. `sample` is 78 parses of the 26 sample patterns, each stamped at 16x22, 20x28, 24x32 and 28x40 (312 runs). `new` is one parse each of 23 patterns without a module, stamped at the pattern's gauge x1.1 and at 20x28 (46 runs). For every run that differs it lists stamps lost, added or moved, notes that changed, and numbers newly missed or no longer missed, then totals for each set. It exits with 1 when anything differs. A git ref is built once into the system temp folder and reused.
+Otherwise it uses two sets of saved parses, so it makes no LLM calls and gives the same answer every time. `sample` is 78 parses of the 26 sample patterns, each stamped at 16x22, 20x28, 24x32 and 28x40 (312 runs). `new` is one parse each of 23 newer patterns, stamped at the pattern's gauge x1.1 and at 20x28 (46 runs). For every run that differs it lists stamps lost, added or moved, notes that changed, and numbers newly missed or no longer missed, then totals for each set. It exits with 1 when anything differs. A git ref is built once into the system temp folder and reused.
 
 `evalData/` (answer keys, stamp keys, and the compare parses in `evalData/compare/`) is a separate private repo, since the files quote the patterns. It's gitignored here.
 

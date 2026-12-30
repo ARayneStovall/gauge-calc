@@ -13,12 +13,12 @@ The scripts draft both keys for you. The real work is checking each draft agains
 
 | Score | What it measures | What it doesn't |
 |---|---|---|
-| Parse accuracy | Share of checks where Gemini read the pattern the same way as your answer key: the gauge, each section's stitch count, row count and repeat sizes, sections found, sections invented | Whether the PDF the knitter downloads is right. The pattern modules and general rules read numbers from the PDF's own text, so a wrong parse is often corrected before stamping, and a right parse can still be stamped wrongly. |
+| Parse accuracy | Share of checks where Gemini read the pattern the same way as your answer key: the gauge, each section's stitch count, row count and repeat sizes, sections found, sections invented | Whether the PDF the knitter downloads is right. The general rules read numbers from the PDF's own text, so a wrong parse is often corrected before stamping, and a right parse can still be stamped wrongly. |
 | Stamps right | Every number and note your stamp key lists, compared with what the app drew on the PDF: right, wrong, missing, or extra (changed when it should have stayed) | Numbers your key doesn't list. A key only covers the numbers that changed when it was drafted, plus any you add by hand. |
 
 Two things change what a score means:
 
-- **Which patterns you choose.** Patterns in `src/patterns/` have their own module, built while looking at that pattern, so they score close to their best. The honest test is patterns the project hasn't seen. The "Project structure" section of [development.md](development.md) names the pattern most modules were built from, and the general rules were tuned on other sample patterns too. If you're not sure whether the project has seen a pattern, ask the maintainer, or choose patterns published recently. Report the two groups separately.
+- **Which patterns you choose.** The general rules were tuned on the sample patterns, so those score closer to their best. The honest test is patterns the project hasn't seen. If you're not sure whether it has seen a pattern, ask the maintainer, or choose patterns published recently. Report the two groups separately.
 - **Gemini isn't deterministic.** The same pattern can score 60% on one run and 75% on the next. Parse each pattern at least 3 times, and look at the spread across runs before you read anything into a difference of a few points.
 
 ## 1. Set up (about 10 minutes)
@@ -162,7 +162,7 @@ A live run (`npm run score -- --repeat 3`, without `--from`) scores stamps too, 
 
 Give enough for someone else to judge the figure:
 
-- the number of patterns, and how many had their own module;
+- the number of patterns, and how many the project had seen before;
 - parse accuracy with its range across runs, not just the average;
 - stamps right as "N of M", for each group of patterns;
 - the mistakes that matter to a knitter (a wrong cast-on matters more than a missed heading), with examples from `mistakes.txt`.

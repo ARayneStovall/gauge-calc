@@ -5,7 +5,6 @@
 //
 //   npm run build && node scripts/score_links.mjs
 //   node scripts/score_links.mjs --files "a,b"     names containing these
-//   node scripts/score_links.mjs --no-readers      with the garment readers off
 //   node scripts/score_links.mjs --broken          show each broken link
 //   node scripts/score_links.mjs --check           only check the lists themselves
 //
@@ -28,13 +27,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findSamplePdf } from "./sampleDir.mjs";
-import { extractPatternText, readerSwitch, stampPattern } from "../dist/pipeline/extractStampText.js";
+import { extractPatternText, stampPattern } from "../dist/pipeline/extractStampText.js";
 import { buildMatchContext } from "../dist/pipeline/parse.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
 const names = args.includes("--files") ? args[args.indexOf("--files") + 1].split(",") : undefined;
-readerSwitch.off = args.includes("--no-readers");
 
 const linksDir = path.join(root, "evalData", "links");
 const parsesDir = path.join(root, "evalData", "compare", "new");

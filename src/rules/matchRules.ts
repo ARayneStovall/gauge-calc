@@ -25,11 +25,11 @@ export interface MatchContext {
     patternText: string;
     slots: Map<number, SizeListSlot>;
     resolved: ResolvedSize | null;
-    // Offsets of numbers already handled by position (see yoke.ts), which
+    // Offsets of numbers already already handled, which
     // nothing else may match.
     taken?: Set<number>;
     // Set when the page has no room for the note a 0 needs, so rows can't be
-    // left out (see collarYoke.ts).
+    // left out.
     keepAllRows?: boolean;
     // Stretches after a total that was moved off its gauge count to agree with
     // its repeats (see loneTotals.ts), and by how much: totals later in the
@@ -37,8 +37,7 @@ export interface MatchContext {
     totalShifts?: Array<{ start: number; end: number; by: number }>;
     // Where parts for only some sizes start (see findPartHeadings), the size
     // they were read for, and where the pattern's sections start: a part ends
-    // with its section. A pattern module reading another size's numbers
-    // doesn't use them.
+    // with its section. Reading another size's numbers doesn't use them.
     partHeadings?: PartHeading[];
     partHeadingsFor?: { position: number; totalSizes: number } | undefined;
     sectionStarts?: number[];
