@@ -461,6 +461,33 @@ function regrouped(lists: PartList[], run: Run, newTotal: number): ((n: PartNumb
     return n => ideals.get(n.offset) ?? n.value;
 }
 
+// The same parts listed again after increases, grouped another way: "K20
+// (Back) ... K40 (Front) ... K20 (Back)", then "48 sts each Front/Back". Each
+// part goes from its new count in the list before by the stitches the pattern
+// adds to it, scaled the way the total's growth is, not by a fresh split of the
+// total. Only where the total grows and no part shrinks.
+function grown(before: PartList, run: Run, newTotal: number): ((n: PartNumber) => number) | undefined {
+    const added = run.sum - before.total, newAdded = newTotal - before.newTotal;
+    if (!(added > 0 && newAdded > 0)) return undefined;
+    // All of each part's stitches, however many numbers they're printed as.
+    const stitchesOf = (numbers: PartNumber[], part: string, valueOf: (n: PartNumber) => number) => numbers
+        .filter(n => !n.fixed && n.parts.includes(part)).reduce((sum, n) => sum + n.weight / n.parts.length * valueOf(n), 0);
+    const ideals = new Map<number, number>();
+    for (const n of run.numbers) {
+        if (n.fixed) continue;
+        let now = 0, then = 0;
+        for (const part of n.parts) {
+            const printed = stitchesOf(run.numbers, part, b => b.value);
+            const old = stitchesOf(before.numbers, part, b => b.value);
+            if (!(old > 0) || printed < old) return undefined;
+            now += printed;
+            then += stitchesOf(before.numbers, part, b => before.newValues.get(b.offset)!) + (printed - old) * newAdded / added;
+        }
+        ideals.set(n.offset, n.value * then / now);
+    }
+    return n => ideals.get(n.offset) ?? n.value;
+}
+
 export function findPartLists(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, runs?: Run[]): PartList[] {
     const lists: PartList[] = [];
     const all = runs ?? findRuns(context, sections, ranges);
@@ -481,7 +508,7 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
         const earlier = (n: PartNumber) => before?.numbers.find(b => b.parts.join("+") === n.parts.join("+") && b.weight === n.weight);
         const carried = before && before.total !== sum && numbers.every(n => earlier(n))
             ? (n: PartNumber) => before.newValues.get(earlier(n)!.offset)! + (n.value - earlier(n)!.value) * (newTotal - before.newTotal) / (sum - before.total)
-            : regrouped(lists, run, newTotal);
+            : (before && grown(before, run, newTotal)) ?? regrouped(lists, run, newTotal);
         let newValues = (carried && solveSplit(numbers, newTotal, carried)) ?? solveSplit(numbers, newTotal);
         // A part a later section was given before the shaping moved the total
         // keeps that count, and the others take the change, so the list and
