@@ -291,3 +291,20 @@ test("a marker named M1 isn't a make one", () => {
     assert.deepEqual(suggestions("Place M2. There are 36 (38, 40) sts after each M1R."), [null]);
     assert.deepEqual(suggestions("There are 36 (38, 40) sts after each M1."), [null]);
 });
+
+test("words that only say where to work don't hold back a rough count", () => {
+    const suggestions = (text: string) => brief(find(text, { resolved: THREE })).map(([, , suggestion]) => suggestion);
+    const first = (text: string) => suggestions(text)[0];
+    assert.equal(typeof first("Pick up 36 (38, 40) sts and knit until the last st."), "number");
+    assert.equal(typeof first("Pick up 36 (38, 40) sts (one in every cast on stitch)."), "number");
+    assert.equal(typeof first("Pick up 36 (38, 40) sts, 3 sts from every 5 rows."), "number");
+    assert.equal(typeof first("Knit the remaining 36 (38, 40) sts."), "number");
+    // The number in a pick-up rate stays as it is.
+    assert.equal(first("Pick up 36 (38, 40) sts from every 45 rows."), null);
+    assert.equal(first("Pick up 36 (38, 40) new sts evenly from every 45 rows."), null);
+    // The same words still count when they're about shaping.
+    assert.equal(first("Work until 36 (38, 40) sts remain."), null);
+    assert.equal(first("Increase in every st to 36 (38, 40) sts."), null);
+    assert.equal(first("Work 2 sts in every st to get 36 (38, 40) sts."), null);
+    assert.equal(first("Pick up 36 (38, 40) sts, then turn every 2 rows."), null);
+});
