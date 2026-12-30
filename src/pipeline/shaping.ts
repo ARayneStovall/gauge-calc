@@ -6,6 +6,29 @@ import type { MatchContext } from "../rules/matchRules.js";
 import { REPEAT_REACH, findPrintedOffset, findPrintedOffsets, isPrintedInRange } from "./printedNumbers.js";
 import { toeEnds } from "./sockTargets.js";
 
+// A section given two steps of shaping can come back with the first one's total
+// as its count: 178 up to 202, then on to 218, counted as 202. The last step
+// then goes nowhere, and 202 is rounded on its own. Where the step before adds
+// up to the last one's start, the count is the total the last one reaches, so
+// long as the pattern prints it after that start: before it is where the
+// shaping came from.
+export function completeCutShortSections(sections: WorkingSection[], ranges: SectionRanges, context: MatchContext): WorkingSection[] {
+    return sections.map((section: WorkingSection, index: number) => {
+        const phases = Array.isArray(section.shaping_phases) ? section.shaping_phases : [];
+        const [before, last] = [phases.at(-2), phases.at(-1)];
+        if (!before || !last) return section;
+        const count = Number(section.stitch_count);
+        const change = (phase: WorkingShapingPhase) => Math.abs(Number(phase.stitches_per_event) * Number(phase.event_count));
+        if (Number(last.start_stitch_count) !== count || Math.abs(count - Number(before.start_stitch_count)) !== change(before) || !change(last)) return section;
+        const range = ranges.get(index);
+        const at = findPrintedOffset(count, "listed", range, context);
+        if (!range || at === undefined) return section;
+        const later = { start: at + 1, end: range.end };
+        const ends = [count + change(last), count - change(last)].filter(end => isPrintedInRange(end, "listed", later, context));
+        return ends.length === 1 ? { ...section, stitch_count: ends[0]! } : section;
+    });
+}
+
 // Ties a section's shaping to the section before it when the pattern writes out
 // the first round and counts it in the total: cast on 48, "you should now have
 // 50", "work rounds 1-2 a total of 12 times", 72. Rounded one at a time, the

@@ -4,9 +4,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fitShaping, ordinal, type ShapingPhaseIn } from "../rules/rescale.js";
-import { alignShapingEnds, buildShapingTargets, fitSectionShaping, spacingNote as mixNoteFor } from "./shaping.js";
+import { alignShapingEnds, buildShapingTargets, completeCutShortSections, fitSectionShaping, spacingNote as mixNoteFor } from "./shaping.js";
 import { findItemStamps, stampedText } from "./itemStamps.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
+import { buildMatchContext } from "./parse.js";
 
 const phase = (over: Partial<ShapingPhaseIn>): ShapingPhaseIn => ({
     newStart: 72, rawStart: 54, rawEnd: 38, idealEnd: 50.7, multiple: 1, stitchesPerEvent: 2,
@@ -487,4 +488,29 @@ test("a sleeve's long rate that speeds up to every other row is still rescaled",
     const fitted = fitSectionShaping(sleeveTwoRates, 18, 18, 24, 32);
     assert.ok(fitted[0]!.intervalRows > 8, JSON.stringify(fitted));
     assert.equal(fitted[1]!.intervalRows, 2);
+});
+
+test("a section counted at its first step's total ends where its last step does", () => {
+    const text = "Sizes: 1 (2, 3). Cast on (152, 168, 178) sts. Work R1-2 3 times. You should now have (176, 192, 202) sts. Work R3 4 times. You should now have (184, 200, 218) sts.";
+    const step = (start_stitch_count: number, stitches_per_event: number, event_count: number) => ({ start_stitch_count, stitches_per_event, event_count, interval_rows: 2 });
+    const complete = (stitch_count: number, shaping_phases: ReturnType<typeof step>[]) =>
+        completeCutShortSections([{ name: "Yoke", stitch_count, shaping_phases }], new Map([[0, { start: 0, end: text.length }]]), buildMatchContext(text, "3"))[0]!.stitch_count;
+    const steps = [step(178, 8, 3), step(202, 4, 4)];
+    assert.equal(complete(202, steps), 218);
+    assert.equal(complete(218, steps), 218);
+    // Not where the step before doesn't add up, the total isn't printed, or
+    // there's only one step, which can give its end as its start.
+    assert.equal(complete(202, [step(178, 8, 2), step(202, 4, 4)]), 202);
+    assert.equal(complete(202, [step(178, 8, 3), step(202, 4, 5)]), 202);
+    assert.equal(complete(202, [step(202, 4, 4)]), 202);
+    // A total printed before the step is where the shaping came from, not
+    // where it goes: 178 up to 202, then on to an unprinted 226.
+    assert.equal(complete(202, [step(178, 8, 3), step(202, 8, 3)]), 202);
+});
+
+test("a waist decreased and increased back by the same amount ends where it started", () => {
+    const text = "Sizes: 1 (2, 3). You have (150, 156, 162) sts. Decrease 3 times to (132, 138, 144) sts. Increase 3 times to (150, 156, 162) sts.";
+    const step = (start_stitch_count: number) => ({ start_stitch_count, stitches_per_event: 6, event_count: 3, interval_rows: 8 });
+    const [waist] = completeCutShortSections([{ name: "Waist", stitch_count: 144, shaping_phases: [step(162), step(144)] }], new Map([[0, { start: 0, end: text.length }]]), buildMatchContext(text, "3"));
+    assert.equal(waist!.stitch_count, 162);
 });
