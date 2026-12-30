@@ -183,7 +183,7 @@ function sentenceAround(text: string, start: number, end: number): { start: numb
 
 // "3 sts from every 5 rows" is a rate, which holds while both gauges change
 // alike, so the number in it isn't one to scale.
-const PICK_UP_RATE_REGEX = /^[\s)\]]*(?:(?:sts?|stitch(?:es)?)\s+)?from\s+every\s+\d+(?:\s+\w+)?\s+rows?\b/i;
+const PICK_UP_RATE_REGEX = /^[\s)\]]*(?:[a-z]+\s+){0,3}from\s+every\s+\d+(?:\s+\w+)?\s+rows?\b/i;
 
 function canSuggest(text: string, kind: MissedKind, number: OwnNumber): boolean {
     if (kind !== "stitches" || isRange(number.original)) return false;
