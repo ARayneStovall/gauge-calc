@@ -8,7 +8,7 @@ import { type MatchContext } from "../rules/matchRules.js";
 import { type StampLayout, characterEdges, fallbackWidth, layoutStamp, placeInMargin, placeNote, readGlyphs, spacesDrawn } from "./stampLayout.js";
 import { findItemStamps, stampedText } from "./itemStamps.js";
 import { InsufficientPatternTextError, MIN_PATTERN_TEXT_LENGTH, NO_TEXT_MESSAGE, buildMatchContext, prepareParse, prompting } from "./parse.js";
-import { type TextItemInfo, extractPatternText, findWordItems } from "./pdfText.js";
+import { type TextItemInfo, extractPatternText, findPageTops, findWordItems } from "./pdfText.js";
 import type { StampDiagnostic, StampedNote, StampedPattern } from "./results.js";
 import { computeSectionRanges } from "./sectionRanges.js";
 import { buildShapingTargets } from "./shaping.js";
@@ -68,6 +68,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows, sectionStarts, stepFixes };
     // alignSections cuts some ranges short, and a missed number still needs its section.
     const fullRanges = [...rangeByIndex];
+    // Rough counts are only shown, so they can take the closer reading.
+    const suggestionRanges = [...computeSectionRanges(patternText, patternResults.sections.sections, findPageTops(pageTextInfoArrays))];
     const aligned = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
     const { sectionList, notes, settled, leftAsPrinted } = aligned;
     const sectionIndexAt = (offset: number) => fullRanges.find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
@@ -374,10 +376,11 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const stampedOffsets = new Set(stamps.map(stamp => stamp.numberOffset));
     const pageOf = (offset: number) => pageTextInfoArrays.findLastIndex(items => items.some(item => item.offset >= 0 && item.offset <= offset)) + 1;
     const onPage = (numbers: ReturnType<typeof findUnlistedMissedNumbers>) => numbers.map(number => {
-        const section = sectionList[fullRanges.find(([, range]) => range.start >= 0 && number.offset >= range.start && number.offset < range.end)?.[0] ?? -1];
+        const sectionIn = (ranges: typeof fullRanges) => sectionList[ranges.find(([, range]) => range.start >= 0 && number.offset >= range.start && number.offset < range.end)?.[0] ?? -1];
+        const section = sectionIn(fullRanges);
         return {
             ...number,
-            suggestion: keepSuggestion(number, section),
+            suggestion: keepSuggestion(number, sectionIn(suggestionRanges)),
             page: pageOf(number.offset),
             sectionName: section?.name ?? ""
         };

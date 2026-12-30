@@ -115,6 +115,31 @@ export interface TextItemInfo {
     y: number;
 }
 
+// Some PDFs store a page's top line after the text under it, so a heading there
+// sits after its own section in the pattern's text. For each such line, where
+// its page's text starts, keyed by the offset of each item on the line. A line
+// printed in more than one place isn't one: two columns can start level. A
+// title printed at the same height on most pages doesn't count as the top line.
+export function findPageTops(pages: TextItemInfo[][]): PageTops {
+    const tops: PageTops = new Map();
+    const place = (item: TextItemInfo) => `${Math.round(item.y)} ${item.text.trim()}`;
+    const pagesWith = new Map<string, number>();
+    for (const items of pages) {
+        for (const at of new Set(items.map(place))) pagesWith.set(at, (pagesWith.get(at) ?? 0) + 1);
+    }
+    const isRunningTitle = (item: TextItemInfo) => pagesWith.get(place(item))! > Math.max(2, pages.length / 2);
+    for (const items of pages) {
+        const printed = items.filter(item => item.offset >= 0 && item.text.trim());
+        const highest = Math.max(...printed.filter(item => !isRunningTitle(item)).map(item => item.y));
+        const line = printed.flatMap((item, i) => !isRunningTitle(item) && item.y > highest - 0.5 ? [i] : []);
+        if (!line.length || line.at(-1)! - line[0]! !== line.length - 1) continue;
+        for (const i of line) tops.set(printed[i]!.offset, printed[0]!.offset);
+    }
+    return tops;
+}
+
+export type PageTops = Map<number, number>;
+
 // The text items a word is printed across, which can be more than one ("nine" +
 // "teen"). Null unless they cover it all on one line of one page.
 export function findWordItems(items: TextItemInfo[], offset: number, length: number): number[] | null {

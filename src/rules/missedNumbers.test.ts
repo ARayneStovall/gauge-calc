@@ -283,3 +283,11 @@ test("a repeat count written as a word is flagged if it wasn't stamped", () => {
     assert.deepEqual(flagged([text.indexOf("twenty")], 20), []);
     assert.deepEqual(flagged([], 28), []);
 });
+
+test("a marker named M1 isn't a make one", () => {
+    const suggestions = (text: string) => brief(find(text, { resolved: THREE })).map(([, , suggestion]) => suggestion);
+    assert.deepEqual(suggestions("Place M2. There are 36 (38, 40) sts between M1 and M2."), [60]);
+    // M1R is still an increase, and so is M1 where no markers are named that way.
+    assert.deepEqual(suggestions("Place M2. There are 36 (38, 40) sts after each M1R."), [null]);
+    assert.deepEqual(suggestions("There are 36 (38, 40) sts after each M1."), [null]);
+});

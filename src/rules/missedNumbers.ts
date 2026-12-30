@@ -156,6 +156,11 @@ function kindOf(text: string, { listStart, listEnd }: OwnNumber): MissedKind {
 // add 2 each time at any gauge, but scaled one by one they'd go 20, 24, 27.
 const DEPENDENT_REGEX = /\b(?:m1\w*|make\s+one|inc(?:r(?:eas\w*)?)?|dec(?:r(?:eas\w*)?)?|\w*tog\w*|ssk|ssp|skp|kfb|pfb|yo|turn|wrap\w*|shap\w*|rep|repeat\w*|until|remain\w*|every|ds(?:es)?|double\s+stitch|short\s+rows?|(?:ti|�)mes)\b|\*/i;
 
+// Some patterns name their markers M1, M2 and so on, which isn't "make 1".
+// M1R and M1L don't match, so they still count as increases.
+const NAMES_MARKERS_REGEX = /\b(?:[Pp]lace|[Mm]arkers?)\s+M[2-9]\b/;
+const MARKER_NAME_REGEX = /\bM\d+\b/g;
+
 // "Row 2 (WS):", "Short row 1:": what comes after is an instruction of its own.
 const ROW_HEADING = String.raw`(?:rows?|rounds?|rnds?|r)\s*\d+[^.:]{0,20}:`;
 const SENTENCE_START_REGEX = new RegExp(String.raw`[.!?]\s+(?=[A-Z[(])|\b${ROW_HEADING}\s*`, "gi");
@@ -176,7 +181,9 @@ function canSuggest(text: string, kind: MissedKind, number: OwnNumber): boolean 
     // A crochet round's totals follow from its repeats.
     if (CROCHET_REGEX.test(text.slice(number.listEnd, number.listEnd + 20)) || CHAIN_REGEX.test(text.slice(Math.max(0, number.listStart - 20), number.listStart))) return false;
     const sentence = sentenceAround(text, number.listStart, number.listEnd);
-    return !DEPENDENT_REGEX.test(text.slice(sentence.start, sentence.end));
+    let words = text.slice(sentence.start, sentence.end);
+    if (NAMES_MARKERS_REGEX.test(text)) words = words.replace(MARKER_NAME_REGEX, "marker");
+    return !DEPENDENT_REGEX.test(words);
 }
 
 // Whether scaling would leave it as it is, so there's nothing to work out. A

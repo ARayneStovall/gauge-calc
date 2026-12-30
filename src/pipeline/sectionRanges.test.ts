@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { computeSectionRanges } from "./sectionRanges.js";
+import { findPageTops } from "./pdfText.js";
 
 function section(name: string, source_quote: string) {
     return { name, source_quote, stitch_count: 0, repeat_multiple: 1, row_count: 0, row_repeat_multiple: 1, shaping_phases: [] };
@@ -137,4 +138,22 @@ test("a section the page layout puts out of order still starts at its heading", 
     const text = "heel turn: 18 sts remain. toe: The toe is shaped by decreases. Work 6 times. Graft 20 sts. gusset: Pick up 16 sts.";
     const [, , toe] = rangesOf(text, [section("heel turn", "18 sts remain."), section("gusset", "Pick up 16 sts."), section("toe", "Graft 20 sts.")]);
     assert.equal(toe, "toe: The toe is shaped by decreases. Work 6 times. Graft 20 sts.");
+});
+
+test("a heading stored after its page's text covers the whole page", () => {
+    const text = "Sizes and gauge. Cast on 60 sts. YOKE Now increase. YOKE CONT’D You have 90 sts. ";
+    const item = (words: string, y: number) => ({ text: words, offset: text.indexOf(words), y });
+    const pages = [[item("Sizes and gauge.", 700)], [item("Cast on 60 sts.", 690), item("YOKE", 750)], [item("YOKE CONT’D", 750), item("You have 90 sts.", 690)]];
+    const yoke = [{ name: "YOKE", source_quote: "You have 90 sts." }];
+    assert.equal(computeSectionRanges(text, yoke, findPageTops(pages)).get(0)!.start, text.indexOf("Cast on"));
+});
+
+test("two columns starting level aren't a page heading", () => {
+    const items = [{ text: "BODY", offset: 0, y: 750 }, { text: "Knit.", offset: 5, y: 700 }, { text: "SLEEVES", offset: 11, y: 750 }];
+    assert.equal(findPageTops([items]).size, 0);
+});
+
+test("a running title above a page's heading is passed over", () => {
+    const pages = [0, 100, 200].map(at => [{ text: "Text.", offset: at, y: 690 }, { text: "THE PULLOVER", offset: at + 10, y: 760 }, { text: `PART ${at}`, offset: at + 30, y: 750 }]);
+    assert.equal(findPageTops(pages).get(130), 100);
 });

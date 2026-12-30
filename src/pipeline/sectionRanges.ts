@@ -1,4 +1,5 @@
 import type { SectionRanges, WorkingSection } from "../types.js";
+import type { PageTops } from "./pdfText.js";
 
 // Headings almost every pattern places after all real garment-construction
 // sections: an abbreviation key, finishing/grafting steps, a techniques or
@@ -173,10 +174,14 @@ function looksLikeHeading(patternText: string, name: string, start: number, end:
     return /^\s*:/.test(after) || (trimmed !== trimmed.toLowerCase() && /^\s*[A-Z0-9(\[*]/.test(after));
 }
 
+const CONTINUED_REGEX = /^\s*\(?\s*(?:cont(?:['’]d|\.|inued\b))/i;
+
 // Where a section's heading starts, searching only within [from, to): the
 // last match that reads as a heading, since the heading sits closest above
-// the section's own text, or else the last match of any kind.
-function findHeadingBefore(patternText: string, name: string, from: number, to: number): { start: number; end: number } | null {
+// the section's own text, or else the last match of any kind. A "CONT'D"
+// heading only carries an earlier one on, so with `preferOriginal` that one is
+// taken if it's there.
+function findHeadingBefore(patternText: string, name: string, from: number, to: number, preferOriginal: boolean): { start: number; end: number } | null {
     const pattern = headingPattern(name);
     if (!pattern || to <= from) return null;
     let last: { start: number; end: number } | null = null;
@@ -184,7 +189,8 @@ function findHeadingBefore(patternText: string, name: string, from: number, to: 
     pattern.lastIndex = from;
     for (let m = pattern.exec(patternText); m && m.index + m[0].length <= to; m = pattern.exec(patternText)) {
         last = { start: m.index, end: m.index + m[0].length };
-        if (looksLikeHeading(patternText, name, last.start, last.end)) lastHeading = last;
+        const carriedOn = preferOriginal && CONTINUED_REGEX.test(patternText.slice(last.end, last.end + 14));
+        if (looksLikeHeading(patternText, name, last.start, last.end) && !(carriedOn && lastHeading)) lastHeading = last;
         pattern.lastIndex = m.index + 1;
     }
     return lastHeading ?? last;
@@ -216,7 +222,12 @@ function findHeadingAfter(patternText: string, name: string, from: number): { st
 // the checkpoint. When no heading is found before the quote, the quote is
 // the start, as before; with no usable quote, the first real heading after
 // the previous section is (see findHeadingAfter).
-export function computeSectionRanges(patternText: string, sections: WorkingSection[]): SectionRanges {
+//
+// With `pageTops`, a heading at the top of its page covers the whole page, and
+// a "CONT'D" heading gives way to the original. That's only used to place rough
+// counts: rescaling the numbers this takes in, without the ones that add up to
+// them, can leave a page that contradicts itself.
+export function computeSectionRanges(patternText: string, sections: WorkingSection[], pageTops?: PageTops): SectionRanges {
     let searchCursor = 0;
     const claimedStarts = new Set<number>();
     const sectionBoundaries = sections.map((section: WorkingSection, index: number) => {
@@ -255,10 +266,12 @@ export function computeSectionRanges(patternText: string, sections: WorkingSecti
             // mention any part of the pattern.
             const outOfOrder = start < searchCursor;
             const from = outOfOrder ? Math.max(0, ...[...claimedStarts].filter(s => s < start).map(s => s + 1)) : searchCursor;
-            const heading = findHeadingBefore(patternText, name, from, start);
+            const heading = findHeadingBefore(patternText, name, from, start, pageTops !== undefined);
             if (heading && (!outOfOrder || looksLikeHeading(patternText, name, heading.start, heading.end))) {
-                start = heading.start;
-                anchorLength = heading.end - heading.start;
+                // A heading at the top of its page covers the whole page.
+                const pageStart = pageTops?.get(heading.start);
+                start = pageStart === undefined ? heading.start : Math.max(from, pageStart);
+                anchorLength = heading.end - start;
             }
         }
         if (claimedStarts.has(start)) {
