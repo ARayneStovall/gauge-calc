@@ -120,9 +120,9 @@ export interface TextItemInfo {
 // Some PDFs store a page's top line after the text under it, so a heading there
 // sits after its own section in the pattern's text. For each such line, where
 // its page's text starts, keyed by the offset of each item on the line. A line
-// printed in more than one place isn't one: two columns can start level. Nor is
-// a line that starts right of the page's left edge, which can head a second
-// column that starts higher than the first. A
+// printed in more than one place isn't one: two columns can start level. Only
+// the item at the page's left edge counts, so a heading over a second column
+// doesn't, whether it starts higher than the first or level with it. A
 // title printed at the same height on most pages doesn't count as the top line.
 export function findPageTops(pages: TextItemInfo[][]): PageTops {
     const tops: PageTops = new Map();
@@ -138,8 +138,9 @@ export function findPageTops(pages: TextItemInfo[][]): PageTops {
         const line = printed.flatMap((item, i) => !isRunningTitle(item) && item.y > highest - 0.5 ? [i] : []);
         if (!line.length || line.at(-1)! - line[0]! !== line.length - 1) continue;
         const leftEdge = Math.min(...printed.map(item => item.x!));
-        if (Math.min(...line.map(i => printed[i]!.x!)) > leftEdge + 2) continue;
-        for (const i of line) tops.set(printed[i]!.offset, printed[0]!.offset);
+        for (const i of line) {
+            if (printed[i]!.x! <= leftEdge + 2) tops.set(printed[i]!.offset, printed[0]!.offset);
+        }
     }
     return tops;
 }

@@ -162,3 +162,8 @@ test("a second column that starts higher than the first isn't a page heading", (
     const items = [{ text: "Knit.", offset: 0, x: 37, y: 500 }, { text: "SLEEVES", offset: 6, x: 300, y: 750 }];
     assert.equal(findPageTops([items]).size, 0);
 });
+
+test("a second column's heading level with the first's isn't a page heading", () => {
+    const items = [{ text: "Gauge.", offset: 0, x: 37, y: 500 }, { text: "BODY", offset: 7, x: 37, y: 750 }, { text: "SLEEVES", offset: 12, x: 300, y: 750 }];
+    assert.deepEqual([...findPageTops([items]).keys()], [7]);
+});
