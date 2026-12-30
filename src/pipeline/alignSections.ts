@@ -90,11 +90,12 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
     const sectionAt = (offset: number) => [...ranges].find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
     const found = findTotalledRepeats(context);
     const isOnOneLine = (offset: number, length: number) => textItems.some(items => findWordItems(items, offset, length));
-    const repeats = found.map((repeat, i) => {
+    const withMentions = found.map((repeat, i) => {
         // Later mentions of the total, up to the next repeat.
         const end = Math.min(ranges.get(sectionAt(repeat.times.offset) ?? -1)?.end ?? 0, found[i + 1]?.times.offset ?? Infinity);
         return { ...repeat, mentions: findTotalMentions(repeat.total, end, context) };
-    }).filter(repeat => {
+    });
+    const repeats = withMentions.filter((repeat, i) => {
         const { times, total, extraS, repeatsFrom, plain, mentions } = repeat;
         const index = sectionAt(times.offset) ?? -1;
         // The rows it repeats have to be in the same section.
@@ -107,7 +108,8 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
         if (plain && onPage && section && !section.shaping_phases?.length && !section.heel_turns?.length && !/\bheel\b/i.test(section.name ?? "")) return true;
         // Nothing else may change the total either.
         const start = ranges.get(index)?.start ?? -1;
-        claim(context, [total.offset, ...mentions, ...start >= 0 ? findEarlierCounts(repeat, start, context) : []]);
+        const earlier = start >= 0 ? findEarlierCounts(repeat, start, context, withMentions[i - 1]) : [];
+        claim(context, [total.offset, ...mentions, ...earlier]);
         return false;
     });
     // Shaping the yoke's reader has stamped itself isn't the general rules' to rescale again.

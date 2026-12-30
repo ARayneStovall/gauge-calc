@@ -113,3 +113,14 @@ test("a gauge statement nearby doesn't make a repeat part of a swatch", async ()
 test("where a repeat can't change, the same count before it doesn't either", async () => {
     assert.deepEqual(await rounds("Weave as you go.", "k1, ssk, k to end"), []);
 });
+
+test("a blocked repeat leaves the repeat before it to change", async () => {
+    const after = async (...between: string[]) => (await stampPage([
+        "Sizes S (M, L, XL)", "Leg", "Cast on 40 (44, 48, 52) sts. Work 60 rounds as follows.", "Round 1: knit. Round 2: purl.",
+        "Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total).", ...between,
+        "Round 3: k1, ssk, k to end. Round 4: purl.", "Repeat Rounds 3 and 4 twenty-nine more times (60 rounds total).",
+    ], 24, 20, [{ name: "Leg", source_quote: "Leg Cast on 40", stitch_count: 40, row_count: 60 }])).changes.filter(c => c.was === "60" || c.was === "twenty-nine").map(c => `${c.was}>${c.now}`);
+    assert.deepEqual(await after(), ["60>38", "twenty-nine>18", "60>38"]);
+    // Its later mention changes with it.
+    assert.deepEqual(await after("When 60 rounds have been worked, place a marker."), ["60>38", "twenty-nine>18", "60>38", "60>38"]);
+});

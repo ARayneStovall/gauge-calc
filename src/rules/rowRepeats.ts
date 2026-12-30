@@ -173,11 +173,14 @@ export function findTotalMentions(total: TotalledRepeat["total"], end: number, c
 }
 
 // The total printed as a row count before its repeat: "Work 60 rounds as
-// follows". Where the repeat can't change, these mustn't either.
-export function findEarlierCounts({ times, total }: TotalledRepeat, start: number, context: MatchContext): number[] {
+// follows". Where the repeat can't change, these mustn't either. The repeat
+// before this one keeps its own total, the counts before that and its mentions.
+export function findEarlierCounts({ times, total }: TotalledRepeat, start: number, context: MatchContext, previous?: TotalledRepeat & { mentions: number[] }): number[] {
     const numberText = String(total.value);
     const counts: number[] = [];
-    for (let at = context.patternText.indexOf(numberText, start); at !== -1 && at < times.offset; at = context.patternText.indexOf(numberText, at + 1)) {
+    const from = Math.max(start, previous ? previous.total.offset + String(previous.total.value).length : 0);
+    for (let at = context.patternText.indexOf(numberText, from); at !== -1 && at < times.offset; at = context.patternText.indexOf(numberText, at + 1)) {
+        if (previous?.mentions.includes(at)) continue;
         if (isAcceptableMatch(context, at, numberText, "rows") && ROWS.test(context.patternText.slice(at + numberText.length, at + 40))) counts.push(at);
     }
     return counts;
