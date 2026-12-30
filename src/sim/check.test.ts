@@ -1,0 +1,46 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { checkPattern } from "./check.js";
+
+const verdicts = (text: string) => checkPattern(text).counts.map(c => c.verdict);
+
+test("a cast-on, repeated rows and the total they make, in every size", () => {
+    const text = "Cast on 20 (24) sts. Row 1 (RS): k1, m1l, k to last st, m1r, k1. Row 2: purl to end. "
+        + "Repeat rows 1-2 another 2 (3) more times. You should now have 26 (32) sts.";
+    assert.deepEqual(verdicts(text), ["confirmed"]);
+});
+
+test("a wrong total fails", () => {
+    const text = "Cast on 20 sts. Row 1: k1, m1l, k to end. Row 2: purl to end. Work rows 1-2 a total of 4 times. [25 sts]";
+    assert.deepEqual(verdicts(text), ["failed"]);
+});
+
+test("a row's note is checked with no cast-on to start from", () => {
+    assert.deepEqual(verdicts("Round 1: [kfb, k to 1 st before marker, kfb, sm] 4 times. (8 sts increased)"), ["confirmed"]);
+    assert.deepEqual(verdicts("Round 1: [kfb, k to marker, sm] 4 times. (8 sts increased)"), ["failed"]);
+});
+
+test("shaping the rows don't show leaves a total unchecked", () => {
+    const text = "Cast on 20 sts. Row 1: knit to end. Bind off 4 sts at each side. Row 2: purl to end. [12 sts]";
+    assert.deepEqual(verdicts(text), ["unchecked"]);
+});
+
+test("a repeat still works after a total has been printed part way", () => {
+    const text = "Cast on 40 sts. Round 1: [k1, ssk, knit to 3 sts before marker, k2tog, k1, sm] 2 times. (4 sts dec) Round 2: knit. "
+        + "Work rounds 1-2 a total of 3 times. [28 sts] Work round 1 a further 1 times. [24 sts]";
+    assert.ok(!verdicts(text).includes("failed"));
+});
+
+test("\"until 2 sts remain\" is where to stop, not a total", () => {
+    assert.deepEqual(verdicts("Cast on 20 sts. Row 1: k2, m1r, k until 2 sts remain, m1l, k2. 2 sts inc'd."), ["confirmed"]);
+});
+
+test("rows for some sizes only aren't followed", () => {
+    const text = "Cast on 20 (20) sts. Size 2 only Increase Round: [kfb] 20 times. There are now 20 (40) sts.";
+    assert.ok(!verdicts(text).includes("failed"));
+});
+
+test("knitting to a length, or joining in the round, keeps the count", () => {
+    const text = "Cast on 20 sts. Join in the round. Knit until the piece measures 3 cm. Round 1: [kfb] 20 times. [40 sts]";
+    assert.deepEqual(verdicts(text), ["confirmed"]);
+});
