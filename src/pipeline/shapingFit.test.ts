@@ -503,4 +503,14 @@ test("a section counted at its first step's total ends where its last step does"
     assert.equal(complete(202, [step(178, 8, 2), step(202, 4, 4)]), 202);
     assert.equal(complete(202, [step(178, 8, 3), step(202, 4, 5)]), 202);
     assert.equal(complete(202, [step(202, 4, 4)]), 202);
+    // A total printed before the step is where the shaping came from, not
+    // where it goes: 178 up to 202, then on to an unprinted 226.
+    assert.equal(complete(202, [step(178, 8, 3), step(202, 8, 3)]), 202);
+});
+
+test("a waist decreased and increased back by the same amount ends where it started", () => {
+    const text = "Sizes: 1 (2, 3). You have (150, 156, 162) sts. Decrease 3 times to (132, 138, 144) sts. Increase 3 times to (150, 156, 162) sts.";
+    const step = (start_stitch_count: number) => ({ start_stitch_count, stitches_per_event: 6, event_count: 3, interval_rows: 8 });
+    const [waist] = completeCutShortSections([{ name: "Waist", stitch_count: 144, shaping_phases: [step(162), step(144)] }], new Map([[0, { start: 0, end: text.length }]]), buildMatchContext(text, "3"));
+    assert.equal(waist!.stitch_count, 162);
 });

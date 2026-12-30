@@ -10,7 +10,8 @@ import { toeEnds } from "./sockTargets.js";
 // as its count: 178 up to 202, then on to 218, counted as 202. The last step
 // then goes nowhere, and 202 is rounded on its own. Where the step before adds
 // up to the last one's start, the count is the total the last one reaches, so
-// long as the pattern prints it.
+// long as the pattern prints it after that start: before it is where the
+// shaping came from.
 export function completeCutShortSections(sections: WorkingSection[], ranges: SectionRanges, context: MatchContext): WorkingSection[] {
     return sections.map((section: WorkingSection, index: number) => {
         const phases = Array.isArray(section.shaping_phases) ? section.shaping_phases : [];
@@ -19,7 +20,11 @@ export function completeCutShortSections(sections: WorkingSection[], ranges: Sec
         const count = Number(section.stitch_count);
         const change = (phase: WorkingShapingPhase) => Math.abs(Number(phase.stitches_per_event) * Number(phase.event_count));
         if (Number(last.start_stitch_count) !== count || Math.abs(count - Number(before.start_stitch_count)) !== change(before) || !change(last)) return section;
-        const ends = [count + change(last), count - change(last)].filter(end => isPrintedInRange(end, "listed", ranges.get(index), context));
+        const range = ranges.get(index);
+        const at = findPrintedOffset(count, "listed", range, context);
+        if (!range || at === undefined) return section;
+        const later = { start: at + 1, end: range.end };
+        const ends = [count + change(last), count - change(last)].filter(end => isPrintedInRange(end, "listed", later, context));
         return ends.length === 1 ? { ...section, stitch_count: ends[0]! } : section;
     });
 }
