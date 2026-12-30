@@ -161,6 +161,11 @@ const DEPENDENT_REGEX = /\b(?:m1\w*|make\s+one|inc(?:r(?:eas\w*)?)?|dec(?:r(?:ea
 const NAMES_MARKERS_REGEX = /\b(?:[Pp]lace|[Mm]arkers?)\s+M[2-9]\b/;
 const MARKER_NAME_REGEX = /\bM\d+\b/g;
 
+// Words that only say where to work, though they're also used for shaping:
+// "until the last st", "one in every cast on stitch", "3 sts from every 5
+// rows", "pick up the remaining 2 sts".
+const PLACE_WORDS_REGEX = /\b(?:until\s+(?:the\s+)?last(?=(?:\s+\d+)?\s+(?:sts?|stitch(?:es)?)\b)|in(?:to)?\s+(?:every|each)(?=(?:\s+(?:initial|cast[- ]on))*\s+(?:sts?|stitch)\b)|from\s+every(?=\s+\d+(?:\s+\w+)?\s+rows?\b)|(?:knit|k|work|pick(?:ing)?\s+up)\s+(?:the\s+)?remaining)\b/gi;
+
 // "Row 2 (WS):", "Short row 1:": what comes after is an instruction of its own.
 const ROW_HEADING = String.raw`(?:rows?|rounds?|rnds?|r)\s*\d+[^.:]{0,20}:`;
 const SENTENCE_START_REGEX = new RegExp(String.raw`[.!?]\s+(?=[A-Z[(])|\b${ROW_HEADING}\s*`, "gi");
@@ -183,7 +188,7 @@ function canSuggest(text: string, kind: MissedKind, number: OwnNumber): boolean 
     const sentence = sentenceAround(text, number.listStart, number.listEnd);
     let words = text.slice(sentence.start, sentence.end);
     if (NAMES_MARKERS_REGEX.test(text)) words = words.replace(MARKER_NAME_REGEX, "marker");
-    return !DEPENDENT_REGEX.test(words);
+    return !DEPENDENT_REGEX.test(words.replace(PLACE_WORDS_REGEX, " "));
 }
 
 // Whether scaling would leave it as it is, so there's nothing to work out. A
