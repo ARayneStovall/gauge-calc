@@ -12,6 +12,15 @@ export interface Needle {
 export interface Size {
     index: number;
     sizes: number;
+    // Inside a block for some sizes, its lists may give only theirs.
+    local?: { index: number; sizes: number } | undefined;
+}
+
+// This size's number from a list. Null if the list isn't one it's in.
+export function valueFor(count: Count, size: Size): number | null {
+    if (count.length === 1) return count[0] ?? 0;
+    if (count.length === size.sizes) return count[size.index] ?? 0;
+    return count.length === size.local?.sizes ? (count[size.local.index] ?? 0) : null;
 }
 
 export type Ran =
@@ -55,8 +64,9 @@ class Work {
     }
 
     value(count: Count): number {
-        if (count.length !== 1 && count.length !== this.size.sizes) throw cantCheck(`a list of ${count.length} numbers for ${this.size.sizes} sizes`);
-        return count[count.length === 1 ? 0 : this.size.index] ?? 0;
+        const value = valueFor(count, this.size);
+        if (value === null) throw cantCheck(`a list of ${count.length} numbers for ${this.size.sizes} sizes`);
+        return value;
     }
 
     work({ uses, leaves }: Effect): void {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { checkPattern } from "./check.js";
+import { membersOf } from "./sizeBlocks.js";
 
 const verdicts = (text: string) => checkPattern(text).counts.map(c => c.verdict);
 
@@ -43,4 +44,23 @@ test("rows for some sizes only aren't followed", () => {
 test("knitting to a length, or joining in the round, keeps the count", () => {
     const text = "Cast on 20 sts. Join in the round. Knit until the piece measures 3 cm. Round 1: [kfb] 20 times. [40 sts]";
     assert.deepEqual(verdicts(text), ["confirmed"]);
+});
+
+test("a block for some sizes is followed for those sizes only", () => {
+    const text = "Cast on 20 (20, 20) sts. Size 2 only Increase Round: [kfb, k9] 2 times. (- (22, -) sts on needles) "
+        + "All sizes resume. Round 1: [kfb] - (22, 20) times, k to end. You should now have 20 (44, 40) sts.";
+    assert.deepEqual(verdicts(text), ["confirmed", "confirmed"]);
+});
+
+test("which sizes a phrase means", () => {
+    const members = (list: string, labels: string[] = []) => membersOf(list, 5, labels);
+    assert.deepEqual(members("2, 3 and 5"), new Set([1, 2, 4]));
+    assert.deepEqual(members("2 to 4"), new Set([1, 2, 3]));
+    assert.deepEqual(members("1 (-) 3 (-) -"), new Set([0, 2]));
+    assert.deepEqual(members("M (L)", ["XS", "S", "M", "L", "XL"]), new Set([2, 3]));
+    assert.equal(members("is"), null);
+});
+
+test("\"until 11 sts remain\" isn't a total of 1", () => {
+    assert.deepEqual(verdicts("Cast on 20 sts. Round 1: [kfb, k9] 2 times. Repeat until 11 sts remain."), []);
 });

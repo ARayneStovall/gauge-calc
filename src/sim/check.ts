@@ -6,7 +6,9 @@
 import { findRows, type FoundRow } from "./findRows.js";
 import { parseRow, toCount, type Count, type Node } from "./parseRow.js";
 import { OPS } from "./ops.js";
-import { runRow, type Needle, type Size } from "./run.js";
+import { runRow, valueFor as at, type Needle, type Size } from "./run.js";
+import { findSizeBlocks, type SizeBlock } from "./sizeBlocks.js";
+import { resolveSizePosition } from "../rules/resolveSize.js";
 
 export interface PrintedCount {
     offset: number;
@@ -37,14 +39,13 @@ const NOT_WHOLE = String.raw`(?!\s*(?:for|each|on\s+(?:each|the\s+(?:front|back|
 const TOTALS = [
     re(String.raw`\[\s*(${NUMBERS})${STS}\s*\]`),
     re(String.raw`(?:should\s+(?:now\s+)?have|you\s+(?:now\s+)?have|there\s+(?:are|should\s+be)\s+(?:now\s+)?|total\s+of)\s*(?:a\s+total\s+of\s+)?:?\s*(${NUMBERS})${STS}${NOT_WHOLE}`),
-    re(String.raw`(?<!until\s)(${NUMBERS})${STS}\s+(?:now\s+)?(?:remain(?:ing)?\b|on\s+(?:the\s+|your\s+)?needles?\b)${NOT_WHOLE}`),
+    re(String.raw`(?<!until\s)(?<!\d)(${NUMBERS})${STS}\s+(?:now\s+)?(?:remain(?:ing)?\b|on\s+(?:the\s+|your\s+)?needles?\b)${NOT_WHOLE}`),
 ];
 const CAST_ON = re(String.raw`\b(?:cast[- ]?on|CO)\b\s*(?:loosely\s+)?(${NUMBERS})(?:${STS})?(?!\s*(?:sts?\s+)?(?:for|under|at|to|using\s+the\s+backward)\b)`);
 const ROW_NAMES = String.raw`(?:(?:short[- ])?(?:rows?|rounds?|rnds?)|R)`;
 const REPEAT = re(String.raw`\b(?:work|repeat|rep\.?)\s+(?:(?:these|the\s+last)\s+(two|2)\s+${ROW_NAMES}|${ROW_NAMES}\s*(\d+)(?:\s*(?:-|–|&|and|to)\s*(?:${ROW_NAMES}\s*)?(\d+))?)\s*,?\s*(?:(a\s+total\s+of\s+)(${NUMBERS})\s*times?|(?:(?:another|a\s+further)\s+)?(${NUMBERS})\s*(?:more\s+)?(?:times?|time\(s\))|(once|one)\s+more)`);
 // "..., then Row 1 another 1 time".
 const THEN_REPEAT = re(String.raw`\bthen\s+${ROW_NAMES}\s*(\d+)\s+another\s+(${NUMBERS})\s*(?:more\s+)?time`);
-const SOME_SIZES = /\bsizes?\b[^.:]{0,40}\bonly\b/i;
 // Anything here may change the count in a way the rows don't show.
 const SHAPING = /\b(?:k2tog|p2tog|ssk|ssp|kfb|m1[lr]?|yo)\b/i;
 const MAY_CHANGE = re(String.raw`\b(?:bind|cast|pick(?:ed)?\s+up|hold|join(?!(?:ed)?\s+(?:in|for\s+working)\b)|divide|graft|inc(?:rease[sd]?|'d)?|dec(?:rease[sd]?|'d)?|k2tog|p2tog|ssk|ssp|kfb|m1[lr]?|yo|BO|CO)\b|\brepeat\b|\brep\b|\buntil\b(?![^.]{0,60}\bmeasur)|\bchart\b|\bwork\s+(?:rows?|rounds?|rnds?)\b|\bsizes?\b[^.]{0,40}\bonly\b`);
@@ -54,6 +55,19 @@ interface Pending {
     numbers: number[];
     nodes: Node[] | null;
     round: boolean;
+    // Set when only some sizes work it.
+    block?: SizeBlock | undefined;
+}
+
+// Whether a size works what's in this block.
+const works = (block: SizeBlock | undefined, size: Size) => !block?.members || block.members.has(size.index);
+
+// The size as the block's own lists count it.
+function within(block: SizeBlock | undefined, size: Size): Size {
+    const members = block?.members;
+    return members?.has(size.index)
+        ? { ...size, local: { index: [...members].sort((a, b) => a - b).indexOf(size.index), sizes: members.size } }
+        : size;
 }
 
 // How many stitches a row adds, without knowing where its markers are. Null if
@@ -76,15 +90,12 @@ export function changeOf(nodes: Node[], size: Size): number | null {
     return change;
 }
 
-function at(count: Count, size: Size): number | null {
-    if (count.length === 1) return count[0] ?? 0;
-    return count.length === size.sizes ? (count[size.index] ?? 0) : null;
-}
-
 // One size's idea of what's on the needle.
 class State {
     total: number | null = null;
     needle: Needle | null = null;
+    // Every row of the set this size has worked, by number.
+    seen = new Map<number, Pending>();
 
     constructor(readonly size: Size, readonly failures: RowFailure[]) {}
 
@@ -97,11 +108,16 @@ class State {
         this.total = total;
     }
 
-    work({ nodes, round, row }: Pending): void {
+    work(pending: Pending): void {
+        if (!works(pending.block, this.size)) return;
+        if (pending.numbers.includes(1)) this.seen.clear();
+        for (const n of pending.numbers) this.seen.set(n, pending);
+        const { nodes, round, row, block } = pending;
+        const size = within(block, this.size);
         if (!nodes) return this.forget();
-        let change = changeOf(nodes, this.size);
+        let change = changeOf(nodes, size);
         if (this.needle) {
-            const ran = runRow(nodes, { ...this.needle, round }, this.size);
+            const ran = runRow(nodes, { ...this.needle, round }, size);
             if (ran.status === "ok") {
                 change = ran.change;
                 // Flat work comes back the other way; a short row's turn isn't tracked.
@@ -120,23 +136,36 @@ class State {
         this.total = change === null || this.total === null ? null : this.total + change;
     }
 
-    // Works the rows waiting, then goes `again` more times through the block
-    // numbered first to last. `seen` has every row of the set, run or not.
-    flush(waiting: Pending[], repeat?: { first: number; last: number; again: number | null }, seen = new Map<number, Pending>()): void {
-        const reached = Math.max(0, ...waiting.flatMap(p => p.numbers));
-        for (const row of waiting) this.work(row);
-        if (!repeat) return;
-        const block: Pending[] = [];
-        for (let n = repeat.first; n <= repeat.last; n++) {
-            const found = seen.get(n);
+    // Works the rows waiting, then goes again through the block of rows the
+    // repeat names.
+    flush(waiting: Pending[], repeat?: Repeat): void {
+        const mine = waiting.filter(p => works(p.block, this.size));
+        const reached = Math.max(0, ...mine.flatMap(p => p.numbers));
+        for (const row of mine) this.work(row);
+        if (!repeat || !works(repeat.block, this.size)) return;
+        const top = Math.max(0, ...this.seen.keys());
+        const first = repeat.first ?? top - 1;
+        const last = repeat.last ?? top;
+        const rows: Pending[] = [];
+        for (let n = first; n <= last; n++) {
+            const found = this.seen.get(n);
             if (!found) return this.forget();
-            block.push(found);
+            rows.push(found);
         }
-        if (repeat.again === null || repeat.again > 500) return this.forget();
+        const again = repeat.again(within(repeat.block, this.size));
+        if (again === null || again > 500) return this.forget();
         // Rows given out of order, like "rows 2, 4", finish the first time through.
-        if (reached) for (const row of block.slice(Math.max(0, reached + 1 - repeat.first))) this.work(row);
-        for (let i = 0; i < repeat.again; i++) for (const row of block) this.work(row);
+        if (reached) for (const row of rows.slice(Math.max(0, reached + 1 - first))) this.work(row);
+        for (let i = 0; i < again; i++) for (const row of rows) this.work(row);
     }
+}
+
+// "Work rows 1-2 a total of 4 times". No numbers means the last two rows.
+interface Repeat {
+    first?: number | undefined;
+    last?: number | undefined;
+    again: (size: Size) => number | null;
+    block: SizeBlock | undefined;
 }
 
 function rowNumbers(heading: string): number[] {
@@ -162,19 +191,28 @@ export function checkPattern(text: string): Checked {
     const states = Array.from({ length: sizes }, (_, index) => new State({ index, sizes }, rowFailures));
     const counts: PrintedCount[] = [];
     let waiting: Pending[] = [];
-    const seen = new Map<number, Pending>();
-    const flush = (repeat?: { first: number; last: number; again: (size: Size) => number | null }) => {
-        for (const state of states) state.flush(waiting, repeat && { first: repeat.first, last: repeat.last, again: repeat.again(state.size) }, seen);
+    const flush = (repeat?: Repeat) => {
+        for (const state of states) state.flush(waiting, repeat);
         waiting = [];
     };
+
+    const blocks = findSizeBlocks(text, sizes, resolveSizePosition(text, "1")?.labels ?? [], TOTALS);
+    const blockAt = (offset: number) => [...blocks].reverse().find(b => offset >= b.start && offset < b.end);
+    // The sizes that work what's at this place.
+    const readersAt = (offset: number) => states.filter(state => works(blockAt(offset), state.size));
+    // A block we can't read leaves every size's count unknown.
+    const unread = (offset: number) => blockAt(offset)?.members === null;
 
     // Compares a printed number with what each size worked out.
     const compare = (offset: number, kind: "total" | "change", printed: Count, row?: Pending) => {
         let checked = 0;
         const wrong: string[] = [];
-        for (const state of states) {
-            const value = at(printed, state.size);
-            const got = kind === "total" ? state.total : row?.nodes ? changeOf(row.nodes, state.size) : null;
+        const block = blockAt(offset);
+        const readers = readersAt(offset);
+        for (const state of readers) {
+            const size = within(block, state.size);
+            const value = unread(offset) ? null : at(printed, size);
+            const got = kind === "total" ? state.total : row?.nodes ? changeOf(row.nodes, size) : null;
             if (value !== null && got !== null) {
                 checked++;
                 if (Math.abs(got) !== value) wrong.push(`size ${state.size.index + 1}: worked out ${got}, printed ${value}`);
@@ -185,13 +223,9 @@ export function checkPattern(text: string): Checked {
                 else state.know(value);
             }
         }
-        const verdict = wrong.length ? "failed" : checked === states.length ? "confirmed" : "unchecked";
+        const verdict = wrong.length ? "failed" : readers.length && checked === readers.length ? "confirmed" : "unchecked";
         counts.push({ offset, kind, verdict, detail: wrong.join("; ") });
     };
-
-    // Set from "Size 4 only" to the total that block makes, or "All sizes":
-    // what's printed there isn't for everyone.
-    let someSizes = false;
 
     const readProse = (prose: string, offset: number, afterRow: boolean) => {
         let ownNote = afterRow;
@@ -201,52 +235,46 @@ export function checkPattern(text: string): Checked {
             const change = CHANGE.exec(sentence);
             const total = TOTALS.map(t => t.exec(sentence)).find(Boolean);
             const castOn = CAST_ON.exec(sentence);
-            if (castOn) seen.clear();
             // "4 sts decreased" after more shaping belongs to all of it, not the row.
             const shared = change && (SHAPING.test(sentence.slice(0, change.index)) || /^\W*(?:\w+\s+)?in\s+(?:short[- ])?(?:rows?|rounds?|rnds?)\b/i.test(sentence.slice(change.index + change[0].length)));
             if (repeat) {
                 const [, two, first, last, asTotal, totalTimes, more, once] = repeat;
-                const top = Math.max(0, ...seen.keys());
                 const again = (size: Size) => {
                     if (once) return 1;
                     const n = at(toCount(asTotal ? totalTimes! : more!), size);
                     return n === null ? null : asTotal ? Math.max(0, n - 1) : n;
                 };
-                flush(two ? { first: top - 1, last: top, again } : { first: Number(first), last: Number(last ?? first), again });
+                const block = blockAt(where + repeat.index);
+                flush(two ? { again, block } : { first: Number(first), last: Number(last ?? first), again, block });
+                const then = THEN_REPEAT.exec(sentence);
+                if (then) {
+                    const [, row, times] = then;
+                    flush({ first: Number(row), last: Number(row), again: size => at(toCount(times!), size), block });
+                }
                 ownNote = false;
             } else if (ownNote && change) {
-                if (shared) for (const state of states) state.forget();
-                else compare(where + change.index, "change", toCount(change[1]!), waiting[waiting.length - 1]);
-                if (shared) waiting = [];
+                const row = waiting[waiting.length - 1];
+                if (shared) {
+                    for (const state of readersAt(where)) state.forget();
+                    waiting = [];
+                } else compare(where + change.index, "change", toCount(change[1]!), row);
                 ownNote = false;
             }
-            const then = repeat && THEN_REPEAT.exec(sentence);
-            if (then) {
-                const [, row, times] = then;
-                flush({ first: Number(row), last: Number(row), again: size => at(toCount(times!), size) });
-            }
-            if (/\ball\s+sizes\b/i.test(sentence)) someSizes = false;
-            if (SOME_SIZES.test(sentence)) someSizes = true;
-            if (total && someSizes) {
-                flush();
-                for (const state of states) state.forget();
-                counts.push({ offset: where + total.index, kind: "total", verdict: "unchecked", detail: "for some sizes only" });
-                // A block for some sizes ends with the count it makes.
-                someSizes = false;
-            } else if (total) {
+            if (total) {
                 flush();
                 compare(where + total.index, "total", toCount(total[1]!));
             } else if (castOn) {
                 flush();
                 const printed = toCount(castOn[1]!);
-                for (const state of states) {
-                    const value = at(printed, state.size);
+                for (const state of readersAt(where + castOn.index)) {
+                    const value = at(printed, within(blockAt(where + castOn.index), state.size));
                     state.forget();
+                    state.seen.clear();
                     if (value !== null) state.know(value);
                 }
             } else if (!repeat && !change && MAY_CHANGE.test(sentence)) {
                 flush();
-                for (const state of states) state.forget();
+                for (const state of readersAt(where + MAY_CHANGE.exec(sentence)!.index)) state.forget();
             }
         }
     };
@@ -257,14 +285,12 @@ export function checkPattern(text: string): Checked {
         const end = rows[i + 1]?.offset ?? text.length;
         const parsed = parseRow(row.text);
         const numbers = rowNumbers(row.heading);
-        // A row numbered no higher than one waiting starts another set.
-        if (waiting.some(p => numbers.some(n => p.numbers.includes(n)))) flush();
-        if (numbers.includes(1)) seen.clear();
-        // A row for some sizes only isn't followed.
-        const some = someSizes || /\bsizes?\b[^.:]{0,40}\bonly\b[^.]{0,30}$/i.test(text.slice(Math.max(0, row.offset - 80), row.offset));
-        const pending = { row, numbers, nodes: parsed.ok && !some ? parsed.nodes : null, round: /r(?:ou)?nd/i.test(row.heading) };
-        waiting.push(pending);
-        for (const n of numbers) seen.set(n, pending);
+        // A row numbered no higher than one waiting starts another set, unless
+        // it's the same row for other sizes.
+        const block = blockAt(row.offset);
+        if (waiting.some(p => p.block === block && numbers.some(n => p.numbers.includes(n)))) flush();
+        const nodes = parsed.ok && !unread(row.offset) ? parsed.nodes : null;
+        waiting.push({ row, numbers, nodes, round: /r(?:ou)?nd/i.test(row.heading), block });
         // Notes printed as part of the row are read with what follows it.
         const note = parsed.ok ? row.text.search(new RegExp(String.raw`[([–—]?\s*(?:${NUMBERS})(?:${STS})?\s*(?:have\s+been\s+)?(?:inc|dec)`, "i")) : -1;
         const proseStart = note >= 0 ? bodyStart + note : bodyStart + row.text.length;
