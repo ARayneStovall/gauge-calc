@@ -491,8 +491,8 @@ function App() {
   return (
     <>
     <header className={view.kind === 'form' ? 'site-header' : 'site-header wide'}>
-      <span className="brand">gauge<span>Calc</span></span>
-      <nav className="site-nav" aria-label="gaugeCalc">
+      <span className="brand">Re<span>gauge</span></span>
+      <nav className="site-nav" aria-label="Regauge">
         {view.kind === 'form' ? (
           <a href="#how" onClick={showHowItWorks}>How it works</a>
         ) : (
@@ -515,7 +515,7 @@ function App() {
       <div className="intro">
         {/* The name is in the heading for screen readers and search engines;
             the header shows it on screen. */}
-        <h1><span className="visually-hidden">gaugeCalc: </span>Your knitting pattern, recalculated for your gauge.</h1>
+        <h1><span className="visually-hidden">Regauge: </span>Your knitting pattern, recalculated for your gauge.</h1>
         {/* What comes back, before anything is uploaded. */}
         <figure className="example">
           <div className="example-page" aria-hidden="true">

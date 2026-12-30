@@ -3,7 +3,7 @@
 // printed. server.ts shows the message instead.
 export class CrochetPatternError extends Error {}
 
-export const CROCHET_MESSAGE = "This looks like a crochet pattern. gaugeCalc only recalculates knitting patterns for now.";
+export const CROCHET_MESSAGE = "This looks like a crochet pattern. Regauge only recalculates knitting patterns for now.";
 
 // Crochet stitches as patterns print them: sc, dc, hdc and the UK htr, tr,
 // dtr, with a count or ending ("sc2tog", "dc3inc") and a front/back post or

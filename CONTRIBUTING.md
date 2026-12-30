@@ -1,6 +1,6 @@
-# Contributing to gaugeCalc
+# Contributing to Regauge
 
-Thanks for helping. gaugeCalc takes a knitting pattern PDF and a knitter's gauge, and returns the same PDF with its numbers recalculated. You don't need to knit to work on it: the issues labeled [`good first issue`](https://github.com/ARayneStovall/gauge-calc/labels/good%20first%20issue) say what to change and how to check it.
+Thanks for helping. Regauge takes a knitting pattern PDF and a knitter's gauge, and returns the same PDF with its numbers recalculated. You don't need to knit to work on it: the issues labeled [`good first issue`](https://github.com/ARayneStovall/gauge-calc/labels/good%20first%20issue) say what to change and how to check it.
 
 ## Before you start
 

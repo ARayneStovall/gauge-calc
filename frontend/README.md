@@ -1,6 +1,6 @@
-# gaugeCalc frontend
+# Regauge frontend
 
-The React page for [gaugeCalc](../README.md): pick a pattern PDF, enter your gauge and size, and get back the recalculated PDF with a results page listing what changed and what was left as printed. Built with Vite and React (TypeScript). The API is the Express server in the repo root.
+The React page for [Regauge](../README.md): pick a pattern PDF, enter your gauge and size, and get back the recalculated PDF with a results page listing what changed and what was left as printed. Built with Vite and React (TypeScript). The API is the Express server in the repo root.
 
 ```
 npm install

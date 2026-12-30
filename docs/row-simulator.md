@@ -1,6 +1,6 @@
 # Row simulator: can a program check a knitting pattern's arithmetic?
 
-gaugeCalc rewrites the numbers in a knitting pattern. When one of those numbers is wrong, the knitter may not find out until hours into the work. The app's existing sum checks compare totals across a pattern, and on 10 patterns outside the development set they flagged 1 of 33 broken totals.
+Regauge rewrites the numbers in a knitting pattern. When one of those numbers is wrong, the knitter may not find out until hours into the work. The app's existing sum checks compare totals across a pattern, and on 10 patterns outside the development set they flagged 1 of 33 broken totals.
 
 The row simulator is an experiment in a stronger check: follow the pattern row by row, as a knitter would, and see whether the stitch counts work out. It lives in [src/sim/](../src/sim/). It only checks. The app doesn't use it, it changes nothing on a PDF, and it makes no LLM calls.
 
@@ -76,7 +76,7 @@ Following "size 2 only" blocks was built next. It raised the share of counts che
 
 - Running rows is a workable way to find arithmetic errors. With a known count it caught more than half of the planted ones.
 - Getting that known count from free-form pattern text is the hard part, and adding one wording at a time moves it slowly.
-- It is not ready to check gaugeCalc's output.
+- It is not ready to check Regauge's output.
 
 ## Reproducing it
 

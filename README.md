@@ -1,4 +1,4 @@
-# gaugeCalc
+# Regauge
 
 [![CI](https://github.com/ARayneStovall/gauge-calc/actions/workflows/ci.yml/badge.svg)](https://github.com/ARayneStovall/gauge-calc/actions/workflows/ci.yml)
 
