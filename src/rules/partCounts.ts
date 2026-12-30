@@ -467,7 +467,10 @@ function regrouped(lists: PartList[], run: Run, newTotal: number): ((n: PartNumb
 // adds to it, scaled the way the total's growth is, not by a fresh split of the
 // total. Only where the total grows and no part shrinks.
 function grown(before: PartList, run: Run, newTotal: number): ((n: PartNumber) => number) | undefined {
-    const added = run.sum - before.total, newAdded = newTotal - before.newTotal;
+    // Without the stitches that don't follow the gauge, which the later list
+    // may have more of ("4 raglan sts").
+    const fixed = fixedStitches(run.numbers) - fixedStitches(before.numbers);
+    const added = run.sum - before.total - fixed, newAdded = newTotal - before.newTotal - fixed;
     if (!(added > 0 && newAdded > 0)) return undefined;
     // All of each part's stitches, however many numbers they're printed as.
     const stitchesOf = (numbers: PartNumber[], part: string, valueOf: (n: PartNumber) => number) => numbers
