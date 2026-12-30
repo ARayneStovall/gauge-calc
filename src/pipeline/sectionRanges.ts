@@ -224,8 +224,8 @@ function findHeadingAfter(patternText: string, name: string, from: number): { st
 // the previous section is (see findHeadingAfter).
 //
 // With `pageTops`, a heading at the top of its page covers the whole page, and
-// a "CONT'D" heading gives way to the original. That's only used to place rough
-// counts: rescaling the numbers this takes in, without the ones that add up to
+// a "CONT'D" heading gives way to the original. That's only used to list
+// missed numbers: rescaling the numbers this takes in, without the ones that add up to
 // them, can leave a page that contradicts itself.
 export function computeSectionRanges(patternText: string, sections: WorkingSection[], pageTops?: PageTops): SectionRanges {
     let searchCursor = 0;
