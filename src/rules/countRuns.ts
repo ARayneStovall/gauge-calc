@@ -1,5 +1,5 @@
 import { FEWEST_SIZES, countOf, fullSizeLists, sameValues, type SizeList, type SplitLink } from "./links.js";
-import type { MatchContext } from "./matchRules.js";
+import { WORKED_ROWS_REGEX, type MatchContext } from "./matchRules.js";
 
 // Splits a pattern spells out as an instruction, with no part named:
 //   "K51 (54, 57), pm, k90 (96, 102), pm, k51 (54, 57)" out of 192 (204, 216)
@@ -13,6 +13,8 @@ import type { MatchContext } from "./matchRules.js";
 
 // Words before or after a number that make it stitches to work.
 const WORKED_BEFORE = /\b(?:knit|purl|k|p|cast\s+(?:on|off)|co|bind\s+off|bo|next)\s*[([]?$/i;
+// Rows, repeats or a length, whatever comes before: "knit 40 rows", "k 5 cm".
+const NOT_STITCHES_AFTER = /^[\s)\]]*(?:times\b|cm\b|mm\b|inch(?:es)?\b|in\.|["”])/i;
 const STITCHES_AFTER = /^[\s)\]]*(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\b/i;
 // "k2tog", "k1tbl": the name of a stitch, not a count.
 const STITCH_NAME = /^\s?(?:tog|tbl)/i;
@@ -41,6 +43,7 @@ export function findSplits(context: MatchContext): SplitLink[] {
         .map(m => ({ start: m.index, end: m.index + m[0].length, own: m.index, values: Array(resolved.totalSizes).fill(Number(m[0])) }));
     const numbers = [...lists, ...lone].sort((a, b) => a.start - b.start);
     const isWorked = (n: SizeList) => !STITCH_NAME.test(text.slice(n.end, n.end + 5))
+        && !NOT_STITCHES_AFTER.test(text.slice(n.end, n.end + 14)) && !WORKED_ROWS_REGEX.test(text.slice(n.end, n.end + 60))
         && (WORKED_BEFORE.test(text.slice(Math.max(0, n.start - 14), n.start)) || STITCHES_AFTER.test(text.slice(n.end, n.end + 14)));
     const varies = (n: SizeList) => new Set(n.values).size > 1;
     const follows = (a: SizeList, b: SizeList) => b.start - a.end <= MOST_BETWEEN && BETWEEN.test(text.slice(a.end, b.start));

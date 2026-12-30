@@ -17,7 +17,7 @@ import { alignSections } from "./alignSections.js";
 import { findRepeatSteps } from "./repeatSteps.js";
 import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import { settleLinks, settleSplits } from "../rules/links.js";
-import { findTotalledRepeats, settleTotalledRepeats } from "../rules/rowRepeats.js";
+import { settleTotalledRepeats } from "../rules/rowRepeats.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
 export { describeResults } from "./results.js";
@@ -68,7 +68,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows, sectionStarts, stepFixes };
     // alignSections cuts some ranges short, and a missed number still needs its section.
     const fullRanges = [...rangeByIndex];
-    const aligned = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext);
+    const aligned = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
     const { sectionList, notes, settled, leftAsPrinted } = aligned;
     const sectionIndexAt = (offset: number) => fullRanges.find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
     const fixTargets: PlacedTarget[] = [...stepFixes].map(([offset, to]) => {
@@ -287,6 +287,14 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             });
         }
 
+        // The "s" of "times" is covered, with nothing in its place.
+        for (const { times, extraS } of aligned.repeats) {
+            const measured = extraS !== undefined && stepFixes.get(times.offset) === 1 ? measureWord(extraS, 1) : null;
+            if (!measured) continue;
+            const { str, edges, fontSize, from, x, y } = measured;
+            candidates.push({ layout: layoutStamp(str, from, from + 1, edges, x, y, fontSize, 0), baselineY: y, stsRescaled: "" });
+        }
+
         // Second pass: hide every old number, then draw every new one, so a
         // box can't cover a new number beside it. `stampDx` is an optional
         // manual nudge, for cases where the placement is still slightly off.
@@ -352,7 +360,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         // Counts worked one after another, split from their total as it now is.
         const splitFixes = settleSplits(aligned.splits, { stamped, fixes: settledSteps, locked });
         // "N more times (T rounds total)": the count follows its total.
-        const fixes = settleTotalledRepeats(findTotalledRepeats(matchContext), stamped, splitFixes);
+        const fixes = settleTotalledRepeats(aligned.repeats, stamped, splitFixes);
         if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to)) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1);
     }
     const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
@@ -377,7 +385,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const missed = findMissedNumbers(matchContext, stampedOffsets, patternGauge, knitterGauge, isKept);
     const manualReview = onPage(findUnlistedMissedNumbers(matchContext, stampedOffsets, patternGauge, knitterGauge, isKept));
     const words = wordsAround(matchContext);
-    const links = pageLinks(steps, aligned.splits, aligned.partRuns, offset => Number(numberAt(patternText, offset)));
+    const links = pageLinks(steps, aligned.foundSplits, aligned.partRuns, offset => Number(numberAt(patternText, offset)));
     const unbalanced = unbalancedTotals(links, new Map(stamps.map(stamp => [stamp.numberOffset, Number(stamp.rescaledNumber)]))).map(({ offset, was, now, parts }) => {
         const { text, textIndex } = words(offset, String(was));
         return { page: pageOf(offset), words: text, at: textIndex, was: String(was), now: String(now), parts };

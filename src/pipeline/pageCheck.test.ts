@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import type { SplitLink, StepsLink } from "../rules/links.js";
+import { alignSections } from "./alignSections.js";
+import { buildMatchContext } from "./parse.js";
 
 const count = (offset: number, value: number) => ({ offset, value, all: [value] });
 
@@ -25,4 +27,14 @@ test("a total its parts no longer make is listed once, with what they make", () 
 
 test("a link that isn't true of the pattern as printed is ignored", () => {
     assert.deepEqual(pageLinks([{ ...steps[0]!, fixed: 2 }], [], [], () => 0), []);
+});
+
+test("a split another rule set part of is still checked on the page", () => {
+    const text = "Sizes S (M, L, XL)\nBody Cast on 80 (88, 96, 104) sts. Next round: k20 (22, 24, 26) sts (front), pm, k40 (44, 48, 52) sts (back), pm, k20 (22, 24, 26) sts (front).";
+    const section = { name: "Body", source_quote: "Cast on 80", stitch_count: 80, row_count: 0, repeat_multiple: 1, row_repeat_multiple: 1 };
+    const parse = { stitches_per_4in: 24, rows_per_4in: 32, stitch_count: 0, sections: { sections: [section] } };
+    const aligned = alignSections(parse, 30, 32, new Map([[0, { start: 0, end: text.length }]]), buildMatchContext(text, "S"), []);
+    // The part list settles these parts, so the split doesn't, but it's still checked.
+    assert.equal(aligned.splits.length, 0);
+    assert.equal(aligned.foundSplits.length, 1);
 });

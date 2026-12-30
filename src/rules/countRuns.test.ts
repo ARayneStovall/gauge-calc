@@ -58,3 +58,9 @@ test("a total keeps to what its parts can make", () => {
     assert.equal(splitMultiple(splits(TEXT)[0]!), 1);
     assert.equal(splitMultiple(splits("Cast on 36 (40, 44, 52) sts. k3 (3, 4, 4), p12 (14, 14, 18), knit to end.")[0]!), 2);
 });
+
+test("a count of rows or a length isn't a part printed again", () => {
+    for (const unit of ["rows", "rounds even", "more rows", "times", "cm", "inches"]) {
+        assert.deepEqual(splits(`${TEXT} Then knit 40 (44, 48, 52) ${unit}.`)[0]!.mentions, [], unit);
+    }
+});

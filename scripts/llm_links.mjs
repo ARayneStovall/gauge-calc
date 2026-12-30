@@ -196,8 +196,13 @@ const sum = { accepted: 0, confirmed: 0, hand: 0, found: 0, broken: 0, brokenFou
 for (const name of fs.readdirSync(linksDir).filter(n => n.endsWith(".json")).sort()) {
     const key = JSON.parse(fs.readFileSync(path.join(linksDir, name), "utf8"));
     if (names && !names.some(n => key.file.includes(n))) continue;
+    const file = await findSamplePdf(key.file);
+    if (!parses.has(key.file) || !file) {
+        console.log(`${key.file}: skipped, no ${file ? "saved parse" : "PDF"}`);
+        continue;
+    }
     const { size, parse } = parses.get(key.file);
-    const pdf = fs.readFileSync(await findSamplePdf(key.file));
+    const pdf = fs.readFileSync(file);
     const context = buildMatchContext((await extractPatternText(pdf)).patternText, size || "3");
     // A list may give the size itself, where the app can't read the sizes.
     const of = key.size?.of ?? context.resolved.totalSizes;
