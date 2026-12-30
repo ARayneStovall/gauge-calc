@@ -12,7 +12,7 @@
 - `src/pipeline/patternCheck.ts` refuses crochet patterns and scanned PDFs (under 200 characters of text). A knitting pattern with a crochet edging still goes through.
 - `src/pipeline/parse.ts` sends the text to the LLM (`src/llm/`) and keeps only row counts printed in the pattern (`keepOnlyPrintedRowCounts`).
 - `src/pipeline/extractStampText.ts` is the core. `alignSections` runs each stage, then `stampPattern` draws the numbers and returns the PDF, the stamps and the missed list.
-- Order of precedence: whole-garment modules in `src/patterns/` (`findYoke` in `yoke.ts` tries each), then sock rules, then the general rules in `src/rules/` (rescale, part lists, underarms, row repeats, lone totals, repeat steps). Each module checks the pattern's own arithmetic first and hands back to the general rules if it doesn't add up.
+- There is no code for any particular pattern. Sock rules and the general rules in `src/rules/` (rescale, part lists, underarms, row repeats, lone totals, repeat steps) handle every pattern.
 - `src/db/runs.ts` records each run in Postgres after the response is sent, only if `DATABASE_URL` is set. It stores no IP and no file name, and the PDF only as a sha256. Pattern sentences are purged after 90 days; numbers are kept. The privacy note in `frontend/index.html` says this too; change one, change the other.
 
 ## Rules for the stitch math (the maintainer's decisions)
@@ -23,7 +23,7 @@
 - Never correct a designer's misprint. Carry it through by the same amount, or leave the clashing number unstamped and list it as missed, with no "should be" note.
 - When the code is unsure, leave the number as printed and list it as missed. Hand back a partly changed PDF rather than refuse (the only refusals are crochet and scanned PDFs).
 - `row_count` is the row number printed in the section's own text that sets its length; otherwise 0.
-- Don't add new modules for single patterns. Fix only causes that affect a group of patterns.
+- Don't add code for single patterns or one designer's wording. Fix only causes that affect a group of patterns.
 
 ## Privacy and copyright (the site's privacy note promises these)
 - Never log pattern text or LLM output in production. Debug prints go behind `process.env.DEBUG === "1"`.
@@ -34,7 +34,7 @@
 
 ## Checking a change
 - Same checks as CI: `npm test` (builds, then runs `node --test` on `dist/**/*.test.js`); in `frontend/`: `npm run lint`, `npm test`, `npm run build`. Backend tests sit beside their file (`foo.test.ts`); frontend tests are in `frontend/test/`. Unit tests make no LLM calls.
-- `npm run compare -- main` stamps saved parses with the old and new code and lists every stamp that moved. Changes to output in `src/llm`, `src/pipeline`, `src/rules` or `src/patterns` need the maintainer's compare check before merge. Tests, comments, types and same-output refactors don't need asking first.
+- `npm run compare -- main` stamps saved parses with the old and new code and lists every stamp that moved. Changes to output in `src/llm`, `src/pipeline` or `src/rules` need the maintainer's compare check before merge. Tests, comments, types and same-output refactors don't need asking first.
 - `npm run score` scores parses against answer keys and stamps against stamp keys. `--from <folder>` rescores saved parses with no LLM calls.
 - Saved parses are almost all for size S. Before claiming what another size gets, swap that size's numbers into the parse or check on the live site.
 - A new test for a bug fix should fail on the old code.

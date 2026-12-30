@@ -7,7 +7,6 @@
 //   npm run build && node scripts/score_relations.mjs
 //   node scripts/score_relations.mjs --set new        only one set of parses
 //   node scripts/score_relations.mjs --files "a,b"    names containing these
-//   node scripts/score_relations.mjs --no-readers     with the garment readers off
 //
 // Uses the first run of each pattern in evalData/compare/, at the pattern's
 // gauge x1.1. Patterns with too few sizes to cross-check are left out.
@@ -15,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findSamplePdf } from "./sampleDir.mjs";
-import { extractPatternText, readerSwitch, stampPattern } from "../dist/pipeline/extractStampText.js";
+import { extractPatternText, stampPattern } from "../dist/pipeline/extractStampText.js";
 import { buildMatchContext } from "../dist/pipeline/parse.js";
 import { findRelations, scoreRelations } from "../dist/rules/relations.js";
 
@@ -24,7 +23,6 @@ const args = process.argv.slice(2);
 const value = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
 const sets = value("--set") ? [value("--set")] : ["sample", "new"];
 const names = value("--files")?.split(",");
-readerSwitch.off = args.includes("--no-readers");
 
 for (const set of sets) {
     const dir = path.join(root, "evalData", "compare", set);

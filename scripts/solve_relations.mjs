@@ -1,6 +1,6 @@
 // What would the general solver (src/rules/relationSolver.ts) answer? It stamps
 // nothing: it prints its answers and scores them against the stamp keys in
-// evalData/stamps/, with the garment readers off. No LLM calls.
+// evalData/stamps/. No LLM calls.
 //
 //   npm run build && node scripts/solve_relations.mjs --from <saved parses>[,<more>]
 //   ... --files "a,b"   names containing these
@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findSamplePdf } from "./sampleDir.mjs";
-import { extractPatternText, readerSwitch, stampPattern } from "../dist/pipeline/extractStampText.js";
+import { extractPatternText, stampPattern } from "../dist/pipeline/extractStampText.js";
 import { buildMatchContext, prepareParse } from "../dist/pipeline/parse.js";
 import { ROW_UNIT_REGEX } from "../dist/rules/matchRules.js";
 import { findRelations } from "../dist/rules/relations.js";
@@ -33,7 +33,6 @@ if (!from) {
     process.exit(1);
 }
 const names = value("--files")?.split(",");
-readerSwitch.off = true;
 
 const folders = await Promise.all(from.map(async dir => ({ dir, sizes: await savedSizes(dir) })));
 async function savedParses(file, size) {

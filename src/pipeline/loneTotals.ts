@@ -1,4 +1,4 @@
-import type { Gauge, PlacedCount } from "../patterns/placements.js";
+import type { Gauge, PlacedCount } from "../types.js";
 import type { SectionRanges, WorkingSection } from "../types.js";
 import { countOf, fitSteps, fullSizeLists, isStitchCount, isTimes, sameValues, solveSteps, type SizeList } from "../rules/links.js";
 import { claim, claimSizeLists, isClaimed, type MatchContext } from "../rules/matchRules.js";

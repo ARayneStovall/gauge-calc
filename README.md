@@ -12,7 +12,7 @@ Try it at [gaugecalculator.vercel.app](https://gaugecalculator.vercel.app/). Mad
 2. **Parsing** — the raw pattern text is sent to Gemini, which extracts structured data: the pattern's gauge, and each section (ribbing, front panel, sleeve decreases, etc.) with its stitch count, row count, and repeat constraints. If the pattern lists multiple sizes, the size being made is passed through so Gemini extracts counts for that size specifically. The website checks it first, before calling Gemini: if it isn't one of the pattern's sizes, or is left blank, the answer is the list of sizes to choose from. (The command-line scripts skip that check and fall back to a position or the middle size, so one size can be run over every pattern.)
 3. **Rescaling** — deterministic math (no LLM involved) converts each section's stitch/row counts from the pattern's gauge to the knitter's actual gauge.
    - **Rounding.** Each count is rounded to the nearest one that fits the section's stitch pattern: a multiple of its repeat, plus the same leftover stitches the pattern's own count has beyond whole repeats (so a flat 2x2 rib written as 4n + 2 stays 4n + 2, and an odd row count stays odd).
-   - **Numbers that depend on each other.** A sock's heel, gusset and toe are worked out together instead (`heelTurn.ts`, `toe.ts`): the new heel, instep and picked-up stitches add up to the new gusset total, and decreases land on counts they can actually reach.
+   - **Numbers that depend on each other.** A sock's heel, gusset and toe are worked out together instead (`sockTargets.ts`): the new heel, instep and picked-up stitches add up to the new gusset total, and decreases land on counts they can actually reach.
 4. **Stamping** — the recalculated numbers are drawn back onto the original PDF (`pdf-lib`) at the same position as the original numbers.
    - **Which numbers.** Each number is matched within its own section's text range, so a repeated number (e.g. the same stitch count used in both the front and back panel) only gets replaced within its own section. Within that range, `matchRules.ts` decides which occurrences really are the target:
      - it has to be a whole number (not inside "11", "8.5", "k2tog" or a URL);
@@ -23,15 +23,15 @@ Try it at [gaugecalculator.vercel.app](https://gaugecalculator.vercel.app/). Mad
 
 ## How accuracy is measured
 
-Three numbers, measured 2026-12-17 with fresh Gemini parses (`npm run score -- --repeat 3`; 75 of 78 runs, 3 lost to Gemini "high demand" errors). The stamp figure was re-scored on 2026-12-29 from the same parses:
+Three numbers. Parsing and stamps were measured on 2026-12-30 from parses saved on 2026-12-17 (`npm run score -- --from`). The third was measured on 2026-12-17, when some patterns still had code written for them.
 
 | What | How it's checked | Result |
 |---|---|---|
-| Parsing | Each of 26 sample patterns parsed 3 times and compared with a hand-checked answer key (gauge; each section's stitch count, row count and repeats) | 77.7% of checks right: 93.4% of sections found, 80.2% of numbers right in the sections found |
-| Stamps | 23 hand-checked keys (21 patterns, 596 numbers and notes) list what every number on the stamped PDF should become | 95.8% (1,641 of 1,707 across all runs) |
-| Patterns without a module | 17 knitting patterns with a readable size list and no module, middle size, knitter's gauge 10% tighter | 46% of numbers in size lists changed (162 of 350); the rest left as printed and listed on the results page |
+| Parsing | Each of 26 sample patterns parsed 3 times and compared with a hand-checked answer key (gauge; each section's stitch count, row count and repeats) | 77.3% of checks right |
+| Stamps | 23 hand-checked keys (21 patterns, 596 numbers and notes) list what every number on the stamped PDF should become | 34.5% (619 of 1,788 across all runs): 202 wrong, 967 not changed, 8 changed that should not have been |
+| Numbers changed on unseen shapes | 17 knitting patterns with a readable size list, middle size, knitter's gauge 10% tighter | 46% of numbers in size lists changed (162 of 350); the rest left as printed and listed on the results page |
 
-Stamps score higher than parsing because the pattern modules read their numbers from the PDF's text and work them out together, so a wrong count from Gemini rarely reaches the page. That figure is still a best case, since the code was built with the keyed patterns in front of it. All the misses are on two of them: a dog sweater that lost code written only for it, so the rules that remain apply to patterns in general, and a sock toe the app gets wrong. The third row is the honest picture for a new pattern. It counts what changed, not whether each change was right, and some of those patterns were used to tune the general rules. The general rules only change a number when the numbers around it add up, so what's left is mostly numbers the code didn't risk changing.
+The stamp figure is low because there's no code for any particular pattern. Most misses are numbers left as printed, in garments whose numbers depend on each other. Code written for one pattern each used to bring the same keys to 95.9%, and was removed because it did nothing for patterns it hadn't seen. The general rules were tuned on some of these patterns, so a new pattern may do worse. The third row counts what changed, not whether each change was right.
 
 To check these figures yourself, or measure accuracy on patterns of your own, see [docs/checking-accuracy.md](docs/checking-accuracy.md).
 
@@ -43,13 +43,13 @@ The unit tests run on every pull request and every push to main. For a change th
 
 ## Known limitations
 
-- **Patterns without a module leave many numbers as printed.** Garments whose numbers depend on each other (yokes, raglans, socks, vests) are handled by a pattern module in `src/patterns/` that works them out together. On any other pattern, general rules change section counts, shaping, part lists ("Back: 60 sts, each front: 30") and underarm cast-ons only where the printed numbers add up, and leave the rest as printed rather than risk a pattern that doesn't knit. The results page lists every number in a size list that wasn't changed. See "How accuracy is measured" for how many that is.
+- **Many numbers are left as printed.** There's no code for any particular pattern: every pattern goes through the same general rules. They change section counts, shaping, part lists ("Back: 60 sts, each front: 30") and underarm cast-ons only where the printed numbers add up, and sock heels and toes where they can read them. Garments whose numbers depend on each other (yokes, raglans, socks, vests) are where the most is left, and a stamped pattern can still contradict itself. The results page lists every number in a size list that wasn't changed.
 - **Open-ended shaping isn't rescaled.** `fitShaping()` (`rescale.ts`) rescales "every Nth row, M times" so it lands on the stamped end count, and adds a note when no single spacing fits. A phase written as "until 8 sts remain" has no count to stamp, and a phase whose own numbers don't add up is left as printed.
 - **Size-slot matching needs a size list it can read.** Without one, a count can land on another size's number. Lists that cover only some sizes ("Sizes 1, 3, 6 only:") aren't stamped. When the code is unsure, the original number stays.
 - **Manual-check warnings are best-effort.** In addition to unrescaled size-list values, the results page flags likely count-like numbers outside size lists for the knitter to check. The scan can include false positives, and it can still miss a count whose wording is ambiguous or whose section is hard to read. A rough suggestion scales one number at a time, so it may not add up with the numbers around it.
 - **Rare stamping slips.** A count repeated in the designer's own worked-out math can be stamped twice, the white box can clip a bracket pressed against a number, and italic text can leave a sliver of the old number.
 - **Parsing isn't deterministic.** Gemini (`gemini-3.5-flash-lite`, temperature 0) can return different values, or drop a section, between identical calls. `npm run test:patterns -- --repeat N` shows how consistent one pattern is.
-- **Knitting only, and only PDFs with text.** The site refuses a crochet pattern (`patternCheck.ts`: crochet stitches like sc and dc outnumber knitting words, or it's Tunisian crochet; a knitting pattern with a crochet edging still goes through) and a scanned PDF with no text to read, with a message saying why. A toe-up sock's cast-on is only rescaled in its own module.
+- **Knitting only, and only PDFs with text.** The site refuses a crochet pattern (`patternCheck.ts`: crochet stitches like sc and dc outnumber knitting words, or it's Tunisian crochet; a knitting pattern with a crochet edging still goes through) and a scanned PDF with no text to read, with a message saying why.
 
 ## Stack
 

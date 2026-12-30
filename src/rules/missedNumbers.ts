@@ -3,7 +3,7 @@
 // are flagged for the knitter to check.
 
 import { isOrdinal, isRowLabel, isSizeOrMeasurement, isStitchInstruction, ROW_UNIT_REGEX, STITCH_UNIT_REGEX, WORKED_ROWS_REGEX, knitterSlot, type MatchContext, type PartHeading, type SizeListSlot } from "./matchRules.js";
-import type { Gauge } from "../patterns/placements.js";
+import type { Gauge } from "../types.js";
 import { NUMBER_WORD, readNumber } from "./numberWords.js";
 import { findSizeSubsetClauses, type ResolvedSize } from "./resolveSize.js";
 

@@ -1,4 +1,4 @@
-import type { YokeNote } from "../patterns/placements.js";
+import type { YokeNote } from "../types.js";
 import type { SectionRanges, ShapingOffsets, Target, WorkingSection, WorkingShapingPhase } from "../types.js";
 import { LONGEST_KEPT_INTERVAL, type ShapingPhaseOut, fitShaping, ordinal, rescaleCount } from "../rules/rescale.js";
 import type { Gauge } from "../types.js";

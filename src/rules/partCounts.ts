@@ -1,5 +1,5 @@
 import { isClaimed, isKnittersSlot, type MatchContext } from "./matchRules.js";
-import type { Gauge, PlacedCount } from "../patterns/placements.js";
+import type { Gauge, PlacedCount } from "../types.js";
 import type { Range, SectionCounts as Section } from "../types.js";
 import { fitSteps, fixedStitches, nearestSplitTotal, solveSplit, splitHolding, type SplitPart } from "./links.js";
 import { rescaleCount } from "./rescale.js";
