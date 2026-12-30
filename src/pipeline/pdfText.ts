@@ -88,7 +88,7 @@ export async function extractPatternText(pdfBuffer: Buffer): Promise<{ patternTe
 
             const offset = pageStartOffset + pageText.length;
             pageText += str;
-            pageItemInfos.push({ text: str, offset, y: y ?? 0 });
+            pageItemInfos.push({ text: str, offset, x: x ?? 0, y: y ?? 0 });
 
             if (typeof x === "number" && typeof item.width === "number") {
                 prevEnd = x + item.width;
@@ -108,17 +108,21 @@ export async function extractPatternText(pdfBuffer: Buffer): Promise<{ patternTe
 }
 
 // One piece of text in the PDF: where it starts in the pattern's text, or -1 if
-// it isn't in it, and its baseline on the page.
+// it isn't in it, its left edge and its baseline on the page.
 export interface TextItemInfo {
     text: string;
     offset: number;
+    // Left out for items that aren't in the text.
+    x?: number;
     y: number;
 }
 
 // Some PDFs store a page's top line after the text under it, so a heading there
 // sits after its own section in the pattern's text. For each such line, where
 // its page's text starts, keyed by the offset of each item on the line. A line
-// printed in more than one place isn't one: two columns can start level. A
+// printed in more than one place isn't one: two columns can start level. Nor is
+// a line that starts right of the page's left edge, which can head a second
+// column that starts higher than the first. A
 // title printed at the same height on most pages doesn't count as the top line.
 export function findPageTops(pages: TextItemInfo[][]): PageTops {
     const tops: PageTops = new Map();
@@ -133,6 +137,8 @@ export function findPageTops(pages: TextItemInfo[][]): PageTops {
         const highest = Math.max(...printed.filter(item => !isRunningTitle(item)).map(item => item.y));
         const line = printed.flatMap((item, i) => !isRunningTitle(item) && item.y > highest - 0.5 ? [i] : []);
         if (!line.length || line.at(-1)! - line[0]! !== line.length - 1) continue;
+        const leftEdge = Math.min(...printed.map(item => item.x!));
+        if (Math.min(...line.map(i => printed[i]!.x!)) > leftEdge + 2) continue;
         for (const i of line) tops.set(printed[i]!.offset, printed[0]!.offset);
     }
     return tops;
