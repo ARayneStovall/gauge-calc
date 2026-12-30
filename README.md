@@ -23,15 +23,15 @@ Try it at [gaugecalculator.vercel.app](https://gaugecalculator.vercel.app/). Mad
 
 ## How accuracy is measured
 
-Three numbers, measured 2026-12-17 with fresh Gemini parses (`npm run score -- --repeat 3`; 75 of 78 runs, 3 lost to Gemini "high demand" errors):
+Three numbers, measured 2026-12-17 with fresh Gemini parses (`npm run score -- --repeat 3`; 75 of 78 runs, 3 lost to Gemini "high demand" errors). The stamp figure was re-scored on 2026-12-29 from the same parses:
 
 | What | How it's checked | Result |
 |---|---|---|
 | Parsing | Each of 26 sample patterns parsed 3 times and compared with a hand-checked answer key (gauge; each section's stitch count, row count and repeats) | 77.7% of checks right: 93.4% of sections found, 80.2% of numbers right in the sections found |
-| Stamps | 23 hand-checked keys (21 patterns, 596 numbers and notes) list what every number on the stamped PDF should become | 100% (1,707 of 1,707 across all runs) |
+| Stamps | 23 hand-checked keys (21 patterns, 596 numbers and notes) list what every number on the stamped PDF should become | 95.8% (1,641 of 1,707 across all runs) |
 | Patterns without a module | 17 knitting patterns with a readable size list and no module, middle size, knitter's gauge 10% tighter | 46% of numbers in size lists changed (162 of 350); the rest left as printed and listed on the results page |
 
-Stamps score higher than parsing because the pattern modules read their numbers from the PDF's text and work them out together, so a wrong count from Gemini rarely reaches the page. That figure is a best case: every keyed pattern has a module built from that pattern. The third row is the honest picture for a new pattern. It counts what changed, not whether each change was right, and some of those patterns were used to tune the general rules. The general rules only change a number when the numbers around it add up, so what's left is mostly numbers the code didn't risk changing.
+Stamps score higher than parsing because the pattern modules read their numbers from the PDF's text and work them out together, so a wrong count from Gemini rarely reaches the page. That figure is still a best case, since the code was built with the keyed patterns in front of it. All the misses are on two of them: a dog sweater that lost code written only for it, so the rules that remain apply to patterns in general, and a sock toe the app gets wrong. The third row is the honest picture for a new pattern. It counts what changed, not whether each change was right, and some of those patterns were used to tune the general rules. The general rules only change a number when the numbers around it add up, so what's left is mostly numbers the code didn't risk changing.
 
 To check these figures yourself, or measure accuracy on patterns of your own, see [docs/checking-accuracy.md](docs/checking-accuracy.md).
 

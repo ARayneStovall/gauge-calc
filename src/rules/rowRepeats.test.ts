@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findSizeListSlots } from "./matchRules.js";
 import { numberAt, readNumber } from "./numberWords.js";
-import { checkRowMultiple } from "./rowRepeats.js";
+import { checkRowMultiple, findTotalledRepeats, settleTotalledRepeats } from "./rowRepeats.js";
 
 const check = (patternText: string, rows: number, multiple: number, position = 3, totalSizes = 6) => checkRowMultiple(rows, multiple, { start: 0, end: patternText.length }, {
     patternText, slots: findSizeListSlots(patternText), resolved: { position, totalSizes, labels: [], matchedLabel: null },
@@ -65,3 +65,23 @@ test("rib nearby doesn't make the next stitch pattern rib", () => {
 });
 
 const GAUGE = { sts: 32, rows: 48 };
+
+test("a repeat count follows its total, in words or digits", () => {
+    const text = "Repeat Round 1 nineteen more times (20 rounds total). Repeat rows 1 and 2 2 more times (6 rows total).";
+    const repeats = findTotalledRepeats({ patternText: text, slots: new Map() });
+    assert.deepEqual(repeats.map(r => [r.times.value, r.total.value, r.rows]), [[19, 20, 1], [2, 6, 2]]);
+    const [words, digits] = repeats;
+    const fixes = settleTotalledRepeats(repeats, new Map([[words!.total.offset, 18], [digits!.total.offset, 9]]), new Map());
+    assert.equal(fixes.get(words!.times.offset), 17);
+    // 9 rows isn't whole 2-row repeats.
+    assert.equal(fixes.get(digits!.total.offset), 10);
+    assert.equal(fixes.get(digits!.times.offset), 4);
+});
+
+test("a repeat count is left alone where its total doesn't change or doesn't agree", () => {
+    const text = "Repeat Round 1 five more times (6 rounds total). Repeat Round 1 five more times (9 rounds total).";
+    const repeats = findTotalledRepeats({ patternText: text, slots: new Map() });
+    assert.equal(repeats.length, 1);
+    assert.equal(settleTotalledRepeats(repeats, new Map([[repeats[0]!.total.offset, 6]]), new Map()).size, 0);
+    assert.equal(settleTotalledRepeats(repeats, new Map(), new Map()).size, 0);
+});

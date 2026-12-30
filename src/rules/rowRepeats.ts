@@ -4,6 +4,7 @@
 // become 8 instead of 7.
 
 import { isAcceptableMatch, type MatchContext } from "./matchRules.js";
+import { NUMBER_WORD, readNumber } from "./numberWords.js";
 import type { Gauge } from "../types.js";
 
 export interface RepeatedRows {
@@ -72,4 +73,44 @@ export function checkRowMultiple(rowCount: number, multiple: number, range: { st
     }
     if (fromRib !== undefined && !hasStitchPattern) return fromRib;
     return fromRows ?? fromTimes ?? multiple;
+}
+
+// "Repeat Rounds 1 and 2 twenty-nine more times (60 rounds total)": the rounds
+// are worked once and then `times` more, so the total is a whole number of
+// repeats.
+export interface TotalledRepeat {
+    times: { offset: number; value: number };
+    total: { offset: number; value: number };
+    // Rows in one repeat.
+    rows: number;
+}
+
+const TOTALLED_REPEAT_REGEX = new RegExp(String.raw`(?<![\d.])\b(\d+|${NUMBER_WORD})\s+(?:more|additional|further)\s+(?:ti|\uFFFD)mes?\s*[([]\s*(\d+)\s+(?:rows|rounds|rnds)\s+(?:in\s+)?total\s*[)\]]`, "dgi");
+
+// Only where the printed numbers agree, and the count isn't one of a size list.
+export function findTotalledRepeats({ patternText, slots }: Pick<MatchContext, "patternText" | "slots">): TotalledRepeat[] {
+    return [...patternText.matchAll(TOTALLED_REPEAT_REGEX)].flatMap(match => {
+        const [, count, printedTotal] = match;
+        const offset = match.indices![1]![0];
+        const value = readNumber(count!);
+        const total = Number(printedTotal);
+        const rows = total / (value + 1);
+        if (!(value >= 1) || !Number.isInteger(rows) || rows < 1 || slots.has(offset)) return [];
+        return [{ times: { offset, value }, total: { offset: match.indices![2]![0], value: total }, rows }];
+    });
+}
+
+// Where the total was stamped with a new number, the count that gives it. A total
+// that isn't whole repeats is moved to the nearest one, with at least one repeat
+// after the first.
+export function settleTotalledRepeats(repeats: TotalledRepeat[], stamped: Map<number, number>, fixes: Map<number, number>): Map<number, number> {
+    const settled = new Map(fixes);
+    for (const { times, total, rows } of repeats) {
+        const now = stamped.get(total.offset);
+        if (now === undefined || now === total.value) continue;
+        const whole = rows * Math.max(2, Math.round(now / rows));
+        if (whole !== now) settled.set(total.offset, whole);
+        settled.set(times.offset, whole / rows - 1);
+    }
+    return settled;
 }

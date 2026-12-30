@@ -1,6 +1,6 @@
 import type { ParseInput, PlacedTarget, Target, WorkingSection } from "../types.js";
 import type { TextItem, TextMarkedContent } from "pdfjs-dist/types/src/display/api.js";
-import { numberAt, toNumberWordLike } from "../rules/numberWords.js";
+import { numberAt, toNumberWordLike, readNumber } from "../rules/numberWords.js";
 import { canSplitTo, isFree, isRunTotal } from "../rules/partCounts.js";
 import { findMissedNumbers, findUnlistedMissedNumbers, keepSuggestion, wordsAround } from "../rules/missedNumbers.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
@@ -17,6 +17,7 @@ import { alignSections } from "./alignSections.js";
 import { findRepeatSteps } from "./repeatSteps.js";
 import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import { settleLinks, settleSplits } from "../rules/links.js";
+import { findTotalledRepeats, settleTotalledRepeats } from "../rules/rowRepeats.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
 export { describeResults } from "./results.js";
@@ -72,7 +73,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const sectionIndexAt = (offset: number) => fullRanges.find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
     const fixTargets: PlacedTarget[] = [...stepFixes].map(([offset, to]) => {
         const index = sectionIndexAt(offset) ?? -1;
-        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: Number(numberAt(patternText, offset)), repeatMultiple: 1, sectionName: sectionList[index]?.name || "yoke", sectionIndex: index, type: "placed", precomputedRescaled: to, offset, canBeZero: true, first: true };
+        return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: readNumber(numberAt(patternText, offset) ?? ""), repeatMultiple: 1, sectionName: sectionList[index]?.name || "yoke", sectionIndex: index, type: "placed", precomputedRescaled: to, offset, canBeZero: true, first: true };
     });
     const placedTargets = [...fixTargets, ...aligned.placedTargets.filter(target => !stepFixes.has(target.offset))];
 
@@ -349,7 +350,9 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
             },
         });
         // Counts worked one after another, split from their total as it now is.
-        const fixes = settleSplits(aligned.splits, { stamped, fixes: settledSteps, locked });
+        const splitFixes = settleSplits(aligned.splits, { stamped, fixes: settledSteps, locked });
+        // "N more times (T rounds total)": the count follows its total.
+        const fixes = settleTotalledRepeats(findTotalledRepeats(matchContext), stamped, splitFixes);
         if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to)) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1);
     }
     const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
