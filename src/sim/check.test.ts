@@ -64,3 +64,33 @@ test("which sizes a phrase means", () => {
 test("\"until 11 sts remain\" isn't a total of 1", () => {
     assert.deepEqual(verdicts("Cast on 20 sts. Round 1: [kfb, k9] 2 times. Repeat until 11 sts remain."), []);
 });
+
+test("shaping in the same sentence as a repeat isn't lost", () => {
+    const rows = "Cast on 40 sts. Row 1: knit to end. Row 2: purl to end. Repeat rows 1-2 2 more times";
+    assert.deepEqual(verdicts(`${rows}, then bind off 4 sts. Row 3: knit to end. You now have 36 sts.`), ["unchecked"]);
+    assert.deepEqual(verdicts(`${rows}, then bind off 4 sts and you have 36 sts.`), ["unchecked"]);
+    assert.deepEqual(verdicts(`${rows}. You now have 40 sts.`), ["confirmed"]);
+});
+
+test("a dash in a total or cast-on is no figure for that size, not 0 stitches", () => {
+    const row = " Row 1: knit to end. ";
+    assert.deepEqual(verdicts(`Cast on 40 (44, 48) sts.${row}You now have - (44, 48) sts.`), ["unchecked"]);
+    assert.deepEqual(verdicts(`Cast on - (44, 48) sts.${row}You now have 40 (44, 48) sts.`), ["unchecked"]);
+    assert.deepEqual(verdicts(`Cast on 40 (44, 48) sts.${row}You now have - (44, 50) sts.`), ["failed"]);
+});
+
+test("a row note has to match in direction as well as size", () => {
+    const up = "Row 1: k2, m1l, k to last 2 sts, m1r, k2.";
+    const down = "Row 1: k1, ssk, k to last 3 sts, k2tog, k1.";
+    assert.deepEqual(verdicts(`${up} (2 sts increased)`), ["confirmed"]);
+    assert.deepEqual(verdicts(`${up} (2 sts decreased)`), ["failed"]);
+    assert.deepEqual(verdicts(`${down} (2 sts dec'd)`), ["confirmed"]);
+    assert.deepEqual(verdicts(`${down} (2 sts inc'd)`), ["failed"]);
+});
+
+test("a single spaced dash is a range, not a size left out", () => {
+    assert.deepEqual(membersOf("1 - 3", 3, []), new Set([0, 1, 2]));
+    assert.deepEqual(membersOf("2 – 4", 4, []), new Set([1, 2, 3]));
+    assert.deepEqual(membersOf("1 (-) 3", 3, []), new Set([0, 2]));
+    assert.deepEqual(membersOf("1, -, 3", 3, []), new Set([0, 2]));
+});

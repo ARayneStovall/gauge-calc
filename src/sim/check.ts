@@ -62,6 +62,13 @@ interface Pending {
 // Whether a size works what's in this block.
 const works = (block: SizeBlock | undefined, size: Size) => !block?.members || block.members.has(size.index);
 
+// This size's printed stitch count. Here a dash is no figure for the size, not
+// none at all as it is for a repeat in a row.
+function stitchesFor(count: Count, size: Size): number | null {
+    const value = at(count.map(n => n ?? -1), size);
+    return value === -1 ? null : value;
+}
+
 // The size as the block's own lists count it.
 function within(block: SizeBlock | undefined, size: Size): Size {
     const members = block?.members;
@@ -204,18 +211,18 @@ export function checkPattern(text: string): Checked {
     const unread = (offset: number) => blockAt(offset)?.members === null;
 
     // Compares a printed number with what each size worked out.
-    const compare = (offset: number, kind: "total" | "change", printed: Count, row?: Pending) => {
+    const compare = (offset: number, kind: "total" | "change", printed: Count, row?: Pending, direction = 1) => {
         let checked = 0;
         const wrong: string[] = [];
         const block = blockAt(offset);
         const readers = readersAt(offset);
         for (const state of readers) {
             const size = within(block, state.size);
-            const value = unread(offset) ? null : at(printed, size);
+            const value = unread(offset) ? null : (kind === "total" ? stitchesFor : at)(printed, size);
             const got = kind === "total" ? state.total : row?.nodes ? changeOf(row.nodes, size) : null;
             if (value !== null && got !== null) {
                 checked++;
-                if (Math.abs(got) !== value) wrong.push(`size ${state.size.index + 1}: worked out ${got}, printed ${value}`);
+                if (got !== direction * value) wrong.push(`size ${state.size.index + 1}: worked out ${got}, printed ${value}${kind === "change" ? (direction < 0 ? " decreased" : " increased") : ""}`);
             }
             // Carry on from the pattern's figure, so one miss isn't counted twice.
             if (kind === "total") {
@@ -235,6 +242,8 @@ export function checkPattern(text: string): Checked {
             const change = CHANGE.exec(sentence);
             const total = TOTALS.map(t => t.exec(sentence)).find(Boolean);
             const castOn = CAST_ON.exec(sentence);
+            // What's been acted on. The rest may still hold more shaping.
+            const handled: string[] = [];
             // "4 sts decreased" after more shaping belongs to all of it, not the row.
             const shared = change && (SHAPING.test(sentence.slice(0, change.index)) || /^\W*(?:\w+\s+)?in\s+(?:short[- ])?(?:rows?|rounds?|rnds?)\b/i.test(sentence.slice(change.index + change[0].length)));
             if (repeat) {
@@ -246,8 +255,10 @@ export function checkPattern(text: string): Checked {
                 };
                 const block = blockAt(where + repeat.index);
                 flush(two ? { again, block } : { first: Number(first), last: Number(last ?? first), again, block });
+                handled.push(repeat[0]);
                 const then = THEN_REPEAT.exec(sentence);
                 if (then) {
+                    handled.push(then[0]);
                     const [, row, times] = then;
                     flush({ first: Number(row), last: Number(row), again: size => at(toCount(times!), size), block });
                 }
@@ -257,8 +268,16 @@ export function checkPattern(text: string): Checked {
                 if (shared) {
                     for (const state of readersAt(where)) state.forget();
                     waiting = [];
-                } else compare(where + change.index, "change", toCount(change[1]!), row);
+                } else compare(where + change.index, "change", toCount(change[1]!), row, change[2]!.toLowerCase() === "dec" ? -1 : 1);
+                handled.push(change[0]);
                 ownNote = false;
+            }
+            // "Repeat rows 1-2 twice, then bind off": unknown after the repeat.
+            const rest = handled.reduce((left, part) => left.replace(part, " ".repeat(part.length)), sentence);
+            const other = MAY_CHANGE.exec(rest);
+            if (other && (repeat || (!total && !castOn))) {
+                flush();
+                for (const state of readersAt(where + other.index)) state.forget();
             }
             if (total) {
                 flush();
@@ -267,14 +286,11 @@ export function checkPattern(text: string): Checked {
                 flush();
                 const printed = toCount(castOn[1]!);
                 for (const state of readersAt(where + castOn.index)) {
-                    const value = at(printed, within(blockAt(where + castOn.index), state.size));
+                    const value = stitchesFor(printed, within(blockAt(where + castOn.index), state.size));
                     state.forget();
                     state.seen.clear();
                     if (value !== null) state.know(value);
                 }
-            } else if (!repeat && !change && MAY_CHANGE.test(sentence)) {
-                flush();
-                for (const state of readersAt(where + MAY_CHANGE.exec(sentence)!.index)) state.forget();
             }
         }
     };

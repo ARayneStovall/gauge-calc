@@ -18,8 +18,10 @@ const same = (label: string) => label.toLowerCase().replace(/\s+/g, "");
 export function membersOf(list: string, sizes: number, labels: string[]): Set<number> | null {
     const tokens = list.replace(/[()[\]{}]/g, " ").split(/(?:[,\s&]|\band\b)+/i).filter(Boolean);
     if (!tokens.length) return null;
-    // A dash for every size that's left out, lined up with the full list.
-    if (tokens.some(t => /^[-–]$/.test(t))) {
+    // A dash for every size that's left out, lined up with the full list. A
+    // single dash in a bare list, as in "1 - 3", is a range instead.
+    const dashes = tokens.filter(t => /^[-–]$/.test(t)).length;
+    if (dashes > 1 || (dashes === 1 && /[()[\]{},]/.test(list))) {
         if (tokens.length !== sizes) return null;
         return new Set(tokens.flatMap((t, i) => (/^[-–]$/.test(t) ? [] : [i])));
     }
