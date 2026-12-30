@@ -30,7 +30,10 @@ const TOTAL_WITHIN = 250;
 const START_WITHIN = 1600;
 // A count worded as the total so far: "There are now (a total of) 408 sts",
 // "= 352 sts", "you should have 58 sts".
-const TOTAL_BEFORE = /(?:\b(?:now|total\s+of|have)|=)\s*(?:a\s+total\s+of\s+)?$/i;
+// A size list can open with a bracket: "= (32) 35 (41) sts".
+const TOTAL_BEFORE = /(?:\b(?:now|total\s+of|have)|=)\s*(?:a\s+total\s+of\s+)?[([]?\s*$/i;
+// Or as the stitches set aside: "Place the 41 sts on hold".
+const HELD_AFTER = /^[\s)\]]*(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\s+on(?:to)?\s+(?:a\s+)?(?:holder|hold)\b/i;
 // What makes a total a fixed number more than the one before it.
 const FIXED_CHANGE = new RegExp(`${SHAPING_BEFORE.source}|\\b(?:cast\\s+on|co|bind\\s+off|bo)\\s+\\d`, "i");
 // How far apart a total and the one before it are.
@@ -59,7 +62,8 @@ export function findRepeatSteps(context: MatchContext, ranges: SectionRanges, sk
     const steps: StepsLink[] = [];
     const add = (start: SizeList, repeats: SizeList | null, total: SizeList, { perTime, fixed }: Pick<Fit, "perTime" | "fixed">) =>
         steps.push({ kind: "steps", start: countOf(context, start), times: repeats && countOf(context, repeats), perTime, end: countOf(context, total), fixed });
-    const isTotal = (list: SizeList) => STITCH_UNIT_REGEX.test(text.slice(list.end, list.end + 20)) && TOTAL_BEFORE.test(text.slice(Math.max(0, list.start - 40), list.start));
+    const isTotal = (list: SizeList) => STITCH_UNIT_REGEX.test(text.slice(list.end, list.end + 20))
+        && (TOTAL_BEFORE.test(text.slice(Math.max(0, list.start - 40), list.start)) || HELD_AFTER.test(text.slice(list.end, list.end + 40)));
     lists.forEach((total, i) => {
         if (!isTotal(total)) return;
         const section = sectionOf(total.own);

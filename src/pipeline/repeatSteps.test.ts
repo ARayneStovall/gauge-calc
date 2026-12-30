@@ -177,3 +177,12 @@ test("a section a part list's total is the count of has the count the total move
     assert.equal(drawn.filter(d => d === "400>498").length, 2, `${drawn}`);
     assert.ok(!drawn.includes("400>500"), `${drawn}`);
 });
+
+test("a total a fixed number more than the last, opening with a bracket or set aside on hold", () => {
+    const before = "Pick up (22) 25 (30) 34 (35) sts. Increase (5) 5 (6) 6 (6) times = (27) 30 (36) 40 (41) sts. Cast on 2 sts. ";
+    for (const after of ["= (29) 32 (38) 42 (43) sts.", "Place the (29) 32 (38) 42 (43) sts on hold."]) {
+        const { steps, at } = read(before + after);
+        const fixed = steps.filter(step => !step.times);
+        assert.deepEqual(fixed.map(step => [step.start.offset, step.end.offset, step.fixed]), [[at("41)"), at("43)"), 2]]);
+    }
+});
