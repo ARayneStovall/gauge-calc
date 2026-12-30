@@ -164,7 +164,7 @@ const MARKER_NAME_REGEX = /\bM\d+\b/g;
 // Words that only say where to work, though they're also used for shaping:
 // "until the last st", "one in every cast on stitch", "3 sts from every 5
 // rows", "pick up the remaining 2 sts".
-const PLACE_WORDS_REGEX = /\b(?:until\s+(?:the\s+)?last(?=(?:\s+\d+)?\s+(?:sts?|stitch(?:es)?)\b)|in(?:to)?\s+(?:every|each)(?=(?:\s+(?:initial|cast[- ]on))*\s+(?:sts?|stitch)\b)|from\s+every(?=\s+\d+(?:\s+\w+)?\s+rows?\b)|(?:knit|k|work|pick(?:ing)?\s+up)\s+(?:the\s+)?remaining)\b/gi;
+const PLACE_WORDS_REGEX = /\b(?:until\s+(?:the\s+)?last(?=(?:\s+\d+)?\s+(?:sts?|stitch(?:es)?)\b)|(?<=\b(?:one|1)(?:\s+(?:sts?|stitch))?\s+)in(?:to)?\s+every(?=(?:\s+(?:initial|cast[- ]on))*\s+(?:sts?|stitch)\b)|from\s+every(?=\s+\d+(?:\s+\w+)?\s+rows?\b)|(?:knit|k|work|pick(?:ing)?\s+up)\s+(?:the\s+)?remaining)\b/gi;
 
 // "Row 2 (WS):", "Short row 1:": what comes after is an instruction of its own.
 const ROW_HEADING = String.raw`(?:rows?|rounds?|rnds?|r)\s*\d+[^.:]{0,20}:`;
@@ -181,10 +181,15 @@ function sentenceAround(text: string, start: number, end: number): { start: numb
     return { start: start - before.length + (last ? last.index + last[0].length : 0), end: end + (stop === -1 ? after.length : stop) };
 }
 
+// "3 sts from every 5 rows" is a rate, which holds while both gauges change
+// alike, so the number in it isn't one to scale.
+const PICK_UP_RATE_REGEX = /^[\s)\]]*(?:(?:sts?|stitch(?:es)?)\s+)?from\s+every\s+\d+(?:\s+\w+)?\s+rows?\b/i;
+
 function canSuggest(text: string, kind: MissedKind, number: OwnNumber): boolean {
     if (kind !== "stitches" || isRange(number.original)) return false;
     // A crochet round's totals follow from its repeats.
     if (CROCHET_REGEX.test(text.slice(number.listEnd, number.listEnd + 20)) || CHAIN_REGEX.test(text.slice(Math.max(0, number.listStart - 20), number.listStart))) return false;
+    if (PICK_UP_RATE_REGEX.test(text.slice(number.listEnd, number.listEnd + 60))) return false;
     const sentence = sentenceAround(text, number.listStart, number.listEnd);
     let words = text.slice(sentence.start, sentence.end);
     if (NAMES_MARKERS_REGEX.test(text)) words = words.replace(MARKER_NAME_REGEX, "marker");

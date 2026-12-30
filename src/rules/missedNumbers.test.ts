@@ -299,8 +299,11 @@ test("words that only say where to work don't hold back a rough count", () => {
     assert.equal(typeof first("Pick up 36 (38, 40) sts (one in every cast on stitch)."), "number");
     assert.equal(typeof first("Pick up 36 (38, 40) sts, 3 sts from every 5 rows."), "number");
     assert.equal(typeof first("Knit the remaining 36 (38, 40) sts."), "number");
+    // The number in a pick-up rate stays as it is.
+    assert.equal(first("Pick up 36 (38, 40) sts from every 45 rows."), null);
     // The same words still count when they're about shaping.
     assert.equal(first("Work until 36 (38, 40) sts remain."), null);
     assert.equal(first("Increase in every st to 36 (38, 40) sts."), null);
+    assert.equal(first("Work 2 sts in every st to get 36 (38, 40) sts."), null);
     assert.equal(first("Pick up 36 (38, 40) sts, then turn every 2 rows."), null);
 });
