@@ -14,6 +14,7 @@ import { computeSectionRanges } from "./sectionRanges.js";
 import { buildShapingTargets, completeCutShortSections } from "./shaping.js";
 import { buildHeelTargets, buildToeTargets } from "./sockTargets.js";
 import { alignSections } from "./alignSections.js";
+import { findEvenRounds, settleEvenRounds, type SettledRounds } from "./evenRounds.js";
 import { findRepeatSteps } from "./repeatSteps.js";
 import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import { settleLinks, settleSplits } from "../rules/links.js";
@@ -46,7 +47,7 @@ interface Candidate {
 // says to leave some out. `stepFixes`: numbers that make a count, its repeats
 // and their total add up, worked out from an earlier pass (see
 // repeatSteps.ts), which win over anything else at their place.
-export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput, keepAllRows: boolean = false, stepFixes: Map<number, number> = new Map(), stepPass: number = 0): Promise<StampedPattern> {
+export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput, keepAllRows: boolean = false, stepFixes: Map<number, number> = new Map(), stepPass: number = 0, roundNotes: SettledRounds["notes"] = []): Promise<StampedPattern> {
     const pdfDoc = await PDFDocument.load(pdfBuffer);
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const measureChar = (fontSize: number) => fallbackWidth(text => font.widthOfTextAtSize(text, fontSize));
@@ -71,7 +72,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     // Missed numbers are only listed, so they can take the closer reading.
     const suggestionRanges = [...computeSectionRanges(patternText, patternResults.sections.sections, findPageTops(pageTextInfoArrays))];
     const aligned = alignSections(patternResults, knitterGaugeSts, knitterGaugeRow, rangeByIndex, matchContext, pageTextInfoArrays);
-    const { sectionList, notes, settled, leftAsPrinted } = aligned;
+    const { sectionList, settled, leftAsPrinted } = aligned;
+    const notes = [...aligned.notes, ...roundNotes];
     const sectionIndexAt = (offset: number) => fullRanges.find(([, range]) => range.start >= 0 && offset >= range.start && offset < range.end)?.[0];
     const fixTargets: PlacedTarget[] = [...stepFixes].map(([offset, to]) => {
         const index = sectionIndexAt(offset) ?? -1;
@@ -362,11 +364,14 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         // Counts worked one after another, split from their total as it now is.
         const splitFixes = settleSplits(aligned.splits, { stamped, fixes: settledSteps, locked });
         // "N more times (T rounds total)": the count follows its total.
-        const fixes = settleTotalledRepeats(aligned.repeats, stamped, splitFixes);
-        if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to)) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1);
+        const totalled = settleTotalledRepeats(aligned.repeats, stamped, splitFixes);
+        // Rounds worked evenly, from what they start with as stamped.
+        const rounds = settleEvenRounds(matchContext, findEvenRounds(matchContext), stamped);
+        const fixes = new Map([...totalled, ...rounds.fixes]);
+        if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to)) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds.notes);
     }
     const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
-    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, patternResults, true, stepFixes, MOST_STEP_PASSES);
+    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, patternResults, true, stepFixes, MOST_STEP_PASSES, roundNotes);
     // In a stretch that was worked out as a whole, a number that isn't placed was
     // left alone on purpose, unless it didn't add up. One that was placed should
     // have been stamped.
