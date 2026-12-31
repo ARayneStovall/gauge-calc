@@ -220,4 +220,9 @@ test("a stated total of decreases follows its repeat counts", () => {
     // 10 and 5 repeats of 2 sts; with one of them not stamped, left alone.
     assert.equal(settleSaidTotals(totals, new Map([[first, 10], [second, 5]]), new Map()).get(totals[0]!.offset), 30);
     assert.equal(settleSaidTotals(totals, new Map([[first, 10]]), new Map()).size, 0);
+    // Not a repeat count from the section before the total's.
+    const before = "Sizes: 1 (2, 3, 4). Arm. Lessen 4 (5, 6, 7) more times. ";
+    const text = before + "Body. Lessen a few more times - 8 (10, 12, 14) sts decreased.";
+    const ranges = new Map([[0, { start: 0, end: before.length }], [1, { start: before.length, end: text.length }]]);
+    assert.deepEqual(findSaidTotals(buildMatchContext(text, "3"), ranges), []);
 });

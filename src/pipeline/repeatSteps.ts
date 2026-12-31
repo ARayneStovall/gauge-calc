@@ -80,11 +80,12 @@ const MOST_ADDED = 3;
 export function findSaidTotals(context: MatchContext, ranges: SectionRanges, skipSections: Set<number> = new Set()): SaidTotal[] {
     const text = context.patternText;
     const lists = fullSizeLists(context);
+    const sectionOf = (offset: number) => [...ranges].find(([, r]) => r.start >= 0 && offset >= r.start && offset < r.end)?.[0];
     return lists.flatMap((total, i): SaidTotal[] => {
         if (!SAID_AFTER.test(text.slice(total.end, total.end + 40))) return [];
-        const section = [...ranges].find(([, r]) => r.start >= 0 && total.own >= r.start && total.own < r.end)?.[0];
+        const section = sectionOf(total.own);
         if (section !== undefined && skipSections.has(section)) return [];
-        const repeats = lists.slice(0, i).filter(l => total.start - l.end <= SAID_WITHIN && isTimes(text, l)).slice(-MOST_ADDED);
+        const repeats = lists.slice(0, i).filter(l => total.start - l.end <= SAID_WITHIN && sectionOf(l.own) === section && isTimes(text, l)).slice(-MOST_ADDED);
         for (let n = 1; n <= repeats.length; n++) {
             const added = repeats.slice(-n);
             const sum = total.values.map((_, size) => added.reduce<number | null>((s, l) => s === null || l.values[size] === null ? null : s + l.values[size]!, 0));
