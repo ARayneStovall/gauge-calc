@@ -24,8 +24,11 @@ function findTargetIndex(target: Target, str: string, itemOffset: number, ranges
     const range = ranges.get(target.sectionIndex);
     // A start of -1 is a section that wasn't found, whose range would otherwise
     // take in the introduction and materials.
-    if (!range || range.start < 0 || !(itemOffset >= range.start && itemOffset < range.end)) return -1;
-    return findAcceptableNumberIndex(str, itemOffset, numberText, target.type, context);
+    if (!range || range.start < 0 || !(itemOffset + str.length > range.start && itemOffset < range.end)) return -1;
+    // A section can begin partway along a line, and only the numbers from there
+    // on are its own. It keeps the rest of a line it ends partway along: the
+    // next section can be quoting the total this one ends on.
+    return findAcceptableNumberIndex(str, itemOffset, numberText, target.type, context, Math.max(0, range.start - itemOffset));
 }
 
 interface ItemStamp {

@@ -452,9 +452,8 @@ export function isMoreTimes(context: MatchContext, offset: number, numberText: s
 // patternText) of the first occurrence of numberText that passes
 // isAcceptableMatch, or -1. Checks every occurrence, not just the first:
 // in "29 (33, 33, 33, 37)" the knitter's 33 may be the second or third one.
-export function findAcceptableNumberIndex(str: string, itemOffset: number, numberText: string, type: string, context: MatchContext): number {
+export function findAcceptableNumberIndex(str: string, itemOffset: number, numberText: string, type: string, context: MatchContext, from = 0): number {
     if (itemOffset < 0) return -1;
-    let from = 0;
     while (true) {
         const index = str.indexOf(numberText, from);
         if (index === -1) return -1;
