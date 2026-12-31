@@ -15,7 +15,9 @@ import { WORKED_ROWS_REGEX, type MatchContext } from "./matchRules.js";
 const WORKED_BEFORE = /\b(?:knit|purl|k|p|cast\s+(?:on|off)|co|bind\s+off|bo|next)\s*[([]?$/i;
 // Rows, repeats or a length, whatever comes before: "knit 40 rows", "k 5 cm".
 const NOT_STITCHES_AFTER = /^[\s)\]]*(?:times\b|cm\b|mm\b|inch(?:es)?\b|in\.|["”])/i;
-const STITCHES_AFTER = /^[\s)\]]*(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\b/i;
+// "55 sts", or with the part named first: "55 Neck sts", "46 Left Front sts".
+const PART_WORD = String.raw`(?:neck|front|back|sleeve|shoulder|underarm|side|edge|cent(?:er|re)|middle|left|right)`;
+const STITCHES_AFTER = new RegExp(String.raw`^[\s)\]]*(?:${PART_WORD}\s+){0,2}(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\b`, "i");
 // "k2tog", "k1tbl": the name of a stitch, not a count.
 const STITCH_NAME = /^\s?(?:tog|tbl)/i;
 // What can stand between two parts: ordinary words for working stitches and
@@ -44,7 +46,7 @@ export function findSplits(context: MatchContext): SplitLink[] {
     const numbers = [...lists, ...lone].sort((a, b) => a.start - b.start);
     const isWorked = (n: SizeList) => !STITCH_NAME.test(text.slice(n.end, n.end + 5))
         && !NOT_STITCHES_AFTER.test(text.slice(n.end, n.end + 14)) && !WORKED_ROWS_REGEX.test(text.slice(n.end, n.end + 60))
-        && (WORKED_BEFORE.test(text.slice(Math.max(0, n.start - 14), n.start)) || STITCHES_AFTER.test(text.slice(n.end, n.end + 14)));
+        && (WORKED_BEFORE.test(text.slice(Math.max(0, n.start - 14), n.start)) || STITCHES_AFTER.test(text.slice(n.end, n.end + 30)));
     const varies = (n: SizeList) => new Set(n.values).size > 1;
     const follows = (a: SizeList, b: SizeList) => b.start - a.end <= MOST_BETWEEN && BETWEEN.test(text.slice(a.end, b.start));
     // The nearest count the parts add up to: a printed total just after them

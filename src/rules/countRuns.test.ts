@@ -64,3 +64,10 @@ test("a count of rows or a length isn't a part printed again", () => {
         assert.deepEqual(splits(`${TEXT} Then knit 40 (44, 48, 52) ${unit}.`)[0]!.mentions, [], unit);
     }
 });
+
+test("a part can be named between its number and its stitches", () => {
+    const neck = "K121 (135, 147, 159) Front sts. K33 (40, 46, 51) Left Front sts, bind off center 55 (55, 55, 57) Neck sts, k33 (40, 46, 51) Right Front sts. Left Front: Return 33 (40, 46, 51) Left Front sts to ndl.";
+    assert.deepEqual(shape(neck), [{ total: 121, copies: 1, parts: [[33, 1, false], [55, 1, false], [33, 1, false]] }]);
+    // The same stitches picked up again, past the bracket and two words.
+    assert.deepEqual(splits(neck)[0]!.mentions.map(m => m.value), [33]);
+});
