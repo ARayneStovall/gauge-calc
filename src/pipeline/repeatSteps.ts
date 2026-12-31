@@ -85,7 +85,9 @@ export function findSaidTotals(context: MatchContext, ranges: SectionRanges, ski
         if (!SAID_AFTER.test(text.slice(total.end, total.end + 40))) return [];
         const section = sectionOf(total.own);
         if (section !== undefined && skipSections.has(section)) return [];
-        const repeats = lists.slice(0, i).filter(l => total.start - l.end <= SAID_WITHIN && sectionOf(l.own) === section && isTimes(text, l)).slice(-MOST_ADDED);
+        // Not repeats an earlier total has already counted.
+        const counted = lists.slice(0, i).filter(l => SAID_AFTER.test(text.slice(l.end, l.end + 40))).at(-1)?.end ?? 0;
+        const repeats = lists.slice(0, i).filter(l => l.start >= counted && total.start - l.end <= SAID_WITHIN && sectionOf(l.own) === section && isTimes(text, l)).slice(-MOST_ADDED);
         for (let n = 1; n <= repeats.length; n++) {
             const added = repeats.slice(-n);
             const sum = total.values.map((_, size) => added.reduce<number | null>((s, l) => s === null || l.values[size] === null ? null : s + l.values[size]!, 0));

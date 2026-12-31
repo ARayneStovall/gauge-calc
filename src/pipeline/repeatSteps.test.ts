@@ -225,4 +225,7 @@ test("a stated total of decreases follows its repeat counts", () => {
     const text = before + "Body. Lessen a few more times - 8 (10, 12, 14) sts decreased.";
     const ranges = new Map([[0, { start: 0, end: before.length }], [1, { start: before.length, end: text.length }]]);
     assert.deepEqual(findSaidTotals(buildMatchContext(text, "3"), ranges), []);
+    // Nor one an earlier total has counted.
+    const twice = buildMatchContext("Sizes: 1 (2, 3, 4). Lessen 6 (7, 8, 9) more times - 12 (14, 16, 18) sts decreased. Now widen 4 times - 12 (14, 16, 18) sts increased.", "3");
+    assert.deepEqual(findSaidTotals(twice, new Map()).map(t => t.offset), [twice.patternText.indexOf("16, 18) sts decreased")]);
 });
