@@ -435,6 +435,8 @@ test("page numbers, gauges, swatches and measurements aren't listed", () => {
     for (const text of [
         "German short rows (see page 12) then knit.",
         "If there is less than 10 cm in 16 stitches and 24 rows, go down a size.",
+        "If there is more than 10 cm in 16 stitches, go up a size.",
+        "Knit 10 cm = 16 sts and 24 rows.",
         "To swatch, cast on 49 sts and work the chart.",
         "Approximately 115 total yards required.",
         "Bust circumference (3-5 inches of ease): (39) in",
@@ -467,6 +469,10 @@ test("a garment count isn't taken for a page number, gauge or swatch", () => {
         "Work 5 cm over 120 sts.",
         "Work 10 cm over 120 sts.",
         "Continue for 10 cm in 120 sts.",
+        "Work 10 cm / 4 in over 120 sts.",
+        "Continue for 10 cm / 4 in over 120 sts.",
+        "Work in rib 10 cm over 120 sts.",
+        "Work straight 4 in over 120 sts.",
         "Turn to the next page 120 sts remain.",
     ]) assert.ok(listedAlone(text).some(([original]) => original === "120"), text);
 });

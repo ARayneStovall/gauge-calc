@@ -176,9 +176,20 @@ const PAGE_REGEX = /\bpage\s*$/i;
 // "D: 14 (15) E: 20 (22) F: 43", the letters on a schematic.
 const SCHEMATIC_BEFORE_REGEX = /\b[A-H]:\s*(?:\+\/-\s*)?[\d.]+(?:\s*\([\d.,\s]*\))?\s+[A-H]:\s*$/;
 const SCHEMATIC_AFTER_REGEX = /^[\s)\]]*[A-H]:/;
-// The pattern's own gauge: "10 cm in 16 stitches and 24 rows".
-const OWN_GAUGE_BEFORE_REGEX = /(?<!\b(?:work|knit|k|continue|for)\s+)(?<!\d)(?:10\s*cm|4\s*(?:in(?:ch(?:es)?)?|["”]))\s+(?:in|over|=)\s+(?:\d+\s*(?:sts?|stitches)\s+(?:and|x|&)\s+)?$/i;
-const OWN_GAUGE_AFTER_REGEX = /^\s*(?:sts?|stitches|rows?)\b/i;
+// The pattern's own gauge, only where the words plainly state one: compared
+// against ("less than 10 cm in 16 stitches") or given as stitches and rows
+// together. "Work 10 cm over 120 sts" is the garment.
+const GAUGE_SPAN = String.raw`(?<!\d)(?:10\s*cm|4\s*(?:in(?:ch(?:es)?)?|["”]))\s+(?:in|over|=)\s+`;
+const COMPARED_GAUGE_REGEX = new RegExp(String.raw`\b(?:less|more|fewer)\s+than\s+${GAUGE_SPAN}(?:\d+\s*(?:sts?|stitches)\s+(?:and|x|&)\s+)?$`, "i");
+const GAUGE_ROWS_BEFORE_REGEX = new RegExp(String.raw`${GAUGE_SPAN}\d+\s*(?:sts?|stitches)\s+(?:and|x|&)\s+$`, "i");
+const GAUGE_STITCHES_BEFORE_REGEX = new RegExp(`${GAUGE_SPAN}$`, "i");
+const GAUGE_ROWS_AFTER_REGEX = /^\s*(?:sts?|stitches)\s+(?:and|x|&)\s+\d+\s*(?:rows?|rounds?)\b/i;
+
+function isOwnGauge(before: string, after: string): boolean {
+    return (COMPARED_GAUGE_REGEX.test(before) && /^\s*(?:sts?|stitches|rows?)\b/i.test(after))
+        || (GAUGE_ROWS_BEFORE_REGEX.test(before) && /^\s*rows?\b/i.test(after))
+        || (GAUGE_STITCHES_BEFORE_REGEX.test(before) && GAUGE_ROWS_AFTER_REGEX.test(after));
+}
 // Only words that bring in a swatch: "after your swatch, cast on" is the garment.
 const SWATCH_CAST_ON_REGEX = /(?:\bto\s+(?:(?:make|knit|work)\s+)?(?:(?:a|the|your)\s+)?(?:gauge\s+)?swatch\s*[,:]|\bfor\s+(?:a|the|your)\s+(?:gauge\s+)?swatch\s*[,:]|\bswatch\s*:)\s*cast\s+on\s*$/i;
 
@@ -198,7 +209,7 @@ function isNotACount(text: string, { listStart, listEnd }: OwnNumber): boolean {
         || (PAGE_REGEX.test(before) && !STITCH_UNIT_REGEX.test(after) && !WORKED_ROWS_REGEX.test(after))
         || (SCHEMATIC_BEFORE_REGEX.test(before) && SCHEMATIC_AFTER_REGEX.test(after))
         // One number for every size: a size list there is the knitter's to check.
-        || (/^\d+$/.test(text.slice(listStart, listEnd)) && (SWATCH_CAST_ON_REGEX.test(before) || (OWN_GAUGE_BEFORE_REGEX.test(before) && OWN_GAUGE_AFTER_REGEX.test(after))))
+        || (/^\d+$/.test(text.slice(listStart, listEnd)) && (SWATCH_CAST_ON_REGEX.test(before) || isOwnGauge(before, after)))
         || MEASURES_REGEX.test(before)
         // "Back width: 60 (64) sts" is a count after all.
         || (UNIT_FIRST_REGEX.test(before) && !STITCH_UNIT_REGEX.test(after) && !WORKED_ROWS_REGEX.test(after))
