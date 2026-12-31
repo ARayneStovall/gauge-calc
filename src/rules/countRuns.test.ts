@@ -71,3 +71,10 @@ test("a part can be named between its number and its stitches", () => {
     // The same stitches picked up again, past the bracket and two words.
     assert.deepEqual(splits(neck)[0]!.mentions.map(m => m.value), [33]);
 });
+
+test("stitches left for later still make a part", () => {
+    for (const word of ["rem", "remaining"]) {
+        const text = `Cast on 242 (270, 294, 318) sts. Separation Rnd: K121 (135, 147, 159) Front sts, place ${word} 121 (135, 147, 159) Back sts on hold.`;
+        assert.deepEqual(shape(text), [{ total: 242, copies: 1, parts: [[121, 1, false], [121, 1, false]] }], word);
+    }
+});
