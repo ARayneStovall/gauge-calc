@@ -87,6 +87,9 @@ test("sizes named in words count when the instructions use lists that long", () 
     assert.deepEqual(sizesToChooseFrom(intro + body, "Adult"), ["Baby", "Toddler", "Kid", "Adult Small/Medium", "Adult Large"]);
     assert.equal(position(intro + body, "Kid"), 3);
     assert.equal(position(intro + body, "adult large"), 5);
+    // Nor is "Small/Medium" a list of two, though the instructions have lists that long.
+    const pairs = " Work 2 (3) times. Knit 4 (5) rounds.";
+    assert.deepEqual(sizesToChooseFrom(intro + body + pairs, "Adult"), ["Baby", "Toddler", "Kid", "Adult Small/Medium", "Adult Large"]);
     // A heading in capitals before the first size isn't part of it.
     assert.deepEqual(sizesToChooseFrom(intro.replace("Size! Baby", "Size! SIZE GUIDE Baby") + body, "Adult"), ["Baby", "Toddler", "Kid", "Adult Small/Medium", "Adult Large"]);
     // Without lists of five sizes in the instructions, the words are just words.
@@ -251,4 +254,46 @@ test("Adult and Child pick between sizes with the same label", () => {
     for (const size of ["Adult S", "S", "Size adult s"]) assert.equal(position(sockE, size), 5);
     assert.equal(position(sockE, "Child"), 4);
     assert.deepEqual(sizesToChooseFrom(sockE, "Child S"), ["Newborn", "Baby", "Toddler", "Child", "S", "M", "L"]);
+});
+
+// Five size lists, as many as the instructions need to confirm the sizes.
+const LISTS = (n: number) => Array.from({ length: 4 }, (_, i) => {
+    const [first, ...rest] = Array.from({ length: n }, (_, size) => 60 + i * 20 + size * 4);
+    return `Row ${i + 1}: CO ${first} (${rest.join(", ")}) sts.`;
+}).join(" ");
+
+test("sizes written out are read along with 1X and 2X", () => {
+    const text = `SIZES Extra Small (Small, Medium, Large, 1X) (2X, 3X) Shown in Small size. ${LISTS(7)}`;
+    assert.deepEqual(sizesToChooseFrom(text, ""), ["Extra Small", "Small", "Medium", "Large", "1X", "2X", "3X"]);
+    assert.deepEqual(["Extra Small", "XS", "Medium", "M", "1X"].map(size => position(text, size)), [1, 1, 3, 3, 5]);
+});
+
+test("1X ends a list of letter sizes without cutting it short", () => {
+    assert.deepEqual(sizesToChooseFrom(`SIZES S, M, L, XL, 1X Finished Measurements ${LISTS(5)}`, ""), ["S", "M", "L", "XL", "1X"]);
+});
+
+test("a clause for some sizes can name them in words", () => {
+    const text = `SIZES Extra Small (Small, Medium, Large) To fit. ${LISTS(4)} Sizes Extra Small (Small) only: knit 2 rows.`;
+    const resolved = resolveSizePosition(text, "Small")!;
+    assert.deepEqual(findSizeSubsetClauses(text, resolved).map(c => [c.isMember, c.localPosition, c.subsetSize]), [[true, 2, 2]]);
+});
+
+test("a combined size written in words is one size in a clause", () => {
+    const text = `SIZES Extra Small/Small (Medium/Large, 1X/2X) To fit. ${LISTS(3)} Sizes Extra Small/Small only: knit 2 rows.`;
+    const resolved = resolveSizePosition(text, "Extra Small/Small")!;
+    assert.deepEqual(findSizeSubsetClauses(text, resolved).map(c => [c.isMember, c.localPosition, c.subsetSize]), [[true, 1, 1]]);
+});
+
+test("sizes written in words can all be in brackets", () => {
+    const sizes = ["Extra Small", "Small", "Medium", "Large", "1X"];
+    for (const list of ["(Extra Small, Small, Medium, Large, 1X)", ": (Extra Small, Small) (Medium, Large, 1X)"]) {
+        assert.deepEqual(sizesToChooseFrom(`SIZES ${list} To fit. ${LISTS(5)}`, ""), sizes);
+    }
+    // A note in brackets is still skipped.
+    assert.deepEqual(sizesToChooseFrom(`Sizes: (Small sizes fit closer.) XS (S, M, L, XL) ${LISTS(5)}`, ""), ["XS", "S", "M", "L", "XL"]);
+});
+
+test("repeat counts in lower case aren't sizes", () => {
+    const counts = "To adjust size, repeat 1x (2x, 3x, 4x, 5x).";
+    assert.deepEqual(sizesToChooseFrom(`Sizes: S (M, L) To fit. ${LISTS(3)} ${counts}`, ""), ["S", "M", "L"]);
 });

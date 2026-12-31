@@ -69,8 +69,23 @@ export interface SubsetClause {
 // list) and fell back to a longer but wrong run elsewhere in the text
 // (the "To Fit Bust" measurement numbers) — SM/ML were previously only
 // recognized by the separate prose-list strategy below, not this one.
-// Some patterns shorten 2XL to 2L ("XXS (XS, S, M, L, XL, 2L, 3XL, 4XL)").
+// Some patterns shorten 2XL to 2L ("XXS (XS, S, M, L, XL, 2L, 3XL, 4XL)"), and
+// others to 2X, going on from 1X ("S, M, L, XL, 1X").
 const SIZE_LABEL_REGEX = /^(?:\d{1,2}|X{0,3}S|M|X{0,3}L|\d{1,2}X{1,2}L|[2-6]L|SM|ML)$/i;
+// Only with a capital: "1x (2x, 3x)" counts repeats.
+const NUMBERED_X_REGEX = /^[1-6]X$/;
+// Sizes written out, on their own or among the letters ("Extra Small (Small,
+// Medium, Large, 1X)"). Only capitalized: "small and large" is prose.
+const SIZE_WORD_REGEX = /^(?:(?:(?:Extra|EXTRA)[\u0001-])?(?:Small|SMALL|Large|LARGE)|Medium|MEDIUM)$/;
+
+function isSizeLabel(token: string): boolean {
+    return SIZE_LABEL_REGEX.test(token) || NUMBERED_X_REGEX.test(token) || SIZE_WORD_REGEX.test(token);
+}
+
+// Keeps "Extra Small" in one piece when a list is split at its spaces.
+function joinSizeWords(text: string): string {
+    return text.replace(/\b(Extra|EXTRA)\s+(?=(?:Small|SMALL|Large|LARGE)\b)/g, "$1\u0001");
+}
 
 // pdfjs occasionally splits one word across two text items with a stray space
 // in between (the same font-kerning artifact documented in pipeline/sectionRanges.ts),
@@ -86,15 +101,17 @@ const SIZE_LIST_KEYWORD_REGEX = /\bs\s*i\s*z\s*(?:e\s*s?|i\s*n\s*g)\b/gi;
 // (M/L) XL/2XL" is four sizes when the pattern's lists have four numbers.
 function isCombinedSize(token: string): boolean {
     const parts = token.split("/");
-    return parts.length === 2 && parts.every(part => SIZE_LABEL_REGEX.test(part) && !/^\d+$/.test(part));
+    return parts.length === 2 && parts.every(part => isSizeLabel(part) && !/^\d+$/.test(part));
 }
 
 function extractLabelRun(windowText: string, joinCombinedSizes = false, startAtOnce = false): string[] {
     // Square brackets group sizes the same way round ones do ("XS (S M L) [XL
     // XXL XXXL]"). A note in brackets right after the keyword is prose, not
     // sizes: "Sizes: (Intended to fit with some positive ease.) XS (S M L)".
-    const stripped = windowText
-        .replace(/^\s*:?\s*\((?=[^()]*[a-z]{3})[^()]{0,250}\)/, " ")
+    // Unless all it holds are sizes: "Sizes: (Small, Medium, Large)".
+    const stripped = joinSizeWords(windowText)
+        .replace(/^\s*:?\s*\((?=[^()]*[a-z]{3})([^()]{0,250})\)/, (note: string, inside: string) =>
+            inside.split(/[,\s/]+/).filter(Boolean).every(isSizeLabel) ? note : " ")
         .replace(/[([]/g, " ( ")
         .replace(/[)\]]/g, " ) ");
     // A combined size can end the sentence ("XL/2XL."): the full stop then ends
@@ -133,8 +150,8 @@ function extractLabelRun(windowText: string, joinCombinedSizes = false, startAtO
             && labels.every(label => Number(label) >= 20) && Number(token) > Number(labels[labels.length - 1]);
         if (endsList && labels.length === 0 && skipped < maxSkipped) {
             skipped++;
-        } else if (isMeasurement || ((SIZE_LABEL_REGEX.test(token) || isCombinedSize(token)) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
-            labels.push(token);
+        } else if (isMeasurement || ((isSizeLabel(token) || isCombinedSize(token)) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
+            labels.push(token.replace(/\u0001/g, " "));
             runIsNumeric = isMeasurement || isNumeric;
             if (endsList) break;
         } else if (labels.length === 0 && skipped < maxSkipped) {
@@ -154,6 +171,10 @@ interface LabelRun {
     sizingHeadingEnd: number | null;
 }
 
+function hasSizeWords(labels: string[]): boolean {
+    return labels.some(label => label.split("/").some(part => SIZE_WORD_REGEX.test(part.replace(" ", "\u0001"))));
+}
+
 // Scans every occurrence of "size"/"sizes"/"sizing" in the text (not just the
 // first — the first hit is frequently unrelated body prose, e.g. "this pattern
 // comes in multiple sizes...") and keeps whichever occurrence's following text
@@ -170,7 +191,9 @@ function longestLabelRun(patternText: string, joinCombinedSizes: boolean): Label
         const window = patternText.slice(windowStart, windowStart + 300);
         const labels = isSizing ? extractLabelRun(window.replace(/^\s*:/, ""), joinCombinedSizes, true) : extractLabelRun(window, joinCombinedSizes);
         if (labels.length <= best.labels.length) continue;
-        if (isSizing && !isUsedInPattern(patternText, labels.length)) continue;
+        // Words for sizes can be prose too ("Adult Small/Medium"), so they're
+        // checked the same way.
+        if ((isSizing || hasSizeWords(labels)) && !isUsedInPattern(patternText, labels.length)) continue;
         best = { labels, sizingHeadingEnd: isSizing ? windowStart : null };
     }
     return best;
@@ -349,7 +372,11 @@ function normalizeLabel(label: string): string {
     if (label.includes("/")) return label.split("/").map(normalizeLabel).join("/");
     return label.toLowerCase().trim()
         .replace(/^size\s+/, "")
-        .replace(/\s+/g, "")
+        // \u0001 is the space joinSizeWords holds.
+        .replace(/[\s\u0001]+/g, "")
+        // "Medium" is the size "M".
+        .replace(/^(?:(extra)-?)?(small|large)$/, (_, extra: string | undefined, word: string) => `${extra ? "x" : ""}${word[0]}`)
+        .replace(/^medium$/, "m")
         .replace(/(\d)(?:months?|mos?)$/, "$1mo")
         .replace(/(\d)(?:years?|yrs?)$/, "$1yr")
         .replace(/^newborn$/, "nb")
@@ -377,6 +404,10 @@ function findSizeList(patternText: string): SizeList | null {
     const proseResult = findProseSizeLabelList(patternText);
     if (proseResult) return { labels: proseResult.labels, categoryMarkers: proseResult.categoryMarkers, named: false };
     const labelList = findSizeLabelList(patternText);
+    // "Small/Medium" can be a piece of a longer list of named sizes ("Kid,
+    // Adult Small/Medium, Adult Large").
+    const longerNamed = labelList && hasSizeWords(labelList.labels) ? findWordSizeLabelList(patternText) : null;
+    if (longerNamed && longerNamed.length > labelList!.labels.length) return { labels: longerNamed, named: true };
     if (labelList) return { labels: labelList.labels, named: false, sizingHeadingEnd: labelList.sizingHeadingEnd ?? undefined };
     const table = findMeasurementTableLabelList(patternText);
     if (table) return { labels: table, named: false };
@@ -488,7 +519,7 @@ export function resolveSizePosition(patternText: string, preferredSizeLabel: str
 // aren't in this subset) and drops "and"/"&" list connectors rather than
 // letting them end the run the way an unrecognized token normally would.
 function extractSubsetTokens(clauseBody: string, labels: string[]): string[] {
-    const stripped = clauseBody.replace(/[()[\]]/g, " ");
+    const stripped = joinSizeWords(clauseBody).replace(/[()[\]]/g, " ");
     // Splitting on ":" too matters for a header with no space before it
     // ("for sizes 1, 3, 6, 7: work p2tog...") — otherwise "7:" fails the
     // label regex (which requires an exact match, no trailing punctuation)
@@ -514,8 +545,8 @@ function extractSubsetTokens(clauseBody: string, labels: string[]): string[] {
         // A decimal size counts when the pattern's own list has it ("Sizes 31
         // (36) [38.5] only").
         const isDecimalLabel: boolean = /^\d+\.\d+$/.test(token) && labels.includes(token) && runIsNumeric !== false;
-        if (isDecimalLabel || ((SIZE_LABEL_REGEX.test(token) || combined.has(normalizeLabel(token))) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
-            result.push(token);
+        if (isDecimalLabel || ((isSizeLabel(token) || combined.has(normalizeLabel(token))) && (runIsNumeric === null || runIsNumeric === isNumeric))) {
+            result.push(token.replace(/\u0001/g, " "));
             runIsNumeric = isDecimalLabel || isNumeric;
         } else {
             break;
