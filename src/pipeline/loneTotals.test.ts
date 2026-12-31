@@ -175,3 +175,20 @@ test("the sections carrying on with a moved total share its shift", () => {
 function at(text: string, printed: string) {
     return text.indexOf(printed);
 }
+
+// Two versions of one piece, each casting on and ending on the same count.
+const PLAIN = "PLAIN Cast on 44 (48, 52, 60, 64) sts. Row 1: k2, m1R, k to end. 1 st inc’d. Repeat Row 1 another 7 (8, 9, 11, 12) times. 52 (57, 62, 72, 77) sts. ";
+const SHAPED = "SHAPED Cast on 44 (48, 52, 60, 64) sts. Row 1: k2, m1R, k to end. 1 st inc’d. Repeat Row 1 another 3 (3, 4, 5, 5) times. Row 2: k2, m1L, k to end. 1 st inc’d. Repeat Row 2 another 4 (5, 5, 6, 7) times. 52 (57, 62, 72, 77) sts.";
+
+test("another version of a piece works its own repeats out to the same total", () => {
+    const sections = ["Plain", "Shaped"].map(name => ({ name, stitch_count: 77, row_count: 0, shaping_phases: [] })) as WorkingSection[];
+    const { result } = run(PLAIN + SHAPED, sections, 30);
+    const total = sections[0]!.new_stitch_count!;
+    assert.equal(sections[1]!.new_stitch_count, total);
+    const shaped = result.placed.filter(p => p.offset >= PLAIN.length);
+    const [start, first, second] = [64, 5, 7].map(from => shaped.find(p => p.from === from)?.to ?? from);
+    // 1 st to start each set of rows, so the new counts add up to the total.
+    assert.equal(start! + first! + second!, total - (77 - 64 - 5 - 7));
+    // Both sets take a share of the change.
+    assert.ok(Math.abs((first! - 5) - (second! - 7)) <= 1 && first! > 5 && second! > 7);
+});
