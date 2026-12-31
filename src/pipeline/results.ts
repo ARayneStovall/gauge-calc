@@ -55,7 +55,8 @@ export interface PatternChange {
 // A number left at the pattern's gauge, for the knitter to work out.
 // `suggestion` is a rough count, not given where the number follows from others
 // (see canSuggest in missedNumbers.ts); it's shown on the page, never stamped.
-// `fitRepeat` says the part has a stitch repeat the count may not fit.
+// `fitRepeat` says the part has a stitch repeat the count may not fit, and
+// `same` that the count doesn't usually change with gauge.
 export interface MissedChange {
     section: string;
     page: number;
@@ -64,6 +65,7 @@ export interface MissedChange {
     at: number;
     suggestion: number | null;
     fitRepeat?: boolean;
+    same?: boolean;
 }
 
 // A total that no longer adds up on the stamped page: `now` is what's printed
@@ -94,8 +96,8 @@ export interface PatternResults {
 
 export function describeResults({ changes, notes, missed, manualReview = [], unbalanced = [] }: Pick<StampedPattern, "changes" | "notes" | "missed" | "manualReview"> & Partial<Pick<StampedPattern, "unbalanced">>): PatternResults {
     const inOrder = [...(missed ?? [])].sort((a, b) => a.offset - b.offset);
-    const toMissedChange = ({ sectionName, page, original, text, textIndex, suggestion, fitRepeat }: MissedOnPage) =>
-        ({ section: sectionName, page, was: original, words: text, at: textIndex, suggestion, ...(fitRepeat && { fitRepeat }) });
+    const toMissedChange = ({ sectionName, page, original, text, textIndex, suggestion, fitRepeat, same }: MissedOnPage) =>
+        ({ section: sectionName, page, was: original, words: text, at: textIndex, suggestion, ...(fitRepeat && { fitRepeat }), ...(same && { same }) });
     return {
         changes,
         notes: notes.map(({ page, text }) => ({ page, text })),

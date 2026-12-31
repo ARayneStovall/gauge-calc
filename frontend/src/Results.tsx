@@ -112,8 +112,16 @@ function changedTo(change: PatternChange) {
   return change.was === change.now ? <span className="same">stays {change.now}</span> : <strong className="new">{change.now}</strong>;
 }
 
+// What "usually stays the same" means, said only where a number has it.
+function sameNote(numbers: MissedChange[] | undefined) {
+  return numbers?.some(number => number.same)
+    ? ' “Usually stays the same” marks a count that doesn’t normally change with gauge, such as a short-row step or a pick-up ratio.'
+    : '';
+}
+
 // A rough count where the server could give one, otherwise left to the knitter.
 function missedTo(missed: MissedChange) {
+  if (missed.same) return <span className="same stays">usually stays the same</span>;
   if (missed.suggestion === null) return <span className="same">work out</span>;
   return (
     <span className="about">
@@ -161,7 +169,7 @@ function MissedPanel({ missed, parts, hasPdf }: { missed: MissedChange[] | undef
       <h2>{count === 1 ? 'Work out this number yourself' : count ? `Work out these ${countWord(count).toLowerCase()} numbers yourself` : `Check ${names.length === 1 ? 'this part' : 'these parts'} yourself`}</h2>
       {missed?.length ? (
         <>
-          <p>{where}{about}</p>
+          <p>{where}{about}{sameNote(missed)}</p>
           <div className="columns">
             {twoColumns(byPart(missed)).filter(column => column.length).map((column, index) => (
               <div className="column" key={index}>
@@ -189,7 +197,7 @@ function ManualReviewPanel({ numbers }: { numbers: MissedChange[] }) {
   return (
     <section className="panel">
       <h2>{numbers.length === 1 ? 'One more number to check' : `${countWord(numbers.length)} more numbers to check`}</h2>
-      <p>These look like counts, but we aren’t sure they change with your gauge. Check each against the pattern before you knit.</p>
+      <p>These look like counts, but we aren’t sure they change with your gauge. Check each against the pattern before you knit.{sameNote(numbers)}</p>
       <div className="columns">
         {twoColumns(byPart(numbers)).filter(column => column.length).map((column, index) => (
           <div className="column" key={index}>

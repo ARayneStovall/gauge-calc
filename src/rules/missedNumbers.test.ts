@@ -345,3 +345,28 @@ test("nothing is hidden unless every size has a paragraph, in order", () => {
     const apart = PARAGRAPHS.replace("Size M:", `${"Knit even. ".repeat(40)}Size M:`);
     assert.deepEqual(unlisted(apart, LETTERS(2)), all);
 });
+
+const listedAlone = (text: string) => findUnlistedMissedNumbers({ patternText: text, slots: findSizeListSlots(text), resolved: EIGHT }, new Set(), PATTERN, KNITTER)
+    .map(({ original, same, suggestion }) => [original, Boolean(same), suggestion]);
+const marked = (text: string) => listedAlone(text).filter(([, same]) => same).map(([original]) => original);
+
+test("a short row's step, what one round adds and a pick-up ratio usually stay the same", () => {
+    assert.deepEqual(marked("Short rows: K to the ds, work another 5 sts, and turn."), ["5"]);
+    assert.deepEqual(marked("Short rows: work to 7 sts before last DS, turn."), ["7"]);
+    assert.deepEqual(marked("Knit to marker, M1R, repeat to end of round (8 sts have been increased)."), ["8"]);
+    assert.deepEqual(marked("Pick up about 7 sts per 8 sts across the back."), ["7", "8"]);
+    assert.deepEqual(marked("Pick up 3 sts from every 5 rows along the saddle."), ["3", "5"]);
+});
+
+test("counts that change with gauge aren't marked as staying the same", () => {
+    assert.deepEqual(marked("Repeat rounds 1 and 2 for 4 more times (8 sts increased)."), []);
+    assert.deepEqual(marked("Work 6 times = 6 sts decreased."), []);
+    assert.deepEqual(marked("Short rows: K40 sts, turn, make ds."), []);
+    assert.deepEqual(marked("CO 6 sts for underarm, then work 8 rounds."), []);
+    assert.deepEqual(marked("Gauge is 16 sts per 10 cm."), []);
+});
+
+test("size labels and balls of yarn aren't counts", () => {
+    assert.deepEqual(listedAlone("Sizes : 5 All measurements are those of the finished sweater."), []);
+    assert.deepEqual(listedAlone("HALO (72% Mohair); 420 m (459 y) / 50 g 5 OR"), []);
+});
