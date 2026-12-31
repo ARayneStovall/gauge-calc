@@ -937,6 +937,14 @@ select:focus {
   white-space: nowrap;
 }
 
+.part .about .fit {
+  display: block;
+  color: var(--text-muted);
+  font-weight: 400;
+  font-size: 0.8rem;
+  white-space: normal;
+}
+
 .part .same {
   color: var(--text-muted);
   white-space: nowrap;

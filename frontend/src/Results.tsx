@@ -114,7 +114,13 @@ function changedTo(change: PatternChange) {
 
 // A rough count where the server could give one, otherwise left to the knitter.
 function missedTo(missed: MissedChange) {
-  return missed.suggestion === null ? <span className="same">work out</span> : <span className="about">about {missed.suggestion}</span>;
+  if (missed.suggestion === null) return <span className="same">work out</span>;
+  return (
+    <span className="about">
+      about {missed.suggestion}
+      {missed.fitRepeat && <span className="fit">fit to the repeat</span>}
+    </span>
+  );
 }
 
 function PartTable<T extends Row>({ name, changes, yours, label }: { name: string; changes: T[]; yours: (row: T) => React.ReactNode; label: string }) {
@@ -148,7 +154,7 @@ function MissedPanel({ missed, parts, hasPdf }: { missed: MissedChange[] | undef
     ? `Your PDF still shows the pattern’s ${count === 1 ? 'number' : 'numbers'} here.`
     : `${count === 1 ? 'This is the pattern’s number' : 'These are the pattern’s numbers'}.`;
   const about = missed?.some(number => number.suggestion !== null)
-    ? ' “About” is a rough count from your gauge, given only for plain stitch counts, so check it against the pattern before you knit.'
+    ? ' “About” is a rough count from your gauge alone. It may not fit a stitch repeat or add up with other counts, so check it against the pattern before you knit.'
     : '';
   return (
     <section className="panel panel-alert">
