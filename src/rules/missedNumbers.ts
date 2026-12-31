@@ -177,9 +177,10 @@ const PAGE_REGEX = /\bpage\s*$/i;
 const SCHEMATIC_BEFORE_REGEX = /\b[A-H]:\s*(?:\+\/-\s*)?[\d.]+(?:\s*\([\d.,\s]*\))?\s+[A-H]:\s*$/;
 const SCHEMATIC_AFTER_REGEX = /^[\s)\]]*[A-H]:/;
 // The pattern's own gauge: "10 cm in 16 stitches and 24 rows".
-const OWN_GAUGE_BEFORE_REGEX = /\d\s*(?:cm|in(?:ch(?:es)?)?|["”])\s+(?:in|over|=)\s+(?:\d+\s*(?:sts?|stitches)\s+(?:and|x|&)\s+)?$/i;
+const OWN_GAUGE_BEFORE_REGEX = /(?<!\b(?:work|knit|k|continue|for)\s+)(?<!\d)(?:10\s*cm|4\s*(?:in(?:ch(?:es)?)?|["”]))\s+(?:in|over|=)\s+(?:\d+\s*(?:sts?|stitches)\s+(?:and|x|&)\s+)?$/i;
 const OWN_GAUGE_AFTER_REGEX = /^\s*(?:sts?|stitches|rows?)\b/i;
-const SWATCH_CAST_ON_REGEX = /\bswatch\b[^.]{0,20}\bcast\s+on\s*$/i;
+// Only words that bring in a swatch: "after your swatch, cast on" is the garment.
+const SWATCH_CAST_ON_REGEX = /(?:\bto\s+(?:(?:make|knit|work)\s+)?(?:(?:a|the|your)\s+)?(?:gauge\s+)?swatch\s*[,:]|\bfor\s+(?:a|the|your)\s+(?:gauge\s+)?swatch\s*[,:]|\bswatch\s*:)\s*cast\s+on\s*$/i;
 
 // Lists that stay as printed at any gauge: lengths, yarn, and the sizes
 // themselves ("Sizes 1 (2) 3 (4) only").
@@ -193,7 +194,8 @@ function isNotACount(text: string, { listStart, listEnd }: OwnNumber): boolean {
         // "420 m / 50 g 5": the balls that size takes.
         || (/\/\s*\d+\s*g\s*$/i.test(before) && !STITCH_UNIT_REGEX.test(after) && !WORKED_ROWS_REGEX.test(after))
         || SIZES_REGEX.test(before)
-        || PAGE_REGEX.test(before)
+        // "turn to the next page 120 sts remain" is a count.
+        || (PAGE_REGEX.test(before) && !STITCH_UNIT_REGEX.test(after) && !WORKED_ROWS_REGEX.test(after))
         || (SCHEMATIC_BEFORE_REGEX.test(before) && SCHEMATIC_AFTER_REGEX.test(after))
         // One number for every size: a size list there is the knitter's to check.
         || (/^\d+$/.test(text.slice(listStart, listEnd)) && (SWATCH_CAST_ON_REGEX.test(before) || (OWN_GAUGE_BEFORE_REGEX.test(before) && OWN_GAUGE_AFTER_REGEX.test(after))))

@@ -458,3 +458,15 @@ test("a number in a stitch's name doesn't end the last paragraph early or late",
     const found = unlisted(round + next, LETTERS(2));
     assert.ok(found.includes("12") && !found.includes("270"), found.join());
 });
+
+test("a garment count isn't taken for a page number, gauge or swatch", () => {
+    for (const text of [
+        "After blocking your swatch, cast on 120 sts.",
+        "Make a swatch, then cast on 120 sts.",
+        "Knit a swatch before you cast on 120 sts.",
+        "Work 5 cm over 120 sts.",
+        "Work 10 cm over 120 sts.",
+        "Continue for 10 cm in 120 sts.",
+        "Turn to the next page 120 sts remain.",
+    ]) assert.ok(listedAlone(text).some(([original]) => original === "120"), text);
+});
