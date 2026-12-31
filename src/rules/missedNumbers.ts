@@ -21,6 +21,8 @@ export interface MissedNumber {
     // A rough count to start from, or null where scaling one number on its own
     // would mislead (see canSuggest).
     suggestion: number | null;
+    // The part has a stitch repeat, which the rough count may not fit.
+    fitRepeat?: boolean;
 }
 
 interface OwnNumber {
@@ -214,16 +216,24 @@ function sentenceAround(text: string, start: number, end: number): { start: numb
 // "3 sts from every 5 rows" is a rate, which holds while both gauges change
 // alike, so the number in it isn't one to scale.
 const PICK_UP_RATE_REGEX = /^[\s)\]]*(?:[a-z]+\s+){0,3}from\s+every\s+\d+(?:\s+\w+)?\s+rows?\b/i;
+// The same for "7 sts per 8 sts", on both sides of "per".
+const RATE_AFTER_REGEX = /^[\s)\]]*(?:sts?|stitches)\s+(?:per|for\s+every)\s+(?:every\s+)?\d/i;
+const RATE_BEFORE_REGEX = /\d[\s)\]]*(?:sts?|stitches)\s+(?:per|for\s+every)\s+(?:every\s+)?$/i;
+// "10 cm in 16 stitches" is a gauge, and a swatch is knitted to check one.
+const GAUGE_BEFORE_REGEX = /\d\s*(?:cm|in(?:ch(?:es)?)?|["”])[\s)\]]*(?:in|over|across|=)\s+$/i;
+const SWATCH_REGEX = /\bswatch/i;
 
 function canSuggest(text: string, kind: MissedKind, number: OwnNumber): boolean {
     if (kind !== "stitches" || isRange(number.original)) return false;
     // A crochet round's totals follow from its repeats.
     if (CROCHET_REGEX.test(text.slice(number.listEnd, number.listEnd + 20)) || CHAIN_REGEX.test(text.slice(Math.max(0, number.listStart - 20), number.listStart))) return false;
-    if (PICK_UP_RATE_REGEX.test(text.slice(number.listEnd, number.listEnd + 60))) return false;
+    const after = text.slice(number.listEnd, number.listEnd + 60);
+    const before = text.slice(Math.max(0, number.listStart - 30), number.listStart);
+    if (PICK_UP_RATE_REGEX.test(after) || RATE_AFTER_REGEX.test(after) || RATE_BEFORE_REGEX.test(before) || GAUGE_BEFORE_REGEX.test(before)) return false;
     const sentence = sentenceAround(text, number.listStart, number.listEnd);
     let words = text.slice(sentence.start, sentence.end);
     if (NAMES_MARKERS_REGEX.test(text)) words = words.replace(MARKER_NAME_REGEX, "marker");
-    return !DEPENDENT_REGEX.test(words.replace(PLACE_WORDS_REGEX, " "));
+    return !SWATCH_REGEX.test(words) && !DEPENDENT_REGEX.test(words.replace(PLACE_WORDS_REGEX, " "));
 }
 
 // Whether scaling would leave it as it is, so there's nothing to work out. A
@@ -379,12 +389,10 @@ function isGaugeCount(text: string, number: OwnNumber): boolean {
         && /\b(?:sts?|stitches|rows?|rounds?)\b/i.test(sentence);
 }
 
-// A rough count only where the part has no stitch repeat. Most missed numbers
-// are a share of a part ("place 60 sleeve stitches", "bind off 10"), so rounding
-// them to the part's repeat can bend them far off, even back to the pattern's own
-// number; a plain conversion could break the repeat instead. Outside any part
-// the repeat isn't known. In each of these the knitter works it out.
-export function keepSuggestion(number: Pick<MissedNumber, "suggestion">, section: { repeat_multiple?: unknown } | undefined): number | null {
-    if (!section || (Number(section.repeat_multiple ?? 1) || 1) > 1) return null;
-    return number.suggestion;
+// A rough count is a plain conversion, never rounded to the part's repeat: most
+// missed numbers are a share of a part ("place 60 sleeve stitches", "bind off
+// 10"), and rounding those can bend them far off, even back to the pattern's own
+// number. Where there's a repeat, the knitter is told to fit it.
+export function needsRepeatFit(number: Pick<MissedNumber, "suggestion">, section: { repeat_multiple?: unknown } | undefined): boolean {
+    return number.suggestion !== null && (Number(section?.repeat_multiple ?? 1) || 1) > 1;
 }

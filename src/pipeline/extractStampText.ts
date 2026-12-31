@@ -2,7 +2,7 @@ import type { ParseInput, PlacedTarget, Target, WorkingSection } from "../types.
 import type { TextItem, TextMarkedContent } from "pdfjs-dist/types/src/display/api.js";
 import { numberAt, toNumberWordLike, readNumber } from "../rules/numberWords.js";
 import { canSplitTo, isFree, isRunTotal } from "../rules/partCounts.js";
-import { findMissedNumbers, findUnlistedMissedNumbers, keepSuggestion, wordsAround } from "../rules/missedNumbers.js";
+import { findMissedNumbers, findUnlistedMissedNumbers, needsRepeatFit, wordsAround } from "../rules/missedNumbers.js";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { type MatchContext } from "../rules/matchRules.js";
 import { type StampLayout, characterEdges, fallbackWidth, layoutStamp, placeInMargin, placeNote, readGlyphs, spacesDrawn } from "./stampLayout.js";
@@ -385,7 +385,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const section = sectionList[suggestionRanges.find(([, range]) => range.start >= 0 && number.offset >= range.start && number.offset < range.end)?.[0] ?? -1];
         return {
             ...number,
-            suggestion: keepSuggestion(number, section),
+            ...(needsRepeatFit(number, section) && { fitRepeat: true }),
             page: pageOf(number.offset),
             sectionName: section?.name ?? ""
         };
