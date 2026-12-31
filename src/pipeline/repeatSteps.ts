@@ -40,6 +40,15 @@ const FIXED_CHANGE = new RegExp(`${SHAPING_BEFORE.source}|\\b(?:cast\\s+on|co|bi
 const FIXED_WITHIN = 1200;
 // The most stitches a fixed step adds or takes away.
 const MOST_FIXED = 16;
+// What's left after a change the pattern states: "3 sts bound off, 30 (37)
+// sts rem".
+const LEFT_AFTER = /^[\s)\]]*(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\s+rem(?:ain(?:s|ing)?)?\b/i;
+const CHANGE_BEFORE = /(?<![\d.])(\d+)\s+(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\s+(?:bound\s+off|dec(?:['’]?d|reased))\s*[,;]\s*[([]?\s*$/i;
+// The count it was made from can name its part: "33 (40) Left Front sts".
+const NAMED_AFTER = /^[\s)\]]*(?:(?!(?:rows?|rnds?|rounds?|times)\b)[a-z][a-z'’-]*\s+){0,3}(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\b/i;
+// Repeats in between: their number can be rescaled, and the change stated
+// would no longer be the change made.
+const REPEATED = /\b(?:(?:ti|\uFFFD)mes?|once|twice|thrice)\b/i;
 // The step the three make in every size, or null. The fixed part is at most two
 // repeats' worth: a round worked before the repeats, or one after, not a
 // different count.
@@ -53,15 +62,16 @@ function fit(start: SizeList, repeats: SizeList, total: SizeList): Fit | null {
 // before any other repeats; of those counts (in the repeats' own section, or
 // not far before it), the one closest to it. And totals a fixed number more
 // than the total before them, with only shaping or a cast-on between
-// ("There are now a total of 408 sts", 12 more than the 396 before it).
+// ("There are now a total of 408 sts", 12 more than the 396 before it). And
+// what's left after a stated change, from the nearest count that many more.
 export function findRepeatSteps(context: MatchContext, ranges: SectionRanges, skipSections: Set<number> = new Set()): StepsLink[] {
     const text = context.patternText;
     const lists = fullSizeLists(context);
     const sectionOf = (offset: number) => [...ranges].find(([, r]) => r.start >= 0 && offset >= r.start && offset < r.end)?.[0];
     const isRepeats = (list: SizeList) => isTimes(text, list);
     const steps: StepsLink[] = [];
-    const add = (start: SizeList, repeats: SizeList | null, total: SizeList, { perTime, fixed }: Pick<Fit, "perTime" | "fixed">) =>
-        steps.push({ kind: "steps", start: countOf(context, start), times: repeats && countOf(context, repeats), perTime, end: countOf(context, total), fixed });
+    const add = (start: SizeList, repeats: SizeList | null, total: SizeList, { perTime, fixed }: Pick<Fit, "perTime" | "fixed">, forward = false) =>
+        steps.push({ kind: "steps", start: countOf(context, start), times: repeats && countOf(context, repeats), perTime, end: countOf(context, total), fixed, ...forward && { forward } });
     const isTotal = (list: SizeList) => STITCH_UNIT_REGEX.test(text.slice(list.end, list.end + 20))
         && (TOTAL_BEFORE.test(text.slice(Math.max(0, list.start - 40), list.start)) || HELD_AFTER.test(text.slice(list.end, list.end + 40)));
     lists.forEach((total, i) => {
@@ -93,6 +103,20 @@ export function findRepeatSteps(context: MatchContext, ranges: SectionRanges, sk
             add(found.start, repeats, total, found.relation!);
             return;
         }
+    });
+    lists.forEach((left, i) => {
+        if (!LEFT_AFTER.test(text.slice(left.end, left.end + 30))) return;
+        const said = CHANGE_BEFORE.exec(text.slice(Math.max(0, left.start - 50), left.start));
+        const section = sectionOf(left.own);
+        if (!said || (section !== undefined && skipSections.has(section)) || steps.some(step => step.end.offset === left.own)) return;
+        const change = Number(said[1]);
+        // Often under an earlier heading, so not only in the same section.
+        const from = lists.slice(0, i).reverse().find(l => {
+            if (left.start - l.end > START_WITHIN || !(isStitchCount(text, l) || NAMED_AFTER.test(text.slice(l.end, l.end + 40)))) return false;
+            const differences = left.values.flatMap((v, s) => v === null || l.values[s] === null || l.values[s] === undefined ? [] : [l.values[s]! - v]);
+            return differences.length >= FEWEST_SIZES && differences.every(d => d === change);
+        });
+        if (from && !REPEATED.test(text.slice(from.end, left.start))) add(from, null, left, { perTime: 0, fixed: -change }, true);
     });
     return steps.sort((a, b) => a.end.offset - b.end.offset);
 }

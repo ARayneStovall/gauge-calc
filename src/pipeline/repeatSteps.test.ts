@@ -186,3 +186,26 @@ test("a total a fixed number more than the last, opening with a bracket or set a
         assert.deepEqual(fixed.map(step => [step.start.offset, step.end.offset, step.fixed]), [[at("41)"), at("43)"), 2]]);
     }
 });
+
+// The shape of a front neck: the count is bound off from one that names its
+// part. Made-up wording and numbers.
+const NECK = "Next row: work 37 (41, 43, 48, 46) Collar Flap sts, then cast off the middle 9 sts. Decrease at the neck edge until you have 3 sts bound off, 34 (38, 40, 45, 43) sts remaining.";
+
+test("what's left after a stated change is that much fewer than the count it came from", () => {
+    const { steps, at } = read(NECK);
+    assert.equal(steps.length, 1);
+    assert.deepEqual([steps[0]!.start.offset, steps[0]!.end.offset, steps[0]!.fixed], [at("46) Collar"), at("43) sts"), -3]);
+    // 40 - 3, where 43 rounded on its own came to 38.
+    assert.deepEqual([...settle(steps, new Map([[at("46) Collar"), 40], [at("43) sts"), 38]]))], [[at("43) sts"), 37]]);
+    assert.equal(read(NECK.replace("3 sts bound off,", "3 sts dec\u2019d,")).steps.length, 1);
+    // Never worked back: the start stays as printed when only what's left is
+    // stamped, and so does what's left.
+    assert.equal(settle(steps, new Map([[at("43) sts"), 38]])).size, 0);
+});
+
+test("not one: no count that many more in every size, or repeats in between", () => {
+    assert.equal(read(NECK.replace("34 (38, 40, 45, 43)", "34 (38, 40, 44, 43)")).steps.length, 0);
+    assert.equal(read(NECK.replace("3 sts bound off,", "4 sts bound off,")).steps.length, 0);
+    for (const words of ["3 times", "1 more time", "1 (1, 1, 2, 2) more time(s)"])
+        assert.equal(read(NECK.replace("neck edge", `neck edge, ${words},`)).steps.length, 0, words);
+});
