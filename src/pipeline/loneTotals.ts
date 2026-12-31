@@ -236,17 +236,20 @@ function rescaleRelation(context: MatchContext, relation: Relation, totalList: S
     return solved && { total: solved.end, repeats: solved.times, ...placeStart };
 }
 
-type RepeatCount = { value: number; all: Array<number | null>; per: number };
+export type RepeatCount = { value: number; all: Array<number | null>; per: number };
 
 // The counts for up to two sets of repeats that add exactly `need` stitches,
 // or null. Two sets change the same way and as evenly as they can, the larger
 // one taking the odd repeat, so neither part of the piece takes it all.
-function shareRepeats(first: RepeatCount | null, second: RepeatCount | null, need: number): [number, number] | null {
+export function shareRepeats(first: RepeatCount | null, second: RepeatCount | null, need: number): [number, number] | null {
     if (!first) return need === 0 ? [0, 0] : null;
     // At least once, or none where a size has none.
     const fewest = (count: RepeatCount) => Math.min(1, ...count.all.filter((v): v is number => v !== null));
     let best: { times: [number, number]; score: number[] } | null = null;
-    const most = first.value + Math.abs(need) + 1;
+    // What the two have to change by, which where one increases and the other
+    // decreases can be far more than the stitches needed.
+    const change = need - first.per * first.value - (second ? second.per * second.value : 0);
+    const most = first.value + Math.abs(change) + Math.abs(second?.per ?? 0) + 1;
     for (let a = fewest(first); a <= most; a++) {
         const rest = need - first.per * a;
         const b = second ? rest / second.per : 0;
