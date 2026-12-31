@@ -22,7 +22,7 @@ const STITCHES_AFTER = new RegExp(String.raw`^[\s)\]]*(?:${PART_WORD}\s+){0,2}(?
 const STITCH_NAME = /^\s?(?:tog|tbl)/i;
 // What can stand between two parts: ordinary words for working stitches and
 // saying where they are, and anything in brackets without a number.
-const BETWEEN = new RegExp(String.raw`^(?:[\s,;:.()[\]&=*-]|\([^()\d]*\)|\b(?:sts?|s(?:ti|\uFFFD)tch(?:es)?|knit|purl|k|p|co|bo|cast|bind|on|off|pm|sm|place|slip|markers?|m|and|then|next|the|a|for|of|to|in|each|half|rib|front|back|neck|sleeve|shoulder|underarm|side|edge|cent(?:er|re)|middle|left|right)\b)*$`, "i");
+const BETWEEN = new RegExp(String.raw`^(?:[\s,;:.()[\]&=*-]|\([^()\d]*\)|\b(?:sts?|s(?:ti|\uFFFD)tch(?:es)?|knit|purl|k|p|co|bo|cast|bind|on|off|pm|sm|place|slip|markers?|m|and|then|next|the|a|for|of|to|in|each|half|rib|front|back|neck|sleeve|shoulder|underarm|side|edge|rem(?:aining)?|cent(?:er|re)|middle|left|right)\b)*$`, "i");
 const MOST_BETWEEN = 70;
 // Where the total can be: in the last few steps, or just after the parts.
 const TOTAL_BEFORE = 2500;
