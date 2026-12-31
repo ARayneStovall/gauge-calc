@@ -220,7 +220,7 @@ const PICK_UP_RATE_REGEX = /^[\s)\]]*(?:[a-z]+\s+){0,3}from\s+every\s+\d+(?:\s+\
 const RATE_AFTER_REGEX = /^[\s)\]]*(?:sts?|stitches)\s+(?:per|for\s+every)\s+(?:every\s+)?\d/i;
 const RATE_BEFORE_REGEX = /\d[\s)\]]*(?:sts?|stitches)\s+(?:per|for\s+every)\s+(?:every\s+)?$/i;
 // "10 cm in 16 stitches" is a gauge, and a swatch is knitted to check one.
-const GAUGE_BEFORE_REGEX = /\d\s*(?:cm|inch(?:es)?|["”])\s+(?:in|over|across|=)\s+$/i;
+const GAUGE_BEFORE_REGEX = /\d\s*(?:cm|in(?:ch(?:es)?)?|["”])[\s)\]]*(?:in|over|across|=)\s+$/i;
 const SWATCH_REGEX = /\bswatch/i;
 
 function canSuggest(text: string, kind: MissedKind, number: OwnNumber): boolean {

@@ -265,10 +265,15 @@ test("a rough count in a part with a stitch repeat is marked to fit it", () => {
 
 test("pick-up ratios, gauge advice and swatches get no rough count", () => {
     const suggestions = (text: string) => find(text, { resolved: THREE })!.map(({ suggestion }) => suggestion);
-    const held = (text: string) => assert.ok(suggestions(text).every(s => s === null), `${text} ${JSON.stringify(suggestions(text))}`);
+    const held = (text: string) => {
+        const found = suggestions(text);
+        assert.ok(found.length > 0 && found.every(s => s === null), `${text} ${JSON.stringify(found)}`);
+    };
     held("Pick up about 36 (38, 40) sts per 46 (48, 50) sts across the front.");
     held("Pick up 36 (38, 40) stitches for every 46 (48, 50) along the edge.");
     held("If there is less than 10 cm in 36 (38, 40) stitches, go down a needle size.");
+    held('If there is less than 10 cm (4") = 36 (38, 40) stitches, go down a needle size.');
+    held("If there is less than 10 cm (4 in) = 36 (38, 40) stitches, go down a needle size.");
     held("To swatch, cast on 36 (38, 40) sts.");
     // "per side" is not a ratio.
     assert.equal(typeof suggestions("Bind off 36 (38, 40) sts per side.")[0], "number");

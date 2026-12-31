@@ -118,7 +118,7 @@ function missedTo(missed: MissedChange) {
   return (
     <span className="about">
       about {missed.suggestion}
-      {missed.fitRepeat && <span className="fit">fit to the repeat</span>}
+      {missed.fitRepeat && <>{' '}<span className="fit">fit to the repeat</span></>}
     </span>
   );
 }
