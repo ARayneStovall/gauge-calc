@@ -353,14 +353,28 @@ const marked = (text: string) => listedAlone(text).filter(([, same]) => same).ma
 test("a short row's step, what one round adds and a pick-up ratio usually stay the same", () => {
     assert.deepEqual(marked("Short rows: K to the ds, work another 5 sts, and turn."), ["5"]);
     assert.deepEqual(marked("Short rows: work to 7 sts before last DS, turn."), ["7"]);
-    assert.deepEqual(marked("Knit to marker, M1R, repeat to end of round (8 sts have been increased)."), ["8"]);
     assert.deepEqual(marked("Pick up about 7 sts per 8 sts across the back."), ["7", "8"]);
     assert.deepEqual(marked("Pick up 3 sts from every 5 rows along the saddle."), ["3", "5"]);
 });
 
-test("what a repeat within one round adds usually stays the same", () => {
-    assert.deepEqual(marked("Repeat from * 3 more times (8 sts increased)."), ["8"]);
-    assert.deepEqual(marked("Repeat from * to * a total of 4 times, knit to end of row (8 sts have been increased)."), ["8"]);
+test("what one numbered round adds usually stays the same", () => {
+    assert.deepEqual(marked("Raglan Round 1: *K to marker, M1R, k1, sm; repeat from * 3 more times (8 sts increased)."), ["8"]);
+    assert.deepEqual(marked("Round 1: * K1, M1L, knit to marker, M1R *, repeat from * to * end of round (8 sts have been increased)."), ["8"]);
+    assert.deepEqual(marked("Row 53 (65) 77 (WSA): Purl to marker, LLI, sl SM, RLI. (8 sts increased)"), ["8"]);
+});
+
+test("what may be more than one round's isn't marked", () => {
+    for (const text of [
+        "(8 sts increased).",
+        "Repeat twice (4 sts increased).",
+        "Rnd 1: K to m, M1R. Repeat 3 more times (8 sts increased).",
+        "Rnd 1: M1, k to end. Repeat 3 more (8 sts increased).",
+        "*Rnd 1: inc 1 st at each end. Rnd 2: K even.* Repeat from * 3 more times (8 sts increased).",
+        "*Rnd 1: M1, knit. Rnd 2: M1, knit.* Repeat from * 3 more times (8 sts increased).",
+        "Row 1: dec 1 st at each end of the next 4 rows, then purl 1 row (8 sts decreased).",
+        "Row 1: K1, M1, knit. Work 4 inc rounds, ending after a plain round (8 sts increased).",
+        "Rnd 1: knit to end (8 sts increased).",
+    ]) assert.deepEqual(marked(text), [], text);
 });
 
 test("counts that change with gauge aren't marked as staying the same", () => {

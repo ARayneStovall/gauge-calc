@@ -238,13 +238,26 @@ const SHORT_ROW_REGEX = /\b(?:short[- ]rows?|DS(?:es)?|GSR|w&t|wrap(?:ped)?)\b/i
 const CAST_BEFORE_REGEX = /\b(?:bo|co|bind\s+off|cast\s+(?:on|off))(?:\s+(?:the\s+)?next)?\s*$/i;
 // What one round adds or takes off: "(8 sts increased)".
 const ROUND_CHANGE_REGEX = /^\s*(?:sts?|stitches)\s+(?:(?:have\s+been|were|are)\s+)?(?:increased|decreased|inc['’]d|dec['’]d)\b/i;
-// Not what several rounds add: "Repeat rounds 1 & 2 twice (8 sts increased)".
-// Any "times" just before is taken as that, unless it's a "rep from *", which
-// repeats within a round, so other wordings don't have to be listed.
-const WITHIN_ROUND_REGEX = /\bfrom\s*\*[^().,;]{0,30}?\b(?:times|twice|thrice)\b/gi;
-const MANY_TIMES_REGEX = /\b(?:times|twice|thrice)\b[^()]{0,40}\($/i;
-// "the next 4 RS rows (", "4 inc rounds (".
-const MANY_ROUNDS_REGEX = /\b(?:(?:next|every|each)\b[^.()]{0,25}\d+\s+(?:[a-z]+\s+){0,2}(?:rows?|rounds?|rnds?)|\d+\s+(?:more\s+)?(?:inc(?:rease)?|dec(?:rease)?)\s+(?:rows?|rounds?|rnds?))\b[^()]{0,15}\($/i;
+// A count is one round's only where the wording shows it: a numbered row or
+// round that increases or decreases, with nothing between its heading and the
+// count that could mean more than one. Anything else is left to work out.
+const ONE_ROUND_REGEX = /\b(?:row|round|rnd)\s*(?:\d+|[A-Z]\b)(?:\s*\(\d+\)\s*\d+)?(?:\s*\([^)]*\))*\s*:/gi;
+const SHAPES_REGEX = /\b(?:m1\w*|lli|rli|ll1|inc\w*|dec\w*|yo|kfb|pfb|\w*tog|ssk|ssp)\b/i;
+// "*K1, M1, rep from * 3 more times" repeats within the round, where the "*" it
+// goes back to is in the same instruction.
+const OPENING_STAR_REGEX = /(?:^|[\s,:])\*(?!\s*rep)\s*[a-z[(]/i;
+const WITHIN_ROUND_REGEX = /\b(?:rep(?:eat)?\s+)?from\s*\*(?:[^().,;]{0,30}?\b(?:times|twice|thrice|more(?:\s+times)?)\b)?/gi;
+const END_OF_ROUND_REGEX = /\bend\s+of\s+(?:the\s+)?(?:row|round|rnd)\b/gi;
+const MORE_ROUNDS_REGEX = /\b(?:rows?|rounds?|rnds?|times|twice|thrice|again|rep|repeat)\b/i;
+
+// Whether the bracket opening at the end of `before` counts one round's stitches.
+function isOneRound(before: string): boolean {
+    const heading = [...before.matchAll(ONE_ROUND_REGEX)].at(-1);
+    if (!heading) return false;
+    let words = before.slice(heading.index + heading[0].length, -1);
+    if (OPENING_STAR_REGEX.test(words)) words = words.replace(WITHIN_ROUND_REGEX, "");
+    return SHAPES_REGEX.test(words) && !MORE_ROUNDS_REGEX.test(words.replace(END_OF_ROUND_REGEX, ""));
+}
 // The most stitches either of those is taken to be.
 const MOST_FIXED = 8;
 
@@ -258,7 +271,7 @@ function usuallyStays(text: string, { original, listStart, listEnd }: OwnNumber)
     if (RATIO_AFTER_REGEX.test(after) || (RATE_BEFORE_REGEX.test(before) && /^\s*(?:sts?|stitches|rows?|rounds?)\b/i.test(after))) return true;
     if (PICK_UP_RATE_REGEX.test(after) || (/\d[^.]{0,20}\bfrom\s+every\s*$/i.test(before) && /^\s*(?:[a-z]+\s+)?rows?\b/i.test(after))) return true;
     if (isRange(original) || Number(original) > MOST_FIXED) return false;
-    if (/\($/.test(before) && ROUND_CHANGE_REGEX.test(after)) return !MANY_TIMES_REGEX.test(before.replace(WITHIN_ROUND_REGEX, "from *")) && !MANY_ROUNDS_REGEX.test(before);
+    if (/\($/.test(before) && ROUND_CHANGE_REGEX.test(after)) return isOneRound(text.slice(Math.max(0, listStart - 400), listStart));
     const isStep = TURN_AFTER_REGEX.test(after) || PAST_TURN_REGEX.test(after) || PAST_MARKER_REGEX.test(after);
     if (!isStep || CAST_BEFORE_REGEX.test(before)) return false;
     return PAST_TURN_REGEX.test(after) || SHORT_ROW_REGEX.test(text.slice(Math.max(0, listStart - 200), listEnd + 100));
