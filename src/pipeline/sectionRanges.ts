@@ -320,14 +320,14 @@ const CAST_ON_REGEX = /\b(?:[Cc]ast(?:ing)? on|CAST ON|CO)\b/g;
 // A pattern can cast on before its first heading ("BEGIN: cast on 294 sts. Hem:
 // work in rib"), which leaves the count in no section. A section starts at
 // that cast-on if no other section has it and it prints the section's count.
-// A section doesn't take it if another of the same count needs a larger repeat
-// (a ribbed brim placed elsewhere), since its rounding wouldn't fit that one.
+// A section doesn't take it if its repeat doesn't divide by that of another with
+// the same count (a ribbed brim placed elsewhere): its rounding wouldn't fit.
 export function startAtCastOn(sections: WorkingSection[], ranges: SectionRanges, context: MatchContext): void {
     for (const [index, range] of ranges) {
         const count = Number(sections[index]?.stitch_count);
         if (range.start <= 0) continue;
-        const repeat = Number(sections[index]?.repeat_multiple);
-        if (sections.some(other => Number(other.stitch_count) === count && Number(other.repeat_multiple) > repeat)) continue;
+        const repeat = Number(sections[index]?.repeat_multiple ?? 1) || 1;
+        if (sections.some(other => Number(other.stitch_count) === count && repeat % (Number(other.repeat_multiple ?? 1) || 1) !== 0)) continue;
         const from = Math.max(0, range.start - CAST_ON_REACH,
             ...[...ranges.values()].filter(other => other.start >= 0 && other.start < range.start).map(other => other.end));
         if (from >= range.start) continue;

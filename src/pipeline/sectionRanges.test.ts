@@ -181,7 +181,9 @@ test("a section starts at a cast-on printed above its heading", () => {
     assert.deepEqual(started(sections), ["cast on 294", "Body Knit"]);
     // A cast-on of some other count isn't the section's.
     assert.deepEqual(started(sections.map(s => ({ ...s, stitch_count: 100 }))), ["Hem Work in", "Body Knit"]);
-    // Nor is it this section's to round if one of the same count needs a larger repeat.
+    // Nor is it this section's to round if its repeat doesn't suit another of the same count.
     const ribbed = [sections[0]!, { ...sections[1]!, repeat_multiple: 1 }, { ...section("Brim", "Not in the text."), stitch_count: 294, repeat_multiple: 2 }];
     assert.deepEqual(started([{ ...ribbed[0]!, repeat_multiple: 1 }, ribbed[1]!, ribbed[2]!] as typeof sections), ["Hem Work in", "Body Knit"]);
+    // A larger repeat doesn't suit it either unless it divides: 6 isn't a multiple of 4.
+    assert.deepEqual(started([{ ...ribbed[0]!, repeat_multiple: 6 }, ribbed[1]!, { ...ribbed[2]!, repeat_multiple: 4 }]), ["Hem Work in", "Body Knit"]);
 });
