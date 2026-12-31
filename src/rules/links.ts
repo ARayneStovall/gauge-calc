@@ -33,6 +33,9 @@ export interface StepsLink {
     perTime: number;
     end: Count;
     fixed: number;
+    // Only worked from the start: what's left after a change doesn't say what
+    // it was made from (see repeatSteps.ts).
+    forward?: boolean;
 }
 
 // One number of a split: parts that add up to a total.
@@ -363,7 +366,7 @@ export function settleLinks(links: StepsLink[], { stamped, fixes, ratio, locked 
         const { start, times, end, perTime, fixed } = link;
         const from = valueOf(start), to = valueOf(end), repeats = times ? valueOf(times) : 0;
         const reached = from + fixed + perTime * repeats;
-        if (to === reached) continue;
+        if (to === reached || (link.forward && !isSet(start))) continue;
         if (!isSet(start) && isSet(end) && (!times || isSet(times))) {
             const newStart = to - fixed - perTime * repeats;
             if (canWorkBack(start, newStart)) result.set(start.offset, newStart);
