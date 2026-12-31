@@ -11,7 +11,7 @@ import { InsufficientPatternTextError, MIN_PATTERN_TEXT_LENGTH, NO_TEXT_MESSAGE,
 import { type TextItemInfo, extractPatternText, findPageTops, findWordItems } from "./pdfText.js";
 import type { StampDiagnostic, StampedNote, StampedPattern } from "./results.js";
 import { computeSectionRanges, startAtCastOn } from "./sectionRanges.js";
-import { buildShapingTargets, completeCutShortSections } from "./shaping.js";
+import { buildShapingTargets, completeCutShortSections, endShapedSections } from "./shaping.js";
 import { buildHeelTargets, buildToeTargets } from "./sockTargets.js";
 import { alignSections } from "./alignSections.js";
 import { findEvenRounds, settleEvenRounds, type SettledRounds } from "./evenRounds.js";
@@ -67,7 +67,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const sectionStarts = [...rangeByIndex.values()].map(range => range.start).filter(start => start >= 0);
     const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows, sectionStarts, stepFixes };
     startAtCastOn(patternResults.sections.sections, rangeByIndex, matchContext);
-    patternResults.sections.sections = completeCutShortSections(patternResults.sections.sections, rangeByIndex, matchContext);
+    patternResults.sections.sections = endShapedSections(completeCutShortSections(patternResults.sections.sections, rangeByIndex, matchContext), rangeByIndex, matchContext);
     // alignSections cuts some ranges short, and a missed number still needs its section.
     const fullRanges = [...rangeByIndex];
     // Missed numbers are only listed, so they can take the closer reading.

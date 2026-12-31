@@ -29,6 +29,34 @@ export function completeCutShortSections(sections: WorkingSection[], ranges: Sec
     });
 }
 
+// A section's count can also come back as the one its shaping starts from
+// ("pick up 84 sts" for a sleeve decreased down to 54). The shaping then has
+// no end to reach, and 54 is rounded on its own. Where the steps follow on from
+// each other, the count is what they lead to, so long as the pattern prints
+// that after the count given. The one given is still recalculated (see
+// buildShapingTargets()).
+export function endShapedSections(sections: WorkingSection[], ranges: SectionRanges, context: MatchContext): WorkingSection[] {
+    return sections.map((section: WorkingSection, index: number) => {
+        const phases = Array.isArray(section.shaping_phases) ? section.shaping_phases : [];
+        const [first, last] = [phases[0], phases.at(-1)];
+        if (!first || !last || section.heel_turns?.length || /\b(?:heel|toe|gusset)\b/i.test(section.name ?? "")) return section;
+        const count = Number(section.stitch_count);
+        const change = (phase: WorkingShapingPhase) => Math.abs(Number(phase.stitches_per_event) * Number(phase.event_count));
+        // The start itself, or a round's worth before it.
+        if (!(count > 0) || Math.abs(count - Number(first.start_stitch_count)) > Math.abs(Number(first.stitches_per_event))) return section;
+        const range = ranges.get(index);
+        const at = findPrintedOffset(count, "listed", range, context);
+        if (!range || at === undefined) return section;
+        const later = { start: at + 1, end: range.end };
+        const ends = [-1, 1].flatMap(way => {
+            const follows = phases.every((phase, i) => i === 0 || Number(phase.start_stitch_count) === Number(phases[i - 1]!.start_stitch_count) + way * change(phases[i - 1]!));
+            const end = Number(last.start_stitch_count) + way * change(last);
+            return follows && change(last) && end !== count && isPrintedInRange(end, "listed", later, context) ? [end] : [];
+        });
+        return ends.length === 1 ? { ...section, stitch_count: ends[0]!, given_count: count } : section;
+    });
+}
+
 // Ties a section's shaping to the section before it when the pattern writes out
 // the first round and counts it in the total: cast on 48, "you should now have
 // 50", "work rounds 1-2 a total of 12 times", 72. Rounded one at a time, the
@@ -231,6 +259,10 @@ export function buildShapingTargets(section: WorkingSection, index: number, stsC
     if (section.first_event_count) {
         const { from, to } = section.first_event_count;
         targets.push({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName, sectionIndex: index, type: "listed", precomputedRescaled: to });
+    }
+    if (section.given_count && stsCnt > 0 && knitterGaugeSts > 0) {
+        const to = rescaleCount(stsCnt, knitterGaugeSts, section.given_count, multipleOf(section), sectionName, "stitches");
+        targets.push({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn: section.given_count, repeatMultiple: 1, sectionName, sectionIndex: index, type: "stitches", precomputedRescaled: to });
     }
     fitSectionShaping(section, stsCnt, knitterGaugeSts, rowCnt, knitterGaugeRow).forEach((fitted, phaseIndex) => {
         if (!fitted) return;

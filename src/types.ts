@@ -87,6 +87,8 @@ export interface WorkingSection extends Optional<Omit<ParsedSection, "shaping_ph
     start_agrees?: boolean | undefined;
     // The count after the first shaping round, when the page prints it.
     first_event_count?: { from: number; to: number } | undefined;
+    // See endShapedSections().
+    given_count?: number | undefined;
     // Per shaping phase: how the page gives the spacing, and where.
     shaping_wording?: Array<"every" | "plain" | null> | undefined;
     shaping_offsets?: ShapingOffsets[] | undefined;
