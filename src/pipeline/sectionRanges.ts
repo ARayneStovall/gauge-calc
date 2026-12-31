@@ -331,9 +331,14 @@ export function startAtCastOn(sections: WorkingSection[], ranges: SectionRanges,
         const from = Math.max(0, range.start - CAST_ON_REACH,
             ...[...ranges.values()].filter(other => other.start >= 0 && other.start < range.start).map(other => other.end));
         if (from >= range.start) continue;
-        const castOn = [...context.patternText.slice(from, range.start).matchAll(CAST_ON_REGEX)].at(-1);
+        const above = context.patternText.slice(from, range.start);
+        const mentions = [...above.matchAll(CAST_ON_REGEX)];
+        // A "cast on" with no number after it ("using the long-tail cast on") only names the method.
+        const castOn = mentions.filter((mention, i) => /\d/.test(above.slice(mention.index, mentions[i + 1]?.index))).at(-1);
         if (!castOn) continue;
         const start = from + castOn.index;
-        if (findPrintedOffset(count, "stitches", { start, end: range.start }, context) !== undefined) ranges.set(index, { ...range, start });
+        if (findPrintedOffset(count, "stitches", { start, end: range.start }, context) === undefined) continue;
+        ranges.set(index, { ...range, start });
+        context.sectionStarts = context.sectionStarts?.map(other => other === range.start ? start : other) ?? [];
     }
 }

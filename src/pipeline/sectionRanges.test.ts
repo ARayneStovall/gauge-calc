@@ -187,3 +187,20 @@ test("a section starts at a cast-on printed above its heading", () => {
     // A larger repeat doesn't suit it either unless it divides: 6 isn't a multiple of 4.
     assert.deepEqual(started([{ ...ribbed[0]!, repeat_multiple: 6 }, ribbed[1]!, { ...ribbed[2]!, repeat_multiple: 4 }]), ["Hem Work in", "Body Knit"]);
 });
+
+test("a later mention of casting on doesn't hide the cast-on", () => {
+    const start = (lead: string) => {
+        const text = `BEGIN ${lead} Hem Work in rib.`;
+        const list = [{ ...section("Hem", "Work in rib."), stitch_count: 294 }];
+        const ranges = computeSectionRanges(text, list);
+        const context = { ...buildMatchContext(text, "3"), sectionStarts: [ranges.get(0)!.start] };
+        startAtCastOn(list, ranges, context);
+        // The record of where sections start moves with it.
+        assert.deepEqual(context.sectionStarts, [ranges.get(0)!.start]);
+        return text.slice(ranges.get(0)!.start).slice(0, 11);
+    };
+    assert.equal(start("Cast on 294 sts using the long-tail cast on."), "Cast on 294");
+    assert.equal(start("CO 294 sts. Note: cast on loosely."), "CO 294 sts.");
+    // Another cast-on with its own count isn't passed over.
+    assert.equal(start("Cast on 294 sts. Sleeve: cast on 40 sts."), "Hem Work in");
+});
