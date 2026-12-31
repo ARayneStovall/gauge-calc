@@ -51,3 +51,11 @@ test("a repeat that isn't needed any more becomes 0, but only where it says more
     // No shaping left at all, so the round written out would be wrong too.
     assert.deepEqual(stamp("Repeat the last round 2 (3) more times.", 1), []);
 });
+
+test("a section that starts partway along a line takes only the numbers from there on", () => {
+    const text = "Work 80 sts. You now have 80 sts.";
+    const places = (start: number) =>
+        findItemStamps([target("stitches", 80, {})], text, 0, new Map([[0, { start, end: text.length }]]), contextFor(text, 1, 1)).map(s => s.index);
+    assert.deepEqual(places(0), [text.indexOf("80")]);
+    assert.deepEqual(places(text.indexOf("You")), [text.lastIndexOf("80")]);
+});
