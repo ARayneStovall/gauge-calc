@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { findRepeatSteps } from "./repeatSteps.js";
+import { findRepeatSteps, findSaidTotals, settleSaidTotals } from "./repeatSteps.js";
+import { buildMatchContext } from "./parse.js";
 import { settleLinks, type StepsLink } from "../rules/links.js";
 import { stampPattern } from "./extractStampText.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
@@ -208,4 +209,23 @@ test("not one: no count that many more in every size, or repeats in between", ()
     assert.equal(read(NECK.replace("3 sts bound off,", "4 sts bound off,")).steps.length, 0);
     for (const words of ["3 times", "1 more time", "1 (1, 1, 2, 2) more time(s)"])
         assert.equal(read(NECK.replace("neck edge", `neck edge, ${words},`)).steps.length, 0, words);
+});
+
+test("a stated total of decreases follows its repeat counts", () => {
+    // Made-up wording and numbers.
+    const context = buildMatchContext("Sizes: 1 (2, 3, 4). Lessen every 6th row 9 (10, 12, 13) more times, and then every 2nd row 4 (6, 6, 8) more times - 26 (32, 36, 42) sts decreased. Sizes differ by 5 (7, 9, 12) sts increased.", "3");
+    const totals = findSaidTotals(context, new Map());
+    assert.deepEqual(totals.map(t => [t.value, t.perTime, t.fixed, t.times.length]), [[36, 2, 0, 2]]);
+    const [first, second] = totals[0]!.times as [number, number];
+    // 10 and 5 repeats of 2 sts; with one of them not stamped, left alone.
+    assert.equal(settleSaidTotals(totals, new Map([[first, 10], [second, 5]]), new Map()).get(totals[0]!.offset), 30);
+    assert.equal(settleSaidTotals(totals, new Map([[first, 10]]), new Map()).size, 0);
+    // Not a repeat count from the section before the total's.
+    const before = "Sizes: 1 (2, 3, 4). Arm. Lessen 4 (5, 6, 7) more times. ";
+    const text = before + "Body. Lessen a few more times - 8 (10, 12, 14) sts decreased.";
+    const ranges = new Map([[0, { start: 0, end: before.length }], [1, { start: before.length, end: text.length }]]);
+    assert.deepEqual(findSaidTotals(buildMatchContext(text, "3"), ranges), []);
+    // Nor one an earlier total has counted.
+    const twice = buildMatchContext("Sizes: 1 (2, 3, 4). Lessen 6 (7, 8, 9) more times - 12 (14, 16, 18) sts decreased. Now widen 4 times - 12 (14, 16, 18) sts increased.", "3");
+    assert.deepEqual(findSaidTotals(twice, new Map()).map(t => t.offset), [twice.patternText.indexOf("16, 18) sts decreased")]);
 });

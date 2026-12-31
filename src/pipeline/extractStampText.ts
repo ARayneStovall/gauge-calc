@@ -15,7 +15,7 @@ import { buildShapingTargets, completeCutShortSections, endShapedSections } from
 import { buildHeelTargets, buildToeTargets } from "./sockTargets.js";
 import { alignSections } from "./alignSections.js";
 import { findEvenRounds, settleEvenRounds, type SettledRounds } from "./evenRounds.js";
-import { findRepeatSteps } from "./repeatSteps.js";
+import { findRepeatSteps, findSaidTotals, settleSaidTotals } from "./repeatSteps.js";
 import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import { settleLinks, settleSplits } from "../rules/links.js";
 import { settleTotalledRepeats } from "../rules/rowRepeats.js";
@@ -368,7 +368,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const totalled = settleTotalledRepeats(aligned.repeats, stamped, splitFixes);
         // Rounds worked evenly, from what they start with as stamped.
         const rounds = settleEvenRounds(matchContext, findEvenRounds(matchContext), stamped);
-        const fixes = new Map([...totalled, ...rounds.fixes]);
+        // Stated totals of what the repeats made, from the repeats as they are.
+        const fixes = settleSaidTotals(findSaidTotals(matchContext, new Map(fullRanges), skip), stamped, new Map([...totalled, ...rounds.fixes]));
         if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to)) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds);
     }
     const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
