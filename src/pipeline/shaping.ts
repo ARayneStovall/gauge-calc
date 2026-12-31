@@ -49,9 +49,11 @@ export function endShapedSections(sections: WorkingSection[], ranges: SectionRan
         if (!range || at === undefined) return section;
         const later = { start: at + 1, end: range.end };
         const ends = [-1, 1].flatMap(way => {
+            // Not a count the steps have already gone past.
+            const beforeOrAtStart = way * (count - Number(first.start_stitch_count)) <= 0;
             const follows = phases.every((phase, i) => i === 0 || Number(phase.start_stitch_count) === Number(phases[i - 1]!.start_stitch_count) + way * change(phases[i - 1]!));
             const end = Number(last.start_stitch_count) + way * change(last);
-            return follows && change(last) && end !== count && isPrintedInRange(end, "listed", later, context) ? [end] : [];
+            return beforeOrAtStart && follows && change(last) && end !== count && isPrintedInRange(end, "listed", later, context) ? [end] : [];
         });
         return ends.length === 1 ? { ...section, stitch_count: ends[0]!, given_count: count } : section;
     });
@@ -260,11 +262,17 @@ export function buildShapingTargets(section: WorkingSection, index: number, stsC
         const { from, to } = section.first_event_count;
         targets.push({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn: from, repeatMultiple: 1, sectionName, sectionIndex: index, type: "listed", precomputedRescaled: to });
     }
+    const fittedPhases = fitSectionShaping(section, stsCnt, knitterGaugeSts, rowCnt, knitterGaugeRow);
     if (section.given_count && stsCnt > 0 && knitterGaugeSts > 0) {
-        const to = rescaleCount(stsCnt, knitterGaugeSts, section.given_count, multipleOf(section), sectionName, "stitches");
+        // As far from the fitted start as the pattern has it, so the round
+        // between them still works. Rounded alone only with no start to go by.
+        const newStart = fittedPhases[0]?.newStart;
+        const to = newStart !== undefined
+            ? newStart + section.given_count - Number(section.shaping_phases?.[0]?.start_stitch_count)
+            : rescaleCount(stsCnt, knitterGaugeSts, section.given_count, multipleOf(section), sectionName, "stitches");
         targets.push({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn: section.given_count, repeatMultiple: 1, sectionName, sectionIndex: index, type: "stitches", precomputedRescaled: to });
     }
-    fitSectionShaping(section, stsCnt, knitterGaugeSts, rowCnt, knitterGaugeRow).forEach((fitted, phaseIndex) => {
+    fittedPhases.forEach((fitted, phaseIndex) => {
         if (!fitted) return;
         const target = (numStsPtrn: number, precomputedRescaled: number, type: string, canBeZero = false) =>
             ({ ptrnCnt: 0, knitterCnt: 0, numStsPtrn, repeatMultiple: 1, sectionName, sectionIndex: index, type, precomputedRescaled, canBeZero });

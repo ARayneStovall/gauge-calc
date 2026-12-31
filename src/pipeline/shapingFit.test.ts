@@ -529,7 +529,14 @@ test("a section counted where its shaping starts ends where its steps lead", () 
     assert.equal(read(84, [step(82, 9), step(62, 4)]).stitch_count, 84);
     assert.equal(read(84, [step(82, 10), step(62, 3)]).stitch_count, 84);
     assert.equal(read(84, steps, "Heel flap").stitch_count, 84);
+    // A count the steps have already gone past.
+    assert.equal(read(82, [step(84, 11), step(62, 4)]).stitch_count, 82);
     // The count given is still recalculated, at 22 sts for 25.
     const targets = buildShapingTargets(read(84, steps), 0, 25, 22, 30, 30);
     assert.deepEqual(targets.filter(t => t.numStsPtrn === 84).map(t => t.precomputedRescaled), [74]);
+    // It stays one round of 2 sts from the start the repeats are counted from,
+    // where rounding it alone (63, for a start of 62) would not.
+    const arm = read(84, steps);
+    const given = buildShapingTargets(arm, 0, 16, 12, 30, 30).find(t => t.numStsPtrn === 84)!.precomputedRescaled!;
+    assert.equal(given - fitSectionShaping(arm, 16, 12, 30, 30)[0]!.newStart, 2);
 });
