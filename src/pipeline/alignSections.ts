@@ -11,6 +11,7 @@ import { rescaleCount } from "../rules/rescale.js";
 import { claim, claimRanges, isClaimed } from "../rules/matchRules.js";
 import { checkRowMultiple, findEarlierCounts, findTotalledRepeats, findTotalMentions, type TotalledRepeat } from "../rules/rowRepeats.js";
 import { findSplits } from "../rules/countRuns.js";
+import type { SettledRounds } from "./evenRounds.js";
 import { splitMultiple, type SplitLink } from "../rules/links.js";
 import { alignShaping, alignShapingEnds, fitSectionShaping } from "./shaping.js";
 import { alignSock } from "./sockTargets.js";
@@ -53,7 +54,7 @@ export interface AlignedSections {
 // comes last, and every claim holds it back. notParts is separate: it keeps
 // numbers out of the part lists that are placed but not claimed, like a
 // spelled repeat that can change, or a lone total's start and repeats.
-export function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knitterGaugeRow: number, ranges: SectionRanges, context: MatchContext, textItems: TextItemInfo[][]): AlignedSections {
+export function alignSections(patternResults: ParseInput, knitterGaugeSts: number, knitterGaugeRow: number, ranges: SectionRanges, context: MatchContext, textItems: TextItemInfo[][], workedTotals: SettledRounds["totals"] = []): AlignedSections {
     const pattern = { sts: Number(patternResults.stitches_per_4in || 0), rows: Number(patternResults.rows_per_4in || 0) };
     const knitter = { sts: Number(knitterGaugeSts || 0), rows: Number(knitterGaugeRow || 0) };
     context.taken = new Set();
@@ -82,7 +83,15 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
         claim(context, [total.offset, ...mentions, ...earlier]);
         return false;
     });
-    const sections = patternResults.sections.sections.map((s: WorkingSection, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }));
+    const sections = patternResults.sections.sections.map((s: WorkingSection, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }))
+        // A section that ends on a total worked out from its rounds has that
+        // count already: the body's is worked out from the yoke's. A count the
+        // section reaches twice is the one it ends on, the last.
+        .map((s: WorkingSection, i: number) => {
+            const range = ranges.get(i);
+            const worked = workedTotals.findLast(t => t.was === Number(s.stitch_count) && range && t.offset >= range.start && t.offset < range.end);
+            return worked && !s.shaping_phases?.length && s.new_stitch_count === undefined ? { ...s, new_stitch_count: worked.now } : s;
+        });
     // Lists of parts and their mentions, without the numbers a repeat takes.
     const notParts = new Set([
         ...repeats.flatMap(({ times, total, mentions }) => [times.offset, total.offset, ...mentions]),
