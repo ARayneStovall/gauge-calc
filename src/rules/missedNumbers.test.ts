@@ -308,3 +308,28 @@ test("words that only say where to work don't hold back a rough count", () => {
     assert.equal(first("Work 2 sts in every st to get 36 (38, 40) sts."), null);
     assert.equal(first("Pick up 36 (38, 40) sts, then turn every 2 rows."), null);
 });
+
+const PARAGRAPHS = "Size S: knit 11 sts. Size M: knit 13 sts. Size L: knit 15 sts. Cast on 90 sts.";
+const unlisted = (text: string, resolved: ResolvedSize | null) =>
+    findUnlistedMissedNumbers({ patternText: text, slots: findSizeListSlots(text), resolved }, new Set(), PATTERN, KNITTER).map(({ original }) => original);
+const LETTERS = (position: number): ResolvedSize => ({ position, totalSizes: 3, labels: ["S", "M", "L"], matchedLabel: ["S", "M", "L"][position - 1]! });
+
+test("paragraphs written for other sizes aren't listed", () => {
+    assert.deepEqual(unlisted(PARAGRAPHS, LETTERS(2)), ["13", "15", "90"]);
+    // Nothing marks where the last one ends, so it stays.
+    assert.deepEqual(unlisted(PARAGRAPHS, LETTERS(1)), ["11", "15", "90"]);
+    const open = "Size S: knit 11 sts. Size M: knit 13 sts, then purl 4 sts. Size L: knit 15 sts Cast on 90 sts.";
+    assert.ok(unlisted(open, LETTERS(2)).includes("90"));
+    assert.deepEqual(unlisted(PARAGRAPHS.replaceAll("Size ", ""), LETTERS(3)), ["15", "90"]);
+    const numbered: ResolvedSize = { position: 2, totalSizes: 3, labels: ["1", "2", "3"], matchedLabel: "2" };
+    assert.deepEqual(unlisted("Size 1: knit 11 sts. Size 2: knit 13 sts. Size 3: knit 15 sts.", numbered), ["13", "15"]);
+});
+
+test("nothing is hidden unless every size has a paragraph, in order", () => {
+    const all = ["11", "13", "15", "90"];
+    assert.deepEqual(unlisted(PARAGRAPHS, null), all);
+    assert.deepEqual(unlisted(PARAGRAPHS.replace("Size M:", "Then"), LETTERS(2)), all);
+    assert.deepEqual(unlisted("Size M: knit 11 sts. Size S: knit 13 sts. Size L: knit 15 sts. Cast on 90 sts.", LETTERS(2)), all);
+    const apart = PARAGRAPHS.replace("Size M:", `${"Knit even. ".repeat(40)}Size M:`);
+    assert.deepEqual(unlisted(apart, LETTERS(2)), all);
+});

@@ -65,6 +65,36 @@ export function findPartHeadings(text: string, resolved: ResolvedSize): PartHead
     return headings.sort((a, b) => a.end - b.end);
 }
 
+// Labels further apart than this aren't one run of paragraphs.
+const MOST_BLOCK_LENGTH = 400;
+
+// Some patterns write an instruction out once for each size ("Size 1: ... Size
+// 2: ...", "XS: ... S: ..."). The paragraphs for the other sizes aren't the
+// knitter's to work out. Only a run with every size in order counts, so nothing
+// is hidden on a guess.
+function findOtherSizeBlocks(text: string, resolved: ResolvedSize | null): Array<{ start: number; end: number }> {
+    if (!resolved || resolved.labels.length < 3) return [];
+    const { labels, position } = resolved;
+    const hits = labels.flatMap((label, size) => {
+        // A number is a size only after "Size": "1:" alone could be anything.
+        const before = /^\d/.test(label) ? String.raw`\bSizes?\s+` : String.raw`(?:\bSizes?\s+|(?<![\w/-]))`;
+        return [...text.matchAll(new RegExp(before + escapeRegex(label) + String.raw`\s*:`, "g"))].map(match => ({ size, at: match.index }));
+    }).sort((a, b) => a.at - b.at);
+    const blocks: Array<{ start: number; end: number }> = [];
+    for (let i = 0; i + labels.length <= hits.length; i++) {
+        const run = hits.slice(i, i + labels.length);
+        if (!run.every((hit, k) => hit.size === k && (k === 0 || hit.at - run[k - 1]!.at <= MOST_BLOCK_LENGTH))) continue;
+        // Nothing marks where the last one ends, so it's never hidden.
+        run.slice(0, -1).forEach(({ at }, k) => {
+            if (k !== position - 1) blocks.push({ start: at, end: run[k + 1]!.at });
+        });
+        i += labels.length - 1;
+    }
+    return blocks;
+}
+
+const isWithin = (blocks: Array<{ start: number; end: number }>, offset: number) => blocks.some(({ start, end }) => offset >= start && offset < end);
+
 const RANGE_REGEX = /\d+[-–—]\d+/g;
 const RANGE_LIST_REGEX = /(?<![\d–—-])\d+[-–—]\d+(?:[\s,()[\]]+\d+[-–—]\d+)+(?![\d–—-])/g;
 const UNLISTED_COUNT_REGEX = /(?<![\d.A-Za-z])\d+(?:\.\d+)?(?:[-–—]\d+(?:\.\d+)?)?(?![\d.])/g;
@@ -266,8 +296,9 @@ export function findMissedNumbers(context: MatchContext, stamped: Set<number>, p
     const { patternText: text, resolved } = context;
     if (!resolved) return null;
     const own = findOwnNumbers(text, context.slots, resolved, context.sectionStarts);
+    const otherSizes = findOtherSizeBlocks(text, resolved);
     return own.flatMap(number => {
-        if (Number(number.original) === 0 || isNotACount(text, number)) return [];
+        if (Number(number.original) === 0 || isWithin(otherSizes, number.offset) || isNotACount(text, number)) return [];
         // Both ends of a range have to be done. If one is, the other's reported.
         const second = number.original.search(/[-–—]/) + 1;
         const ends = second > 0 ? [0, second] : [0];
@@ -319,7 +350,9 @@ export function findUnlistedMissedNumbers(context: MatchContext, stamped: Set<nu
     unlisted.sort((a, b) => a.number.offset - b.number.offset);
 
     const all = [...listed, ...unlisted.map(({ number }) => number)].sort((a, b) => a.offset - b.offset);
+    const otherSizes = findOtherSizeBlocks(text, resolved);
     return unlisted.flatMap(({ number, kind, left }) => {
+        if (isWithin(otherSizes, number.offset)) return [];
         const at = left[0]!;
         // A range, not a hyphenated word like "twenty-nine".
         const isWhole = left.length === (/\d[-–—]\d/.test(number.original) ? 2 : 1);
