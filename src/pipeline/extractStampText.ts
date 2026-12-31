@@ -10,7 +10,7 @@ import { findItemStamps, stampedText } from "./itemStamps.js";
 import { InsufficientPatternTextError, MIN_PATTERN_TEXT_LENGTH, NO_TEXT_MESSAGE, buildMatchContext, prepareParse, prompting } from "./parse.js";
 import { type TextItemInfo, extractPatternText, findPageTops, findWordItems } from "./pdfText.js";
 import type { StampDiagnostic, StampedNote, StampedPattern } from "./results.js";
-import { computeSectionRanges } from "./sectionRanges.js";
+import { computeSectionRanges, startAtCastOn } from "./sectionRanges.js";
 import { buildShapingTargets, completeCutShortSections } from "./shaping.js";
 import { buildHeelTargets, buildToeTargets } from "./sockTargets.js";
 import { alignSections } from "./alignSections.js";
@@ -65,6 +65,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     const rangeByIndex = computeSectionRanges(patternText, patternResults.sections.sections);
     const sectionStarts = [...rangeByIndex.values()].map(range => range.start).filter(start => start >= 0);
     const matchContext = { ...buildMatchContext(patternText, preferredSize), keepAllRows, sectionStarts, stepFixes };
+    startAtCastOn(patternResults.sections.sections, rangeByIndex, matchContext);
     patternResults.sections.sections = completeCutShortSections(patternResults.sections.sections, rangeByIndex, matchContext);
     // alignSections cuts some ranges short, and a missed number still needs its section.
     const fullRanges = [...rangeByIndex];

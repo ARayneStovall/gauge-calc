@@ -3,7 +3,8 @@
 // with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeSectionRanges } from "./sectionRanges.js";
+import { computeSectionRanges, startAtCastOn } from "./sectionRanges.js";
+import { buildMatchContext } from "./parse.js";
 import { findPageTops } from "./pdfText.js";
 
 function section(name: string, source_quote: string) {
@@ -166,4 +167,21 @@ test("a second column that starts higher than the first isn't a page heading", (
 test("a second column's heading level with the first's isn't a page heading", () => {
     const items = [{ text: "Gauge.", offset: 0, x: 37, y: 500 }, { text: "BODY", offset: 7, x: 37, y: 750 }, { text: "SLEEVES", offset: 12, x: 300, y: 750 }];
     assert.deepEqual([...findPageTops([items]).keys()], [7]);
+});
+
+test("a section starts at a cast-on printed above its heading", () => {
+    const text = "BEGINS SWEATER With smaller needle, cast on 294 sts. Join to work in the rnd. Hem Work in rib for 6”. Body Knit every round.";
+    const sections = [{ ...section("Hem", "Work in rib for 6”."), stitch_count: 294 }, { ...section("Body", "Knit every round."), stitch_count: 294 }];
+    const started = (list: typeof sections) => {
+        const ranges = computeSectionRanges(text, list);
+        startAtCastOn(list, ranges, buildMatchContext(text, "3"));
+        return [text.slice(ranges.get(0)!.start).slice(0, 11), text.slice(ranges.get(1)!.start).slice(0, 9)];
+    };
+    // Only the first section after the cast-on takes it.
+    assert.deepEqual(started(sections), ["cast on 294", "Body Knit"]);
+    // A cast-on of some other count isn't the section's.
+    assert.deepEqual(started(sections.map(s => ({ ...s, stitch_count: 100 }))), ["Hem Work in", "Body Knit"]);
+    // Nor is it this section's to round if one of the same count needs a larger repeat.
+    const ribbed = [sections[0]!, { ...sections[1]!, repeat_multiple: 1 }, { ...section("Brim", "Not in the text."), stitch_count: 294, repeat_multiple: 2 }];
+    assert.deepEqual(started([{ ...ribbed[0]!, repeat_multiple: 1 }, ribbed[1]!, ribbed[2]!] as typeof sections), ["Hem Work in", "Body Knit"]);
 });

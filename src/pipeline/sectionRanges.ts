@@ -1,5 +1,7 @@
 import type { SectionRanges, WorkingSection } from "../types.js";
 import type { PageTops } from "./pdfText.js";
+import type { MatchContext } from "../rules/matchRules.js";
+import { findPrintedOffset } from "./printedNumbers.js";
 
 // Headings almost every pattern places after all real garment-construction
 // sections: an abbreviation key, finishing/grafting steps, a techniques or
@@ -309,4 +311,29 @@ export function computeSectionRanges(patternText: string, sections: WorkingSecti
         rangeByIndex.set(section.index, { start: section.start, end });
     });
     return rangeByIndex;
+}
+
+// How far above its first heading a section's cast-on can be.
+const CAST_ON_REACH = 300;
+const CAST_ON_REGEX = /\b(?:[Cc]ast(?:ing)? on|CAST ON|CO)\b/g;
+
+// A pattern can cast on before its first heading ("BEGIN: cast on 294 sts. Hem:
+// work in rib"), which leaves the count in no section. A section starts at
+// that cast-on if no other section has it and it prints the section's count.
+// A section doesn't take it if another of the same count needs a larger repeat
+// (a ribbed brim placed elsewhere), since its rounding wouldn't fit that one.
+export function startAtCastOn(sections: WorkingSection[], ranges: SectionRanges, context: MatchContext): void {
+    for (const [index, range] of ranges) {
+        const count = Number(sections[index]?.stitch_count);
+        if (range.start <= 0) continue;
+        const repeat = Number(sections[index]?.repeat_multiple);
+        if (sections.some(other => Number(other.stitch_count) === count && Number(other.repeat_multiple) > repeat)) continue;
+        const from = Math.max(0, range.start - CAST_ON_REACH,
+            ...[...ranges.values()].filter(other => other.start >= 0 && other.start < range.start).map(other => other.end));
+        if (from >= range.start) continue;
+        const castOn = [...context.patternText.slice(from, range.start).matchAll(CAST_ON_REGEX)].at(-1);
+        if (!castOn) continue;
+        const start = from + castOn.index;
+        if (findPrintedOffset(count, "stitches", { start, end: range.start }, context) !== undefined) ranges.set(index, { ...range, start });
+    }
 }
