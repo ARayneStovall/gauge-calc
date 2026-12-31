@@ -48,7 +48,7 @@ const CHANGE_BEFORE = /(?<![\d.])(\d+)\s+(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\s+(?:
 const NAMED_AFTER = /^[\s)\]]*(?:(?!(?:rows?|rnds?|rounds?|times)\b)[a-z][a-z'’-]*\s+){0,3}(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\b/i;
 // Repeats in between: their number can be rescaled, and the change stated
 // would no longer be the change made.
-const REPEATED = /\b(?:(?:ti|\uFFFD)mes|once|twice|thrice)\b/i;
+const REPEATED = /\b(?:(?:ti|\uFFFD)mes?|once|twice|thrice)\b/i;
 // The step the three make in every size, or null. The fixed part is at most two
 // repeats' worth: a round worked before the repeats, or one after, not a
 // different count.
