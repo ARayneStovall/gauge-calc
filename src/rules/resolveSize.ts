@@ -106,8 +106,10 @@ function extractLabelRun(windowText: string, joinCombinedSizes = false, startAtO
     // Square brackets group sizes the same way round ones do ("XS (S M L) [XL
     // XXL XXXL]"). A note in brackets right after the keyword is prose, not
     // sizes: "Sizes: (Intended to fit with some positive ease.) XS (S M L)".
+    // Unless all it holds are sizes: "Sizes: (Small, Medium, Large)".
     const stripped = joinSizeWords(windowText)
-        .replace(/^\s*:?\s*\((?=[^()]*[a-z]{3})[^()]{0,250}\)/, " ")
+        .replace(/^\s*:?\s*\((?=[^()]*[a-z]{3})([^()]{0,250})\)/, (note: string, inside: string) =>
+            inside.split(/[,\s/]+/).filter(Boolean).every(isSizeLabel) ? note : " ")
         .replace(/[([]/g, " ( ")
         .replace(/[)\]]/g, " ) ");
     // A combined size can end the sentence ("XL/2XL."): the full stop then ends

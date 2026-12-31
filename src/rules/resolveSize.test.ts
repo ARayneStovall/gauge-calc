@@ -283,3 +283,12 @@ test("a combined size written in words is one size in a clause", () => {
     const resolved = resolveSizePosition(text, "Extra Small/Small")!;
     assert.deepEqual(findSizeSubsetClauses(text, resolved).map(c => [c.isMember, c.localPosition, c.subsetSize]), [[true, 1, 1]]);
 });
+
+test("sizes written in words can all be in brackets", () => {
+    const sizes = ["Extra Small", "Small", "Medium", "Large", "1X"];
+    for (const list of ["(Extra Small, Small, Medium, Large, 1X)", ": (Extra Small, Small) (Medium, Large, 1X)"]) {
+        assert.deepEqual(sizesToChooseFrom(`SIZES ${list} To fit. ${LISTS(5)}`, ""), sizes);
+    }
+    // A note in brackets is still skipped.
+    assert.deepEqual(sizesToChooseFrom(`Sizes: (Small sizes fit closer.) XS (S, M, L, XL) ${LISTS(5)}`, ""), ["XS", "S", "M", "L", "XL"]);
+});
