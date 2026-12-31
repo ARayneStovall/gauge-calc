@@ -258,18 +258,89 @@ function isOneRound(before: string): boolean {
     if (OPENING_STAR_REGEX.test(words)) words = words.replace(WITHIN_ROUND_REGEX, "");
     return SHAPES_REGEX.test(words) && !MORE_ROUNDS_REGEX.test(words.replace(END_OF_ROUND_REGEX, ""));
 }
+// An edge count is the stitches at the end of a row, and the pattern proves it
+// by naming them: "until 7 sts remain, K1, P1, K1, P1, K1, P2". Those are the
+// same at any gauge.
+const EDGE_REGEX = /(?<lead>(?:until|to)\s+(?:(?:the\s+)?last\s+)?)(?<count>\d+)(?<tail>\s*(?:sts?|stitches)\b(?:\s+(?:remain(?:ing)?|rem|left)\b|\s+before\s+(?:the\s+)?(?:end\b|marker\b|m\b))?(?:\s+of\s+(?:the\s+)?(?:row|round|rnd)\b)?)[\s,:]*(?:then\s+)?(?:work\s+)?/gid;
+// A longer stretch is more than an edge, and may well be a share of the width.
+const MOST_EDGE = 16;
+const STITCH_REGEX = /^(?:sl(?:ip)?\s*\d*(?:\s+(?:p|k|purl|knit)wise)?(?:\s+wy(?:if|ib))?|[kp]\d+(?:tog)?(?:\s*tbl)?|[kp]2?tog(?:\s*tbl)?|[kp]tbl|ss[kp]|kfb|pfb|yo|m1[lr]?|[sp]m)(?![a-z0-9])/i;
+const BRACKET_REGEX = /^(?:\[([^\][]*)\]|\(([^()]*)\))\s*(\d+)\s*times\b/id;
+// Words that would add stitches to the ones already read.
+const MORE_STITCHES_REGEX = /^(?:\*|rep\b|[kp](?![a-z])|[kp]\d|sl|ss[kp]|kfb|pfb|yo|m1|sk|c\d|lli|rli|[[(]\s*(?:[kp]\d|sl|yo|m1|ss[kp]))/i;
+// Where a row's instructions start: "Row 2 (WS):", "RS:".
+const ROW_START_REGEX = /(?:\b(?:RS|WS)\b\)?|\b(?:row|round|rnd)\s*\d+[^.:]{0,20}):\s*/gi;
+
+// How many stitches one instruction works, counting what it uses up.
+function stitchesIn(instruction: string): number | null {
+    if (!STITCH_REGEX.test(instruction)) return null;
+    const token = instruction.toLowerCase();
+    if (/^(?:yo|m1[lr]?|[sp]m)$/.test(token)) return 0;
+    if (/^ss[kp]$/.test(token)) return 2;
+    return Number(/^(?:sl(?:ip)?\s*|[kp])(\d+)/.exec(token)?.[1] ?? 1);
+}
+
+// The instructions `words` opens with: the stitches they work, and where each
+// "[p1, k1tbl] 6 times" has its count.
+function readStitches(words: string): { stitches: number; length: number; times: number[] } {
+    let at = 0, stitches = 0;
+    const times: number[] = [];
+    for (;;) {
+        const rest = words.slice(at);
+        const bracket = BRACKET_REGEX.exec(rest);
+        const one = bracket ? null : STITCH_REGEX.exec(rest)?.[0];
+        if (bracket) {
+            const inside = (bracket[1] ?? bracket[2]!).split(",").map(part => stitchesIn(part.trim()));
+            if (inside.some(count => count === null)) break;
+            stitches += (inside as number[]).reduce((sum, count) => sum + count, 0) * Number(bracket[3]);
+            times.push(at + bracket.indices![3]![0]);
+            at += bracket[0].length;
+        } else if (one) {
+            stitches += stitchesIn(one)!;
+            at += one.length;
+        } else break;
+        at += /^[\s,]*/.exec(words.slice(at))![0].length;
+    }
+    return { stitches, length: at, times };
+}
+
+// Whether the number at `at` counts an edge, or the repeats that make one up.
+function isEdgeCount(text: string, at: number): boolean {
+    const from = Math.max(0, at - 300);
+    const words = text.slice(from, at + 200);
+    const place = at - from;
+    const rows = [...words.matchAll(ROW_START_REGEX)].map(row => row.index + row[0].length);
+    const rowOf = (offset: number) => rows.filter(start => start <= offset).at(-1);
+    for (const edge of words.matchAll(EDGE_REGEX)) {
+        const size = Number(edge.groups!.count);
+        // "Knit to 3 sts" alone doesn't say they're the last ones.
+        if (size > MOST_EDGE || !/last/i.test(edge.groups!.lead!) && !/remain|rem\b|left|before/i.test(edge.groups!.tail!)) continue;
+        const start = edge.index + edge[0].length;
+        const worked = readStitches(words.slice(start));
+        if (worked.stitches !== size || MORE_STITCHES_REGEX.test(words.slice(start + worked.length))) continue;
+        if (edge.indices!.groups!.count![0] === place || worked.times.some(time => start + time === place)) return true;
+        // The same edge at the start of the row: "Sl1, [p1, k1tbl] 5 times, p1".
+        const row = rowOf(edge.index);
+        if (row === undefined || row !== rowOf(place)) continue;
+        const opening = readStitches(words.slice(row));
+        if (opening.stitches === size && opening.times.some(time => row + time === place)) return true;
+    }
+    return false;
+}
+
 // The most stitches either of those is taken to be.
 const MOST_FIXED = 8;
 
 // Whether a count is one that doesn't usually change with gauge: a short row's
-// step, what one round adds, or a pick-up ratio. The knitter is told so rather
-// than to work it out.
+// step, what one round adds, a pick-up ratio or an edge. The knitter is told so
+// rather than to work it out.
 function usuallyStays(text: string, { original, listStart, listEnd }: OwnNumber): boolean {
     const after = text.slice(listEnd, listEnd + 60);
     const before = text.slice(Math.max(0, listStart - 100), listStart);
     // "7 sts per 8 sts" and "3 sts from every 5 rows", on both sides.
     if (RATIO_AFTER_REGEX.test(after) || (RATE_BEFORE_REGEX.test(before) && /^\s*(?:sts?|stitches|rows?|rounds?)\b/i.test(after))) return true;
     if (PICK_UP_RATE_REGEX.test(after) || (/\d[^.]{0,20}\bfrom\s+every\s*$/i.test(before) && /^\s*(?:[a-z]+\s+)?rows?\b/i.test(after))) return true;
+    if (!isRange(original) && isEdgeCount(text, listStart)) return true;
     if (isRange(original) || Number(original) > MOST_FIXED) return false;
     if (/\($/.test(before) && ROUND_CHANGE_REGEX.test(after)) return isOneRound(text.slice(Math.max(0, listStart - 400), listStart));
     const isStep = TURN_AFTER_REGEX.test(after) || PAST_TURN_REGEX.test(after) || PAST_MARKER_REGEX.test(after);

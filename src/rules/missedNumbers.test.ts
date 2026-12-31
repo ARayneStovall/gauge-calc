@@ -404,3 +404,19 @@ test("size labels and balls of yarn aren't counts", () => {
     assert.deepEqual(listedAlone("HALO (72% Mohair); 420 m (459 y) / 50 g 5 OR"), []);
     assert.deepEqual(listedAlone("100 m / 50 g\n80 sts cast on").map(([original]) => original), ["80"]);
 });
+
+test("an edge count the row spells out usually stays the same", () => {
+    assert.deepEqual(marked("Purl until 7 sts remain, K1, P1, K1, P1, K1, P2"), ["7"]);
+    assert.deepEqual(marked("Knit to 4 st before end of round, ssk, k2, on every round."), ["4"]);
+    assert.deepEqual(marked("Row 1 RS: Sl1 pwise wyib, [p1, k1tbl] 5 times, p1, knit to last 12 sts, [p1, k1tbl] 6 times"), ["5", "12", "6"]);
+});
+
+test("an edge count needs every one of its stitches named", () => {
+    // Too few named, too many, none, and a stretch too long to be an edge.
+    assert.deepEqual(marked("Knit until 7 sts remain, P1, K1."), []);
+    assert.deepEqual(marked("Knit until 4 sts remain, k2, p2, k2."), []);
+    assert.deepEqual(marked("Purl until 8 sts before marker, turn."), []);
+    assert.deepEqual(marked("Knit to last 40 sts, [k1, p1] 20 times."), []);
+    // A repeat at the start of another row doesn't make up this row's edge.
+    assert.deepEqual(marked("Row 1: Sl1, [p1, k1] 5 times, p1. Row 2: knit to last 12 sts, [p1, k1] 6 times"), ["12", "6"]);
+});
