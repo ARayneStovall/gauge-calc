@@ -1,5 +1,7 @@
 import type { SectionRanges, WorkingSection } from "../types.js";
 import type { PageTops } from "./pdfText.js";
+import type { MatchContext } from "../rules/matchRules.js";
+import { findPrintedOffset } from "./printedNumbers.js";
 
 // Headings almost every pattern places after all real garment-construction
 // sections: an abbreviation key, finishing/grafting steps, a techniques or
@@ -309,4 +311,34 @@ export function computeSectionRanges(patternText: string, sections: WorkingSecti
         rangeByIndex.set(section.index, { start: section.start, end });
     });
     return rangeByIndex;
+}
+
+// How far above its first heading a section's cast-on can be.
+const CAST_ON_REACH = 300;
+const CAST_ON_REGEX = /\b(?:[Cc]ast(?:ing)? on|CAST ON|CO)\b/g;
+
+// A pattern can cast on before its first heading ("BEGIN: cast on 294 sts. Hem:
+// work in rib"), which leaves the count in no section. A section starts at
+// that cast-on if no other section has it and it prints the section's count.
+// A section doesn't take it if its repeat doesn't divide by that of another with
+// the same count (a ribbed brim placed elsewhere): its rounding wouldn't fit.
+export function startAtCastOn(sections: WorkingSection[], ranges: SectionRanges, context: MatchContext): void {
+    for (const [index, range] of ranges) {
+        const count = Number(sections[index]?.stitch_count);
+        if (range.start <= 0) continue;
+        const repeat = Number(sections[index]?.repeat_multiple ?? 1) || 1;
+        if (sections.some(other => Number(other.stitch_count) === count && repeat % (Number(other.repeat_multiple ?? 1) || 1) !== 0)) continue;
+        const from = Math.max(0, range.start - CAST_ON_REACH,
+            ...[...ranges.values()].filter(other => other.start >= 0 && other.start < range.start).map(other => other.end));
+        if (from >= range.start) continue;
+        const above = context.patternText.slice(from, range.start);
+        const mentions = [...above.matchAll(CAST_ON_REGEX)];
+        // A "cast on" with no number after it ("using the long-tail cast on") only names the method.
+        const castOn = mentions.filter((mention, i) => /\d/.test(above.slice(mention.index, mentions[i + 1]?.index))).at(-1);
+        if (!castOn) continue;
+        const start = from + castOn.index;
+        if (findPrintedOffset(count, "stitches", { start, end: range.start }, context) === undefined) continue;
+        ranges.set(index, { ...range, start });
+        context.sectionStarts = context.sectionStarts?.map(other => other === range.start ? start : other) ?? [];
+    }
 }
