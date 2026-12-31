@@ -364,9 +364,18 @@ test("counts that change with gauge aren't marked as staying the same", () => {
     assert.deepEqual(marked("Short rows: K40 sts, turn, make ds."), []);
     assert.deepEqual(marked("CO 6 sts for underarm, then work 8 rounds."), []);
     assert.deepEqual(marked("Gauge is 16 sts per 10 cm."), []);
+    assert.deepEqual(marked("BO 6 sts, turn."), []);
+    assert.deepEqual(marked("Neck shaping: work 6 sts, turn."), []);
+    assert.deepEqual(marked("Short rows: BO 6 sts, turn."), []);
+    assert.deepEqual(marked("Repeat rounds 1 and 2 twice (8 sts increased)."), []);
+    assert.deepEqual(marked("Dec 1 st at each end of the next 4 rows (8 sts decreased)."), []);
+    assert.deepEqual(marked("Work 4 inc rounds (8 sts increased)."), []);
+    assert.deepEqual(marked("Rnd 1: K to m, M1R, rep around. Repeat 3 more times (8 sts increased)."), []);
+    assert.deepEqual(marked("BO 4 sts at each end (8 sts bound off)."), []);
 });
 
 test("size labels and balls of yarn aren't counts", () => {
     assert.deepEqual(listedAlone("Sizes : 5 All measurements are those of the finished sweater."), []);
     assert.deepEqual(listedAlone("HALO (72% Mohair); 420 m (459 y) / 50 g 5 OR"), []);
+    assert.deepEqual(listedAlone("100 m / 50 g\n80 sts cast on").map(([original]) => original), ["80"]);
 });

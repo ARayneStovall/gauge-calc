@@ -160,7 +160,7 @@ function isNotACount(text: string, { listStart, listEnd }: OwnNumber): boolean {
         || LENGTH_REGEX.test(after)
         || YARN_REGEX.test(after)
         // "420 m / 50 g 5": the balls that size takes.
-        || /\/\s*\d+\s*g\s*$/i.test(before)
+        || (/\/\s*\d+\s*g\s*$/i.test(before) && !STITCH_UNIT_REGEX.test(after) && !WORKED_ROWS_REGEX.test(after))
         || SIZES_REGEX.test(before)
         || MEASURES_REGEX.test(before)
         // "Back width: 60 (64) sts" is a count after all.
@@ -233,11 +233,13 @@ const SWATCH_REGEX = /\bswatch/i;
 const TURN_AFTER_REGEX = /^[\s)\]]*(?:(?:sts?|stitches)\b)?\s*,?\s*(?:and\s+)?turn\b/i;
 const PAST_TURN_REGEX = /^[\s)\]]*(?:sts?|stitches)\s+(?:before|past|after|beyond)\s+(?:the\s+)?(?:last|previous)\s+(?:ds|turn|wrap|w&t)\b/i;
 const PAST_MARKER_REGEX = /^[\s)\]]*(?:sts?|stitches)\s+past\s+the\s+\d+(?:st|nd|rd|th)\s+marker\b/i;
-const SHORT_ROW_REGEX = /\b(?:short[- ]rows?|DS(?:es)?|GSR|w&t|wrap(?:ped)?|turn)\b/i;
+// "turn" alone doesn't make a short row: "BO 6 sts, turn" ends any flat row.
+const SHORT_ROW_REGEX = /\b(?:short[- ]rows?|DS(?:es)?|GSR|w&t|wrap(?:ped)?)\b/i;
+const CAST_BEFORE_REGEX = /\b(?:bo|co|bind\s+off|cast\s+(?:on|off))\s*$/i;
 // What one round adds or takes off: "(8 sts increased)".
-const ROUND_CHANGE_REGEX = /^\s*(?:sts?|stitches)\s+(?:(?:have\s+been|were|are)\s+)?(?:increased|decreased|inc['’]d|dec['’]d|bound\s+off)\b/i;
+const ROUND_CHANGE_REGEX = /^\s*(?:sts?|stitches)\s+(?:(?:have\s+been|were|are)\s+)?(?:increased|decreased|inc['’]d|dec['’]d)\b/i;
 // Not what several rounds add: "Repeat rounds 1 & 2 4 more times (8 sts increased)".
-const ROUNDS_TIMES_REGEX = /\b(?:rows?|rounds?|rnds?)\b[^.()]{0,40}\btimes\b[^()]{0,10}\($/i;
+const ROUNDS_TIMES_REGEX = /\b(?:(?:rows?|rounds?|rnds?)\b[^.()]{0,40}\b(?:times|twice|thrice)\b|(?:next|every|each)\b[^.()]{0,25}\d+\s+(?:rows?|rounds?|rnds?)\b|\d+\s+(?:more\s+)?(?:inc(?:rease)?|dec(?:rease)?)\s+(?:rows?|rounds?|rnds?)\b|repeat\s+\d+\s+more\s+times\b)[^()]{0,15}\($/i;
 // The most stitches either of those is taken to be.
 const MOST_FIXED = 8;
 
@@ -253,7 +255,8 @@ function usuallyStays(text: string, { original, listStart, listEnd }: OwnNumber)
     if (isRange(original) || Number(original) > MOST_FIXED) return false;
     if (/\($/.test(before) && ROUND_CHANGE_REGEX.test(after)) return !ROUNDS_TIMES_REGEX.test(before);
     const isStep = TURN_AFTER_REGEX.test(after) || PAST_TURN_REGEX.test(after) || PAST_MARKER_REGEX.test(after);
-    return isStep && SHORT_ROW_REGEX.test(text.slice(Math.max(0, listStart - 200), listEnd + 100));
+    if (!isStep || CAST_BEFORE_REGEX.test(before)) return false;
+    return PAST_TURN_REGEX.test(after) || SHORT_ROW_REGEX.test(text.slice(Math.max(0, listStart - 200), listEnd + 100));
 }
 
 function canSuggest(text: string, kind: MissedKind, number: OwnNumber): boolean {
