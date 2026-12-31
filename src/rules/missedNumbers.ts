@@ -84,16 +84,9 @@ function findOtherSizeBlocks(text: string, resolved: ResolvedSize | null): Array
     for (let i = 0; i + labels.length <= hits.length; i++) {
         const run = hits.slice(i, i + labels.length);
         if (!run.every((hit, k) => hit.size === k && (k === 0 || hit.at - run[k - 1]!.at <= MOST_BLOCK_LENGTH))) continue;
-        const shortest = Math.min(...run.slice(1).map((hit, k) => hit.at - run[k]!.at));
-        run.forEach(({ at }, k) => {
-            let end = run[k + 1]?.at;
-            if (end === undefined) {
-                // Nothing marks where the last one ends, so it stops at its
-                // first sentence, and is no longer than the shortest other one.
-                const stop = text.slice(at, at + shortest).search(/\.(?:\s|$)/);
-                end = at + (stop === -1 ? shortest : stop + 1);
-            }
-            if (k !== position - 1) blocks.push({ start: at, end });
+        // Nothing marks where the last one ends, so it's never hidden.
+        run.slice(0, -1).forEach(({ at }, k) => {
+            if (k !== position - 1) blocks.push({ start: at, end: run[k + 1]!.at });
         });
         i += labels.length - 1;
     }

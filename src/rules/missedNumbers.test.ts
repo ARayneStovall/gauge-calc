@@ -315,12 +315,14 @@ const unlisted = (text: string, resolved: ResolvedSize | null) =>
 const LETTERS = (position: number): ResolvedSize => ({ position, totalSizes: 3, labels: ["S", "M", "L"], matchedLabel: ["S", "M", "L"][position - 1]! });
 
 test("paragraphs written for other sizes aren't listed", () => {
-    assert.deepEqual(unlisted(PARAGRAPHS, LETTERS(2)), ["13", "90"]);
-    // The last one ends at its sentence, so what follows it stays.
-    assert.deepEqual(unlisted(PARAGRAPHS, LETTERS(1)), ["11", "90"]);
+    assert.deepEqual(unlisted(PARAGRAPHS, LETTERS(2)), ["13", "15", "90"]);
+    // Nothing marks where the last one ends, so it stays.
+    assert.deepEqual(unlisted(PARAGRAPHS, LETTERS(1)), ["11", "15", "90"]);
+    const open = "Size S: knit 11 sts. Size M: knit 13 sts, then purl 4 sts. Size L: knit 15 sts Cast on 90 sts.";
+    assert.ok(unlisted(open, LETTERS(2)).includes("90"));
     assert.deepEqual(unlisted(PARAGRAPHS.replaceAll("Size ", ""), LETTERS(3)), ["15", "90"]);
     const numbered: ResolvedSize = { position: 2, totalSizes: 3, labels: ["1", "2", "3"], matchedLabel: "2" };
-    assert.deepEqual(unlisted("Size 1: knit 11 sts. Size 2: knit 13 sts. Size 3: knit 15 sts.", numbered), ["13"]);
+    assert.deepEqual(unlisted("Size 1: knit 11 sts. Size 2: knit 13 sts. Size 3: knit 15 sts.", numbered), ["13", "15"]);
 });
 
 test("nothing is hidden unless every size has a paragraph, in order", () => {
