@@ -23,15 +23,15 @@ Try it at [gaugecalculator.vercel.app](https://gaugecalculator.vercel.app/). Mad
 
 ## How accuracy is measured
 
-Three numbers. Parsing and stamps were measured on 2026-12-30 from parses saved on 2026-12-17 (`npm run score -- --from`). The third was measured on 2026-12-17, when some patterns still had code written for them.
+Three numbers. Parsing and stamps were measured on 2026-12-30 from parses saved on 2026-12-17 (`npm run score -- --from`). The third was measured on 2026-12-30, with a new parse of each pattern.
 
 | What | How it's checked | Result |
 |---|---|---|
 | Parsing | Each of 26 sample patterns parsed 3 times and compared with a hand-checked answer key (gauge; each section's stitch count, row count and repeats) | 77.3% of checks right |
 | Stamps | 23 hand-checked keys (21 patterns, 596 numbers and notes) list what every number on the stamped PDF should become | 34.5% (619 of 1,788 across all runs): 202 wrong, 967 not changed, 8 changed that should not have been |
-| Numbers changed on unseen shapes | 17 knitting patterns with a readable size list, middle size, knitter's gauge 10% tighter | 46% of numbers in size lists changed (162 of 350); the rest left as printed and listed on the results page |
+| Numbers changed on unseen patterns | 15 patterns from two publishers, held out from development and parsed once each; 7 had a size list the app could read; middle size, knitter's gauge 10% tighter | 33% of numbers in size lists changed (45 of 136); the rest left as printed and listed on the results page |
 
-The stamp figure is low because there's no code for any particular pattern. Most misses are numbers left as printed, in garments whose numbers depend on each other. Code written for one pattern each used to bring the same keys to 95.9%, and was removed because it did nothing for patterns it hadn't seen. The general rules were tuned on some of these patterns, so a new pattern may do worse. The third row counts what changed, not whether each change was right.
+The stamp figure is low because there's no code for any particular pattern. Most misses are numbers left as printed, in garments whose numbers depend on each other. Code written for one pattern each used to bring the same keys to 95.9%, and was removed because it did nothing for patterns it hadn't seen. The general rules were tuned on some of the keyed patterns, so a new pattern may do worse. The third row counts what changed, not whether each change was right.
 
 To check these figures yourself, or measure accuracy on patterns of your own, see [docs/checking-accuracy.md](docs/checking-accuracy.md).
 
