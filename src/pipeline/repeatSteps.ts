@@ -57,6 +57,58 @@ function fit(start: SizeList, repeats: SizeList, total: SizeList): Fit | null {
     return found && Math.abs(found.fixed) <= 2 * Math.abs(found.perTime) ? found : null;
 }
 
+// A total the pattern states for its repeats: "rep these 7 (8, 9) more times
+// - 14 (16, 18) sts dec'd". It changes with the repeats, not with the gauge.
+export interface SaidTotal {
+    offset: number;
+    value: number;
+    // total = fixed + perTime * the repeat counts, added up.
+    perTime: number;
+    fixed: number;
+    times: number[];
+}
+
+const SAID_AFTER = /^[\s)\]]*(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\s+(?:(?:have\s+been|were)\s+)?(?:dec(?:['’]?d|reased)|inc(?:['’]?d|reased))\b/i;
+// How far before a stated total its repeat counts are looked for, and how many
+// it can add up ("16 more times, then 4 more times").
+const SAID_WITHIN = 400;
+const MOST_ADDED = 3;
+
+// Stated totals that the repeat counts before them make in every size: the
+// same number of stitches each repeat, and at most one repeat's worth more (a
+// round worked before them). Fewest repeat counts first.
+export function findSaidTotals(context: MatchContext, ranges: SectionRanges, skipSections: Set<number> = new Set()): SaidTotal[] {
+    const text = context.patternText;
+    const lists = fullSizeLists(context);
+    return lists.flatMap((total, i): SaidTotal[] => {
+        if (!SAID_AFTER.test(text.slice(total.end, total.end + 40))) return [];
+        const section = [...ranges].find(([, r]) => r.start >= 0 && total.own >= r.start && total.own < r.end)?.[0];
+        if (section !== undefined && skipSections.has(section)) return [];
+        const repeats = lists.slice(0, i).filter(l => total.start - l.end <= SAID_WITHIN && isTimes(text, l)).slice(-MOST_ADDED);
+        for (let n = 1; n <= repeats.length; n++) {
+            const added = repeats.slice(-n);
+            const sum = total.values.map((_, size) => added.reduce<number | null>((s, l) => s === null || l.values[size] === null ? null : s + l.values[size]!, 0));
+            const fit = fitSteps(total, null, { values: sum });
+            if (!fit || fit.perTime <= 0 || (fit.fixed !== 0 && fit.fixed !== fit.perTime)) continue;
+            return [{ offset: total.own, value: countOf(context, total).value, perTime: fit.perTime, fixed: fit.fixed, times: added.map(l => l.own) }];
+        }
+        return [];
+    });
+}
+
+// `fixes` with each stated total worked out from its repeat counts as they now
+// are. Left alone unless every one of them was stamped.
+export function settleSaidTotals(totals: SaidTotal[], stamped: Map<number, number>, fixes: Map<number, number>): Map<number, number> {
+    const settled = new Map(fixes);
+    for (const { offset, perTime, fixed, times } of totals) {
+        const counts = times.map(at => fixes.get(at) ?? stamped.get(at));
+        if (counts.some(count => count === undefined)) continue;
+        const to = fixed + perTime * counts.reduce<number>((sum, count) => sum + count!, 0);
+        if (to > 0) settled.set(offset, to);
+    }
+    return settled;
+}
+
 // Every step the size lists show, in text order. A total is the first count
 // after the repeats that one of the counts before them makes with them,
 // before any other repeats; of those counts (in the repeats' own section, or
