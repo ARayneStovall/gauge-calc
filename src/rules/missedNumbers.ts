@@ -235,11 +235,16 @@ const PAST_TURN_REGEX = /^[\s)\]]*(?:sts?|stitches)\s+(?:before|past|after|beyon
 const PAST_MARKER_REGEX = /^[\s)\]]*(?:sts?|stitches)\s+past\s+the\s+\d+(?:st|nd|rd|th)\s+marker\b/i;
 // "turn" alone doesn't make a short row: "BO 6 sts, turn" ends any flat row.
 const SHORT_ROW_REGEX = /\b(?:short[- ]rows?|DS(?:es)?|GSR|w&t|wrap(?:ped)?)\b/i;
-const CAST_BEFORE_REGEX = /\b(?:bo|co|bind\s+off|cast\s+(?:on|off))\s*$/i;
+const CAST_BEFORE_REGEX = /\b(?:bo|co|bind\s+off|cast\s+(?:on|off))(?:\s+(?:the\s+)?next)?\s*$/i;
 // What one round adds or takes off: "(8 sts increased)".
 const ROUND_CHANGE_REGEX = /^\s*(?:sts?|stitches)\s+(?:(?:have\s+been|were|are)\s+)?(?:increased|decreased|inc['’]d|dec['’]d)\b/i;
-// Not what several rounds add: "Repeat rounds 1 & 2 4 more times (8 sts increased)".
-const ROUNDS_TIMES_REGEX = /\b(?:(?:rows?|rounds?|rnds?)\b[^.()]{0,40}\b(?:times|twice|thrice)\b|(?:next|every|each)\b[^.()]{0,25}\d+\s+(?:rows?|rounds?|rnds?)\b|\d+\s+(?:more\s+)?(?:inc(?:rease)?|dec(?:rease)?)\s+(?:rows?|rounds?|rnds?)\b|repeat\s+\d+\s+more\s+times\b)[^()]{0,15}\($/i;
+// Not what several rounds add: "Repeat rounds 1 & 2 twice (8 sts increased)".
+// Any "times" just before is taken as that, unless it's a "rep from *", which
+// repeats within a round, so other wordings don't have to be listed.
+const WITHIN_ROUND_REGEX = /\bfrom\s*\*[^().,;]{0,30}?\b(?:times|twice|thrice)\b/gi;
+const MANY_TIMES_REGEX = /\b(?:times|twice|thrice)\b[^()]{0,40}\($/i;
+// "the next 4 RS rows (", "4 inc rounds (".
+const MANY_ROUNDS_REGEX = /\b(?:(?:next|every|each)\b[^.()]{0,25}\d+\s+(?:[a-z]+\s+){0,2}(?:rows?|rounds?|rnds?)|\d+\s+(?:more\s+)?(?:inc(?:rease)?|dec(?:rease)?)\s+(?:rows?|rounds?|rnds?))\b[^()]{0,15}\($/i;
 // The most stitches either of those is taken to be.
 const MOST_FIXED = 8;
 
@@ -253,7 +258,7 @@ function usuallyStays(text: string, { original, listStart, listEnd }: OwnNumber)
     if (RATIO_AFTER_REGEX.test(after) || (RATE_BEFORE_REGEX.test(before) && /^\s*(?:sts?|stitches|rows?|rounds?)\b/i.test(after))) return true;
     if (PICK_UP_RATE_REGEX.test(after) || (/\d[^.]{0,20}\bfrom\s+every\s*$/i.test(before) && /^\s*(?:[a-z]+\s+)?rows?\b/i.test(after))) return true;
     if (isRange(original) || Number(original) > MOST_FIXED) return false;
-    if (/\($/.test(before) && ROUND_CHANGE_REGEX.test(after)) return !ROUNDS_TIMES_REGEX.test(before);
+    if (/\($/.test(before) && ROUND_CHANGE_REGEX.test(after)) return !MANY_TIMES_REGEX.test(before.replace(WITHIN_ROUND_REGEX, "from *")) && !MANY_ROUNDS_REGEX.test(before);
     const isStep = TURN_AFTER_REGEX.test(after) || PAST_TURN_REGEX.test(after) || PAST_MARKER_REGEX.test(after);
     if (!isStep || CAST_BEFORE_REGEX.test(before)) return false;
     return PAST_TURN_REGEX.test(after) || SHORT_ROW_REGEX.test(text.slice(Math.max(0, listStart - 200), listEnd + 100));

@@ -358,6 +358,11 @@ test("a short row's step, what one round adds and a pick-up ratio usually stay t
     assert.deepEqual(marked("Pick up 3 sts from every 5 rows along the saddle."), ["3", "5"]);
 });
 
+test("what a repeat within one round adds usually stays the same", () => {
+    assert.deepEqual(marked("Repeat from * 3 more times (8 sts increased)."), ["8"]);
+    assert.deepEqual(marked("Repeat from * to * a total of 4 times, knit to end of row (8 sts have been increased)."), ["8"]);
+});
+
 test("counts that change with gauge aren't marked as staying the same", () => {
     assert.deepEqual(marked("Repeat rounds 1 and 2 for 4 more times (8 sts increased)."), []);
     assert.deepEqual(marked("Work 6 times = 6 sts decreased."), []);
@@ -372,6 +377,12 @@ test("counts that change with gauge aren't marked as staying the same", () => {
     assert.deepEqual(marked("Work 4 inc rounds (8 sts increased)."), []);
     assert.deepEqual(marked("Rnd 1: K to m, M1R, rep around. Repeat 3 more times (8 sts increased)."), []);
     assert.deepEqual(marked("BO 4 sts at each end (8 sts bound off)."), []);
+    assert.deepEqual(marked("Short rows: BO next 6 sts, turn."), []);
+    assert.deepEqual(marked("Short rows: bind off the next 4 sts, turn."), []);
+    assert.deepEqual(marked("Repeat twice (4 sts increased)."), []);
+    assert.deepEqual(marked("Rep 3 more times (6 sts decreased)."), []);
+    assert.deepEqual(marked("Repeat 3 times (8 sts increased)."), []);
+    assert.deepEqual(marked("Dec 1 st at each end of the next 4 RS rows (8 sts decreased)."), []);
 });
 
 test("size labels and balls of yarn aren't counts", () => {
