@@ -132,11 +132,13 @@ export interface SettledRounds {
     // New numbers by where they're printed.
     fixes: Map<number, number>;
     notes: Array<{ offset: number; needed: true; noRetry: true; text: string }>;
+    // Each total worked out: what's printed there for the knitter, and now.
+    totals: Array<{ offset: number; was: number; now: number }>;
 }
 
 // Works each round out from what it starts with, as stamped.
 export function settleEvenRounds(context: MatchContext, rounds: Round[], stamped: Map<number, number>): SettledRounds {
-    const settled: SettledRounds = { fixes: new Map(), notes: [] };
+    const settled: SettledRounds = { fixes: new Map(), notes: [], totals: [] };
     if (!rounds.length) return settled;
     const own = context.resolved!.position - 1;
     const lists = fullSizeLists(context);
@@ -170,6 +172,7 @@ export function settleEvenRounds(context: MatchContext, rounds: Round[], stamped
         const total = start + round.change * changed;
         made.push({ round, now: total });
         settled.fixes.set(round.total.offset, total);
+        settled.totals.push({ offset: round.total.offset, was: round.total.value, now: total });
         if (round.changed) settled.fixes.set(round.changed.offset, changed);
         for (const printed of round.rest) settled.fixes.set(printed.offset, rest);
         // With nothing left over, "to last 0 sts, k0" is the end of the round.

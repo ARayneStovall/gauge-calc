@@ -2,6 +2,8 @@
 // with. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { PDFDocument, StandardFonts } from "pdf-lib";
+import { stampPattern } from "./extractStampText.js";
 import { findEvenRounds, settleEvenRounds } from "./evenRounds.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 
@@ -85,4 +87,39 @@ test("nothing changes unless the numbers add up in every size", () => {
 test("nothing changes without a new number to start from", () => {
     const read = context(YOKE);
     assert.equal(settleEvenRounds(read, findEvenRounds(read), new Map()).fixes.size, 0);
+});
+
+// The yoke's rounds make its total, and the body is that less the sleeves,
+// plus the underarms: worked from 216 scaled on its own it would be 2 out.
+test("the body at the underarms is worked out from the yoke the rounds make", async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([900, 800]);
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const round = (name: string, rows: Array<[number, number]>, knits: number) => [name, ...["S", "M", "L", "XL"].map((size, i) =>
+        `Size ${size}: *[K${knits}, LL1]; rep from * to end - ${rows[i]![0]} sts increased, ${rows[i]![1]} sts`)];
+    const lines = [
+        "Sizes: S (M, L, XL)",
+        "Neckband",
+        "Cast on 90 (108, 120, 132) sts.",
+        "Yoke",
+        ...round("Increase round 1", [[30, 120], [36, 144], [40, 160], [44, 176]], 3),
+        ...round("Increase round 2", [[60, 180], [72, 216], [80, 240], [88, 264]], 2),
+        "Separate body and sleeves: Place 40 (48, 54, 58) sleeve sts onto waste yarn, CO 8 (8, 8, 8) sts for underarm,",
+        "place new BOR marker, CO another 8 (8, 8, 8) sts for underarm, knit 50 (60, 66, 74) sts, place next",
+        "40 (48, 54, 58) sleeve sts onto waste yarn, CO 16 (16, 16, 16) sts for underarm, knit to end - 132 (152, 164, 180) body sts.",
+        "Body",
+        "Knit until the body measures 8 inches.",
+    ];
+    lines.forEach((line, i) => page.drawText(line, { x: 30, y: 760 - 18 * i, size: 10, font }));
+    const section = (name: string, source_quote: string, stitch_count: number) =>
+        ({ name, source_quote, stitch_count, row_count: 0, repeat_multiple: 1, row_repeat_multiple: 1, shaping_phases: [] });
+    const parsed = { stitches_per_4in: 19, rows_per_4in: 28, stitch_count: 0, sizes: ["S", "M", "L", "XL"], sections: { sections: [
+        section("Neckband", "Neckband Cast on", 108), section("Yoke", "Yoke Increase round", 216), section("Body", "Body Knit until", 152),
+    ] } };
+    const { stamps } = await stampPattern(Buffer.from(await doc.save()), 21, 28, 0, "M", parsed as any);
+    const drawn = stamps.map(s => `${s.originalNumber}>${s.rescaledNumber}`);
+    // 119 cast on makes 158, then 237; 216 scaled on its own would be 239.
+    const value = (was: number) => Number(drawn.find(d => d.startsWith(`${was}>`))!.split(">")[1]);
+    assert.equal(value(216), 237, `${drawn}`);
+    assert.equal(value(152), 237 - 2 * value(48) + 2 * value(8) + value(16), `${drawn}`);
 });
