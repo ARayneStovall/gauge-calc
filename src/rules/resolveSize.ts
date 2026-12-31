@@ -71,13 +71,15 @@ export interface SubsetClause {
 // recognized by the separate prose-list strategy below, not this one.
 // Some patterns shorten 2XL to 2L ("XXS (XS, S, M, L, XL, 2L, 3XL, 4XL)"), and
 // others to 2X, going on from 1X ("S, M, L, XL, 1X").
-const SIZE_LABEL_REGEX = /^(?:\d{1,2}|X{0,3}S|M|X{0,3}L|\d{1,2}X{1,2}L|[1-6]X|[2-6]L|SM|ML)$/i;
+const SIZE_LABEL_REGEX = /^(?:\d{1,2}|X{0,3}S|M|X{0,3}L|\d{1,2}X{1,2}L|[2-6]L|SM|ML)$/i;
+// Only with a capital: "1x (2x, 3x)" counts repeats.
+const NUMBERED_X_REGEX = /^[1-6]X$/;
 // Sizes written out, on their own or among the letters ("Extra Small (Small,
 // Medium, Large, 1X)"). Only capitalized: "small and large" is prose.
 const SIZE_WORD_REGEX = /^(?:(?:(?:Extra|EXTRA)[\u0001-])?(?:Small|SMALL|Large|LARGE)|Medium|MEDIUM)$/;
 
 function isSizeLabel(token: string): boolean {
-    return SIZE_LABEL_REGEX.test(token) || SIZE_WORD_REGEX.test(token);
+    return SIZE_LABEL_REGEX.test(token) || NUMBERED_X_REGEX.test(token) || SIZE_WORD_REGEX.test(token);
 }
 
 // Keeps "Extra Small" in one piece when a list is split at its spaces.

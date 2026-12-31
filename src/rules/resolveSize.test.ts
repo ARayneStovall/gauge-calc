@@ -292,3 +292,8 @@ test("sizes written in words can all be in brackets", () => {
     // A note in brackets is still skipped.
     assert.deepEqual(sizesToChooseFrom(`Sizes: (Small sizes fit closer.) XS (S, M, L, XL) ${LISTS(5)}`, ""), ["XS", "S", "M", "L", "XL"]);
 });
+
+test("repeat counts in lower case aren't sizes", () => {
+    const counts = "To adjust size, repeat 1x (2x, 3x, 4x, 5x).";
+    assert.deepEqual(sizesToChooseFrom(`Sizes: S (M, L) To fit. ${LISTS(3)} ${counts}`, ""), ["S", "M", "L"]);
+});
