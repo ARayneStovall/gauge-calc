@@ -439,3 +439,11 @@ test("other repeat counts that scaling leaves aren't listed", () => {
     assert.deepEqual(closeTimes("Work the decrease round 4 (4) 4 (4) 4 (4) 4 (4) more times."), []);
     assert.deepEqual(closeTimes(`M1L, [k2, p2] ${BY_SIZE} times, M1R.`), []);
 });
+
+test("a note in brackets before the count isn't taken for the repeated stitches", () => {
+    assert.deepEqual(closeTimes(`Work the decrease round (RS) ${BY_SIZE} more times.`), [["4", null]]);
+    assert.deepEqual(closeTimes(`Work the increase row (approx. 2 cm) ${BY_SIZE} more times.`), [["4", null]]);
+    assert.deepEqual(closeTimes(`Repeat the decrease round (see note) ${BY_SIZE} more times.`), [["4", null]]);
+    assert.deepEqual(closeTimes(`M1L, (k2, p2) ${BY_SIZE} times, M1R.`), []);
+    assert.deepEqual(closeTimes(`Work rows 1 and 2 altogether ${BY_SIZE} times.`), []);
+});
