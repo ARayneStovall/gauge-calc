@@ -369,6 +369,20 @@ function staysTheSame(original: string, kind: MissedKind, pattern: Gauge, knitte
     return original.split(/[-–—]/).map(Number).every(count => used.every(ratio => Math.round(count * ratio) === count));
 }
 
+// How many times a shaping instruction is repeated follows from the stitches it
+// has to add or take off, so one that differs by size is worth checking even
+// where scaling it alone would give the same number.
+const REPEATS_SHAPING_REGEX = /\b(?:m1\w*|make\s+one|inc(?:r(?:eas\w*)?)?|dec(?:r(?:eas\w*)?)?|\w+tog\w*|ssk|ssp|skp|kfb|pfb)\b/i;
+
+function repeatsShaping(text: string, kind: MissedKind, { listStart, listEnd }: OwnNumber): boolean {
+    if (kind !== "times" || new Set(text.slice(listStart, listEnd).match(/\d+/g)).size < 2) return false;
+    // "M1L, [k2, p2] 3 times, M1R": only what's in the brackets is repeated.
+    const bracket = /(?:\[([^\][]*)\]|\(([^()]*)\))\s*$/.exec(text.slice(Math.max(0, listStart - 120), listStart));
+    if (bracket) return REPEATS_SHAPING_REGEX.test(bracket[1] ?? bracket[2]!);
+    const sentence = sentenceAround(text, listStart, listEnd);
+    return REPEATS_SHAPING_REGEX.test(text.slice(sentence.start, sentence.end));
+}
+
 const BEFORE = 60;
 const AFTER = 45;
 
@@ -442,7 +456,8 @@ export function findMissedNumbers(context: MatchContext, stamped: Set<number>, p
         const at = left[0]!;
         const original = left.length === ends.length ? number.original : number.original.split(/[-–—]/)[at === 0 ? 0 : 1]!;
         const kind = kindOf(text, number);
-        if (staysTheSame(original, kind, pattern, knitter)) return [];
+        const unchanged = staysTheSame(original, kind, pattern, knitter);
+        if (unchanged && !repeatsShaping(text, kind, number)) return [];
         const same = usuallyStays(text, number);
         const suggestion = !same && pattern.sts > 0 && canSuggest(text, kind, number) ? Math.round(Number(original) * knitter.sts / pattern.sts) : null;
         const words = describe(text, number, own);
