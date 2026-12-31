@@ -112,16 +112,16 @@ function changedTo(change: PatternChange) {
   return change.was === change.now ? <span className="same">stays {change.now}</span> : <strong className="new">{change.now}</strong>;
 }
 
-// What "usually stays the same" means, said only where a number has it.
+// What "usually the same" means, said only where a number has it.
 function sameNote(numbers: MissedChange[] | undefined) {
   return numbers?.some(number => number.same)
-    ? ' “Usually stays the same” marks a count that doesn’t normally change with gauge, such as a short-row step or a pick-up ratio.'
+    ? ' “Usually the same” marks a count that doesn’t normally change with gauge, such as a short-row step or a pick-up ratio.'
     : '';
 }
 
 // A rough count where the server could give one, otherwise left to the knitter.
 function missedTo(missed: MissedChange) {
-  if (missed.same) return <span className="same stays">usually stays the same</span>;
+  if (missed.same) return <span className="same stays">usually the&nbsp;same</span>;
   if (missed.suggestion === null) return <span className="same">work out</span>;
   return (
     <span className="about">
