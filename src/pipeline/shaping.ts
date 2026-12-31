@@ -44,6 +44,9 @@ export function endShapedSections(sections: WorkingSection[], ranges: SectionRan
         const change = (phase: WorkingShapingPhase) => Math.abs(Number(phase.stitches_per_event) * Number(phase.event_count));
         // The start itself, or a round's worth before it.
         if (!(count > 0) || Math.abs(count - Number(first.start_stitch_count)) > Math.abs(Number(first.stitches_per_event))) return section;
+        // Already where the last step lands, as a waist decreased and then
+        // increased back to its start is.
+        if (Math.abs(count - Number(last.start_stitch_count)) === change(last)) return section;
         const range = ranges.get(index);
         const at = findPrintedOffset(count, "listed", range, context);
         if (!range || at === undefined) return section;

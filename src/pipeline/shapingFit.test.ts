@@ -531,6 +531,11 @@ test("a section counted where its shaping starts ends where its steps lead", () 
     assert.equal(read(84, steps, "Heel flap").stitch_count, 84);
     // A count the steps have already gone past.
     assert.equal(read(82, [step(84, 11), step(62, 4)]).stitch_count, 82);
+    // Decreased and increased back: already where it ends, though 64, another
+    // decrease on, is printed too.
+    const waist = "Sizes: 1 (2, 3). Cast on (70, 76, 84) sts. Narrow until (60, 66, 74) sts. Widen to (70, 76, 84) sts. Hem on (50, 56, 64) sts.";
+    const back = { name: "Waist", stitch_count: 84, shaping_phases: [step(84, 5), step(74, 5)] };
+    assert.equal(endShapedSections([back], new Map([[0, { start: 0, end: waist.length }]]), buildMatchContext(waist, "3"))[0]!.stitch_count, 84);
     // The count given is still recalculated, at 22 sts for 25.
     const targets = buildShapingTargets(read(84, steps), 0, 25, 22, 30, 30);
     assert.deepEqual(targets.filter(t => t.numStsPtrn === 84).map(t => t.precomputedRescaled), [74]);
