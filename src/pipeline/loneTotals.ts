@@ -119,10 +119,16 @@ export function alignLoneTotals(context: MatchContext, sections: WorkingSection[
     const newCount = (section: WorkingSection) => section.new_stitch_count ?? rescaleCount(pattern.sts, knitter.sts, Number(section.stitch_count), multipleOf(section), section.name ?? "", "stitches");
     const own = (list: SizeList) => list.values[context.resolved!.position - 1]!;
 
+    // Sections given an earlier one's new total, being on the same count.
+    const carried = new Set<number>();
+
     sections.forEach((section, index) => {
+        // One of those can still build the total itself, as another version of
+        // the same yoke does: its own start and repeats then have to reach it.
+        const to = carried.has(index) ? section.new_stitch_count : undefined;
         const total = Number(section.stitch_count);
         const range = ranges.get(index);
-        if (!(total > 1) || !range || range.start < 0 || section.new_stitch_count !== undefined) return;
+        if (!(total > 1) || !range || range.start < 0 || (section.new_stitch_count !== undefined && to === undefined)) return;
         if (section.heel_turns?.length || /\b(?:heel|toe|gusset)\b/i.test(section.name ?? "")) return;
         // Shaping that can be worked out is fitted as it is.
         if (fitSectionShaping(section, pattern.sts, knitter.sts, pattern.rows, knitter.rows).some(phase => phase)) return;
@@ -140,8 +146,10 @@ export function alignLoneTotals(context: MatchContext, sections: WorkingSection[
         const starts = groupByValues(before.filter(list => isStitchCount(text, list)));
         const repeats = groupByValues(before.filter(list => list.start >= range.start && isTimes(text, list)));
         const relation = findRelation(totalList, starts, repeats);
-        const rescaled = relation && rescaleRelation(context, relation, totalList, section, sections, sectionAt, pattern, knitter, own, newCount);
+        const rescaled = relation && rescaleRelation(context, relation, totalList, section, sections, sectionAt, pattern, knitter, own, newCount, to);
         if (!rescaled) {
+            // A section with a total already keeps it.
+            if (to !== undefined) return;
             if (UNTIL_BEFORE.test(text.slice(Math.max(0, totalList.start - 60), totalList.start))) return;
             // Left as printed wherever it's printed in its section.
             const at = lists.filter(list => list.start >= range.start && list.end <= range.end && sameValues(list, totalList)).map(list => list.own);
@@ -149,25 +157,31 @@ export function alignLoneTotals(context: MatchContext, sections: WorkingSection[
             result.leftAsPrinted.push(...at);
             return;
         }
-        const by = rescaled.total - newCount(section);
-        section.new_stitch_count = rescaled.total;
-        let end = range.end;
-        for (let next = index + 1; next < sections.length; next++) {
-            const after = sections[next]!;
-            if (Number(after.stitch_count) !== total || after.shaping_phases?.length || after.new_stitch_count !== undefined) break;
-            after.new_stitch_count = rescaled.total;
-            end = Math.max(end, ranges.get(next)?.end ?? end);
+        // A carried total is already on this section and the ones after it.
+        if (to === undefined) {
+            const by = rescaled.total - newCount(section);
+            section.new_stitch_count = rescaled.total;
+            let end = range.end;
+            for (let next = index + 1; next < sections.length; next++) {
+                const after = sections[next]!;
+                if (Number(after.stitch_count) !== total || after.shaping_phases?.length || after.new_stitch_count !== undefined) break;
+                after.new_stitch_count = rescaled.total;
+                carried.add(next);
+                end = Math.max(end, ranges.get(next)?.end ?? end);
+            }
+            // Totals printed later in the section, or the ones on its count, are
+            // built on this one.
+            if (by !== 0) (context.totalShifts ??= []).push({ start: totalList.end, end, by });
         }
-        // Totals printed later in the section, or the ones on its count, are
-        // built on this one.
-        if (by !== 0) (context.totalShifts ??= []).push({ start: totalList.end, end, by });
         if (rescaled.startSection) rescaled.startSection.new_stitch_count = rescaled.start;
         const placed = [
             ...rescaled.startPlaced ? (relation.start ?? []).map(list => ({ offset: list.own, from: own(list), to: rescaled.start })) : [],
             ...(relation.repeats ?? []).map(list => ({ offset: list.own, from: own(list), to: rescaled.repeats, canBeZero: true })),
+            ...(relation.extra ?? []).filter(list => rescaled.extra !== undefined && rescaled.extra !== own(list)).map(list => ({ offset: list.own, from: own(list), to: rescaled.extra!, canBeZero: true })),
         ];
         result.placed.push(...placed);
-        // A second set of repeats stays as printed: the total counts on it.
+        // A second set of repeats that stays as printed is settled too: the
+        // total counts on it.
         const settled = [...placed.map(p => p.offset), ...(relation.extra ?? []).map(list => list.own)];
         claimSizeLists(context, settled);
         for (const offset of settled) exclude.add(offset);
@@ -179,6 +193,8 @@ interface Rescaled {
     total: number;
     start: number;
     repeats: number;
+    // A second set of repeats, where it was worked out again.
+    extra?: number | undefined;
     // The section the start is the count of, which the start is settled for.
     startSection: WorkingSection | undefined;
     // Whether the start needs placing, since no section's count stamps it.
@@ -187,7 +203,7 @@ interface Rescaled {
 
 // The new start, repeats and total. Null where no count of repeats gives a
 // total above nothing: at least one repeat, or none where a size has none.
-function rescaleRelation(context: MatchContext, relation: Relation, totalList: SizeList, section: WorkingSection, sections: WorkingSection[], sectionAt: (offset: number) => number | undefined, pattern: Gauge, knitter: Gauge, own: (list: SizeList) => number, newCount: (section: WorkingSection) => number): Rescaled | null {
+function rescaleRelation(context: MatchContext, relation: Relation, totalList: SizeList, section: WorkingSection, sections: WorkingSection[], sectionAt: (offset: number) => number | undefined, pattern: Gauge, knitter: Gauge, own: (list: SizeList) => number, newCount: (section: WorkingSection) => number, to?: number): Rescaled | null {
     const total = own(totalList);
     const startList = relation.start?.[0];
     const start = startList ? own(startList) : 0;
@@ -204,9 +220,47 @@ function rescaleRelation(context: MatchContext, relation: Relation, totalList: S
         if (!(newStart > 0)) return null;
     }
 
+    const placeStart = { start: newStart, startSection, startPlaced: !!startList && !startSection };
+    if (to !== undefined) {
+        const counts = [relation.repeats, relation.extra].map((lists, i) => lists ? { ...countOf(context, lists[0]!), per: i ? relation.perExtra : relation.perRepeat } : null);
+        const [first, second] = counts;
+        const need = to - newStart - (k - relation.perExtra * (second?.value ?? 0));
+        const reached = shareRepeats(first ?? null, second ?? null, need);
+        return reached && { total: to, repeats: reached[0], extra: second ? reached[1] : undefined, ...placeStart };
+    }
+
     // The repeats take the total as near the gauge's as they can. A second set
     // stays as printed, so what it adds is part of k.
     const link = { times: relation.repeats && countOf(context, relation.repeats[0]!), perTime: relation.perRepeat, end: countOf(context, totalList), fixed: k };
     const solved = solveSteps(link, newStart, total * knitter.sts / pattern.sts, multipleOf(section));
-    return solved && { total: solved.end, start: newStart, repeats: solved.times, startSection, startPlaced: !!startList && !startSection };
+    return solved && { total: solved.end, repeats: solved.times, ...placeStart };
+}
+
+export type RepeatCount = { value: number; all: Array<number | null>; per: number };
+
+// The counts for up to two sets of repeats that add exactly `need` stitches,
+// or null. Two sets change the same way and as evenly as they can, the larger
+// one taking the odd repeat, so neither part of the piece takes it all.
+export function shareRepeats(first: RepeatCount | null, second: RepeatCount | null, need: number): [number, number] | null {
+    if (!first) return need === 0 ? [0, 0] : null;
+    // At least once, or none where a size has none.
+    const fewest = (count: RepeatCount) => Math.min(1, ...count.all.filter((v): v is number => v !== null));
+    let best: { times: [number, number]; score: number[] } | null = null;
+    // What the two have to change by, which where one increases and the other
+    // decreases can be far more than the stitches needed.
+    const change = need - first.per * first.value - (second ? second.per * second.value : 0);
+    const most = first.value + Math.abs(change) + Math.abs(second?.per ?? 0) + 1;
+    for (let a = fewest(first); a <= most; a++) {
+        const rest = need - first.per * a;
+        const b = second ? rest / second.per : 0;
+        if (second ? !Number.isInteger(b) || b < fewest(second) : rest !== 0) continue;
+        const da = a - first.value, db = second ? b - second.value : 0;
+        if (da * db < 0) continue;
+        // How much of the change the larger set takes.
+        const onLarger = Math.abs(second && second.value > first.value ? db : da);
+        const score = [second ? Math.abs(da - db) : 0, Math.abs(da) + Math.abs(db), -onLarger];
+        const i = best ? score.findIndex((v, j) => v !== best!.score[j]) : 0;
+        if (!best || (i >= 0 && score[i]! < best.score[i]!)) best = { times: [a, b], score };
+    }
+    return best?.times ?? null;
 }

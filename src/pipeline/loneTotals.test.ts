@@ -1,7 +1,7 @@
 // Totals rescaled with the start and repeats that build them. Run with `npm test`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { alignLoneTotals, findRelation } from "./loneTotals.js";
+import { alignLoneTotals, findRelation, shareRepeats } from "./loneTotals.js";
 import type { SizeList } from "../rules/links.js";
 import { findSizeListSlots, isClaimed, type MatchContext } from "../rules/matchRules.js";
 import type { WorkingSection } from "../types.js";
@@ -175,3 +175,27 @@ test("the sections carrying on with a moved total share its shift", () => {
 function at(text: string, printed: string) {
     return text.indexOf(printed);
 }
+
+// Two versions of one piece, each casting on and ending on the same count.
+const PLAIN = "PLAIN Cast on 44 (48, 52, 60, 64) sts. Row 1: k2, m1R, k to end. 1 st inc’d. Repeat Row 1 another 7 (8, 9, 11, 12) times. 52 (57, 62, 72, 77) sts. ";
+const SHAPED = "SHAPED Cast on 44 (48, 52, 60, 64) sts. Row 1: k2, m1R, k to end. 1 st inc’d. Repeat Row 1 another 2 (2, 3, 4, 4) times. Row 2: k2, m1L, k to end. 1 st inc’d. Repeat Row 2 another 4 (5, 5, 6, 7) times. 52 (57, 62, 72, 77) sts.";
+
+test("another version of a piece works its own repeats out to the same total", () => {
+    const sections = ["Plain", "Shaped"].map(name => ({ name, stitch_count: 77, row_count: 0, shaping_phases: [] })) as WorkingSection[];
+    const { result } = run(PLAIN + SHAPED, sections, 30);
+    const total = sections[0]!.new_stitch_count!;
+    assert.equal(sections[1]!.new_stitch_count, total);
+    const shaped = result.placed.filter(p => p.offset >= PLAIN.length);
+    const [start, first, second] = [64, 4, 7].map(from => shaped.find(p => p.from === from)?.to ?? from);
+    // 1 st to start each set of rows, so the new counts add up to the total.
+    assert.equal(start! + 1 + first! + 1 + second!, total);
+    // Both sets take a share of the change.
+    assert.ok(Math.abs((first! - 4) - (second! - 7)) <= 1 && first! > 4 && second! > 7);
+});
+
+test("repeats that add and take away can both have to grow by more than the stitches needed", () => {
+    const count = (value: number, per: number) => ({ value, per, all: [value] });
+    // 2 increases and 10 decreases have to add 3 sts. Fewer decreases alone
+    // would leave less than none of them.
+    assert.deepEqual(shareRepeats(count(2, 1), count(10, -1), 3), [13, 10]);
+});
