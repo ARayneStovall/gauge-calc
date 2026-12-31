@@ -486,6 +486,37 @@ test("in a list with no total, parts the same in every size stay and only the re
     assert.deepEqual(changes(text, "M"), ["52>57"]);
 });
 
+// Laura's pullover, size 5: short rows add 8 to the back and front and nothing
+// to the sleeves beyond their share, so each part ends where its start and the
+// added stitches put it.
+const SHORT_ROWS = (later: string) => `Set-up Round: K20 sts (Back), PM, K4 sts (Sleeve), PM, K40 sts (Front), PM, K4 sts (Sleeve), PM, K20 sts (Back). SHORT ROWS Work them. ${later} WORK RAGLAN`;
+
+test("a list that groups its parts another way grows each from where the list before put it", () => {
+    const text = SHORT_ROWS("(32 sts inc'd; 120 sts); 48 sts each Front/Back, 12 sts each sleeve.");
+    const split = text.indexOf("SHORT ROWS");
+    const sections = [{ name: "MOCK NECK", stitch_count: 88, repeat_multiple: 4 }, { name: "SHORT ROWS", stitch_count: 120, new_stitch_count: 128 }];
+    const ranges = new Map([[0, { start: 0, end: split }], [1, { start: split, end: text.length }]]);
+    const gauge = [{ sts: 18, rows: 23 }, { sts: 20, rows: 28 }] as const;
+    const runs = settlePartTotals(contextFor(text), sections, ranges, ...gauge);
+    const placed = rescalePartCounts(contextFor(text), sections, ranges, ...gauge, runs).placed.map(p => `${p.from}>${p.to}`);
+    // The set-up's 22, 4 and 44, then 8 more on the back, front and each sleeve.
+    assert.deepEqual(placed.filter(p => p.startsWith("48>") || p.startsWith("12>")), ["48>52"]);
+});
+
+test("stitches that don't follow the gauge are left out of how much the parts grow", () => {
+    const text = SHORT_ROWS("(42 sts inc'd; 132 sts); 48 sts each Front/Back, 12 sts each sleeve, 12 raglan sts.")
+        .replace("K20 sts (Back). SHORT", "K20 sts (Back), 2 raglan sts. SHORT");
+    const split = text.indexOf("SHORT ROWS");
+    const sections = [{ name: "MOCK NECK", stitch_count: 90, new_stitch_count: 98 }, { name: "SHORT ROWS", stitch_count: 132, new_stitch_count: 204 }];
+    const ranges = new Map([[0, { start: 0, end: split }], [1, { start: split, end: text.length }]]);
+    const gauge = [{ sts: 18, rows: 23 }, { sts: 20, rows: 28 }] as const;
+    const runs = settlePartTotals(contextFor(text), sections, ranges, ...gauge);
+    const placed = rescalePartCounts(contextFor(text), sections, ranges, ...gauge, runs).placed.map(p => `${p.from}>${p.to}`);
+    // The pattern adds 32 to the parts and the gauge 96: 3 times as many each,
+    // from the set-up's 44, 44 and 4 each.
+    assert.deepEqual(placed.filter(p => p.startsWith("48>") || p.startsWith("12>") || p.startsWith("4>")), ["48>68", "12>28"]);
+});
+
 test("the same stitches grouped another way keep each part where the list before put it", () => {
     // A sample pattern at its own gauge, 21 to 23 sts: marking a raglan stitch at each
     // edge of the back and front takes 2 from each, and the sleeves stay.
