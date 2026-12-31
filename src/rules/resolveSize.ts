@@ -368,7 +368,8 @@ function normalizeLabel(label: string): string {
     if (label.includes("/")) return label.split("/").map(normalizeLabel).join("/");
     return label.toLowerCase().trim()
         .replace(/^size\s+/, "")
-        .replace(/\s+/g, "")
+        // \u0001 is the space joinSizeWords holds.
+        .replace(/[\s\u0001]+/g, "")
         // "Medium" is the size "M".
         .replace(/^(?:(extra)-?)?(small|large)$/, (_, extra: string | undefined, word: string) => `${extra ? "x" : ""}${word[0]}`)
         .replace(/^medium$/, "m")

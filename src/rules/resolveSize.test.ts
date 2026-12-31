@@ -277,3 +277,9 @@ test("a clause for some sizes can name them in words", () => {
     const resolved = resolveSizePosition(text, "Small")!;
     assert.deepEqual(findSizeSubsetClauses(text, resolved).map(c => [c.isMember, c.localPosition, c.subsetSize]), [[true, 2, 2]]);
 });
+
+test("a combined size written in words is one size in a clause", () => {
+    const text = `SIZES Extra Small/Small (Medium/Large, 1X/2X) To fit. ${LISTS(3)} Sizes Extra Small/Small only: knit 2 rows.`;
+    const resolved = resolveSizePosition(text, "Extra Small/Small")!;
+    assert.deepEqual(findSizeSubsetClauses(text, resolved).map(c => [c.isMember, c.localPosition, c.subsetSize]), [[true, 1, 1]]);
+});
