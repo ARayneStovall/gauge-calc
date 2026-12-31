@@ -95,7 +95,7 @@ export function findEvenRounds(context: MatchContext): Round[] {
             continue;
         }
         const total = lists.find(l => l.start >= first.end && l.start - first.end <= 6 && isStitchCount(text, l));
-        if (!total || total.values.some(v => v === null)) continue;
+        if (!total || total.values.some(v => v === null) || first.rest[0]?.value !== first.rest[1]?.value) continue;
         rounds.push({
             ...first, end: total.end, changed: null, total: { offset: total.own, value: total.values[own]! },
             starts: null, totals: total.values as number[],
@@ -120,8 +120,9 @@ function startsFrom(round: Round, from: Array<number | null>): boolean {
 function findParts(context: MatchContext, lists: SizeList[], round: Round): [SizeList, SizeList] | null {
     const after = lists.filter(l => l.start >= round.end && l.start - round.end <= PARTS_WITHIN);
     for (const sleeve of after) {
-        if (!/^[\s)\]]*sleeve\s+(?:sts?|stitches)\b/i.test(context.patternText.slice(sleeve.end, sleeve.end + 25))) continue;
-        const body = after.find(l => l !== sleeve && isStitchCount(context.patternText, l) && round.totals.every((total, size) => total === 2 * (sleeve.values[size]! + l.values[size]!)));
+        // A size that couldn't be read would count as no stitches.
+        if (sleeve.values.includes(null) || !/^[\s)\]]*sleeve\s+(?:sts?|stitches)\b/i.test(context.patternText.slice(sleeve.end, sleeve.end + 25))) continue;
+        const body = after.find(l => l !== sleeve && !l.values.includes(null) && isStitchCount(context.patternText, l) && round.totals.every((total, size) => total === 2 * (sleeve.values[size]! + l.values[size]!)));
         if (body) return [sleeve, body];
     }
     return null;
@@ -171,7 +172,9 @@ export function settleEvenRounds(context: MatchContext, rounds: Round[], stamped
         settled.fixes.set(round.total.offset, total);
         if (round.changed) settled.fixes.set(round.changed.offset, changed);
         for (const printed of round.rest) settled.fixes.set(printed.offset, rest);
-        if (!round.rest.length && rest > 0) settled.notes.push({ offset: round.total.offset, needed: true, noRetry: true, text: `${changed} reps, then k${rest}` });
+        // With nothing left over, "to last 0 sts, k0" is the end of the round.
+        const note = round.rest.length ? rest === 0 && "rep to end" : rest > 0 && `${changed} reps, then k${rest}`;
+        if (note) settled.notes.push({ offset: round.total.offset, needed: true, noRetry: true, text: note });
     });
     return settled;
 }

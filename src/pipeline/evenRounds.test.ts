@@ -41,6 +41,13 @@ test("a printed knit at the end of the round is changed with the rest", () => {
     assert.deepEqual(work(text, "108,", 123), { fixes: ["4>3", "4>3", "13>15", "121>138"], notes: [] });
 });
 
+test("a printed knit at the end that comes to nothing is noted", () => {
+    const text = "Cast on 94 (112, 124, 136) sts. Next round: *K3, m1; rep from * to last 4 sts, k4. 124 (148, 164, 180) sts.";
+    assert.deepEqual(work(text, "112,", 120), { fixes: ["4>0", "4>0", "148>160"], notes: ["rep to end"] });
+    // Two numbers that disagree are a misprint, left as printed.
+    assert.deepEqual(work(text.replace("k4.", "k2."), "112,", 120).fixes, []);
+});
+
 test("a total in a size list is worked out too", () => {
     const text = "Cast on 90 (108, 120, 132) sts. Next round: *K2, m1; rep from * to the end of the round. 135 (162, 180, 198) sts.";
     assert.deepEqual(work(text, "108,", 120), { fixes: ["162>180"], notes: [] });
@@ -56,6 +63,15 @@ test("the last round is matched to the body and sleeves it splits into", () => {
     assert.deepEqual(settle(30, 37).notes.map(n => n.text), ["14 reps, then k8"]);
     // Parts far from what the round can make are left out of it.
     assert.equal(settle(30, 30).fixes.get(text.indexOf("126,")), 135);
+});
+
+test("a list with a size that can't be read is not taken for the sleeves", () => {
+    // Read as no stitches, "-" would make twice 0 + 54 the first size's 108.
+    const text = "Cast on 96 (112, 128, 144) sts. Next round: *K8, m1; rep from * to end. 108 (126, 144, 162) sts. Place - (28, 32, 36) sleeve sts on hold, knit 54 (35, 40, 45) sts.";
+    const read = context(text);
+    const { fixes } = settleEvenRounds(read, findEvenRounds(read),
+        new Map([[text.indexOf("112,"), 120], [text.indexOf("(28,") + 1, 30], [text.indexOf("35,"), 37]]));
+    assert.equal(fixes.get(text.indexOf("126,")), 135);
 });
 
 test("nothing changes unless the numbers add up in every size", () => {
