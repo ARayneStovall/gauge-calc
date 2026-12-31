@@ -115,7 +115,7 @@ function changedTo(change: PatternChange) {
 // What "usually the same" means, said only where a number has it.
 function sameNote(numbers: MissedChange[] | undefined) {
   return numbers?.some(number => number.same)
-    ? ' “Usually the same” marks a count that doesn’t normally change with gauge, such as a short-row step or a pick-up ratio.'
+    ? ' “Usually the same” marks a count that doesn’t normally change with gauge, such as a short-row step, an edge or a pick-up ratio.'
     : '';
 }
 
