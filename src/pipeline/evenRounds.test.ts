@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { stampPattern } from "./extractStampText.js";
 import { findEvenRounds, settleEvenRounds } from "./evenRounds.js";
+import { alignSections } from "./alignSections.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 
 // The knitter's size is the second of four.
@@ -122,4 +123,15 @@ test("the body at the underarms is worked out from the yoke the rounds make", as
     const value = (was: number) => Number(drawn.find(d => d.startsWith(`${was}>`))!.split(">")[1]);
     assert.equal(value(216), 237, `${drawn}`);
     assert.equal(value(152), 237 - 2 * value(48) + 2 * value(8) + value(16), `${drawn}`);
+});
+
+test("a section that reaches a count twice ends on the last total worked out for it", () => {
+    const text = "Yoke 216 sts. Yoke 216 sts.";
+    const parsed = { stitches_per_4in: 19, rows_per_4in: 28, sections: { sections: [
+        { name: "Yoke", stitch_count: 216, row_count: 0, shaping_phases: [] },
+    ] } };
+    const { sectionList } = alignSections(parsed as any, 21, 28, new Map([[0, { start: 0, end: text.length }]]), context(text), [], [
+        { offset: 5, was: 216, now: 237 }, { offset: 19, was: 216, now: 238 },
+    ]);
+    assert.equal((sectionList[0] as { new_stitch_count?: number }).new_stitch_count, 238);
 });

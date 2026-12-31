@@ -85,10 +85,11 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
     });
     const sections = patternResults.sections.sections.map((s: WorkingSection, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }))
         // A section that ends on a total worked out from its rounds has that
-        // count already: the body's is worked out from the yoke's.
+        // count already: the body's is worked out from the yoke's. A count the
+        // section reaches twice is the one it ends on, the last.
         .map((s: WorkingSection, i: number) => {
             const range = ranges.get(i);
-            const worked = workedTotals.find(t => t.was === Number(s.stitch_count) && range && t.offset >= range.start && t.offset < range.end);
+            const worked = workedTotals.findLast(t => t.was === Number(s.stitch_count) && range && t.offset >= range.start && t.offset < range.end);
             return worked && !s.shaping_phases?.length && s.new_stitch_count === undefined ? { ...s, new_stitch_count: worked.now } : s;
         });
     // Lists of parts and their mentions, without the numbers a repeat takes.
