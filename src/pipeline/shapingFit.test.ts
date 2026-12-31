@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fitShaping, ordinal, type ShapingPhaseIn } from "../rules/rescale.js";
-import { alignShapingEnds, buildShapingTargets, completeCutShortSections, fitSectionShaping, spacingNote as mixNoteFor } from "./shaping.js";
+import { alignShapingEnds, buildShapingTargets, completeCutShortSections, endShapedSections, fitSectionShaping, spacingNote as mixNoteFor } from "./shaping.js";
 import { findItemStamps, stampedText } from "./itemStamps.js";
 import { findSizeListSlots, type MatchContext } from "../rules/matchRules.js";
 import { buildMatchContext } from "./parse.js";
@@ -513,4 +513,35 @@ test("a waist decreased and increased back by the same amount ends where it star
     const step = (start_stitch_count: number) => ({ start_stitch_count, stitches_per_event: 6, event_count: 3, interval_rows: 8 });
     const [waist] = completeCutShortSections([{ name: "Waist", stitch_count: 144, shaping_phases: [step(162), step(144)] }], new Map([[0, { start: 0, end: text.length }]]), buildMatchContext(text, "3"));
     assert.equal(waist!.stitch_count, 162);
+});
+
+test("a section counted where its shaping starts ends where its steps lead", () => {
+    // Made-up wording and numbers.
+    const text = "Sizes: 1 (2, 3). Gather (70, 76, 84) sts. Lessening round leaves (68, 74, 82) sts. Work it 10 more times, then 4 times closer, until (40, 46, 54) sts stay.";
+    const step = (start_stitch_count: number, event_count: number) => ({ start_stitch_count, stitches_per_event: 2, event_count, interval_rows: 4 });
+    const read = (stitch_count: number, shaping_phases: ReturnType<typeof step>[], name = "Arm") =>
+        endShapedSections([{ name, stitch_count, shaping_phases }], new Map([[0, { start: 0, end: text.length }]]), buildMatchContext(text, "3"))[0]!;
+    const steps = [step(82, 10), step(62, 4)];
+    assert.deepEqual([read(84, steps).stitch_count, read(84, steps).given_count], [54, 84]);
+    // Already the end, steps that don't follow on, an end that isn't printed,
+    // or a sock's part: as read.
+    assert.equal(read(54, steps).stitch_count, 54);
+    assert.equal(read(84, [step(82, 9), step(62, 4)]).stitch_count, 84);
+    assert.equal(read(84, [step(82, 10), step(62, 3)]).stitch_count, 84);
+    assert.equal(read(84, steps, "Heel flap").stitch_count, 84);
+    // A count the steps have already gone past.
+    assert.equal(read(82, [step(84, 11), step(62, 4)]).stitch_count, 82);
+    // Decreased and increased back: already where it ends, though 64, another
+    // decrease on, is printed too.
+    const waist = "Sizes: 1 (2, 3). Cast on (70, 76, 84) sts. Narrow until (60, 66, 74) sts. Widen to (70, 76, 84) sts. Hem on (50, 56, 64) sts.";
+    const back = { name: "Waist", stitch_count: 84, shaping_phases: [step(84, 5), step(74, 5)] };
+    assert.equal(endShapedSections([back], new Map([[0, { start: 0, end: waist.length }]]), buildMatchContext(waist, "3"))[0]!.stitch_count, 84);
+    // The count given is still recalculated, at 22 sts for 25.
+    const targets = buildShapingTargets(read(84, steps), 0, 25, 22, 30, 30);
+    assert.deepEqual(targets.filter(t => t.numStsPtrn === 84).map(t => t.precomputedRescaled), [74]);
+    // It stays one round of 2 sts from the start the repeats are counted from,
+    // where rounding it alone (63, for a start of 62) would not.
+    const arm = read(84, steps);
+    const given = buildShapingTargets(arm, 0, 16, 12, 30, 30).find(t => t.numStsPtrn === 84)!.precomputedRescaled!;
+    assert.equal(given - fitSectionShaping(arm, 16, 12, 30, 30)[0]!.newStart, 2);
 });
