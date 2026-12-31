@@ -13,7 +13,8 @@ export interface PatternChange {
 
 // A number left at the pattern's gauge. `suggestion` is a rough count, sent
 // only for plain stitch counts. `fitRepeat` marks one in a part with a stitch
-// repeat, which it may not fit.
+// repeat, which it may not fit, and `same` a count that doesn't usually change
+// with gauge.
 export interface MissedChange {
   section: string;
   page: number;
@@ -22,6 +23,7 @@ export interface MissedChange {
   at: number;
   suggestion: number | null;
   fitRepeat?: boolean;
+  same?: boolean;
 }
 
 // A total that no longer adds up: the PDF shows `now`, but the numbers it's

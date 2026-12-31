@@ -950,6 +950,10 @@ select:focus {
   white-space: nowrap;
 }
 
+.part .same.stays {
+  white-space: normal;
+}
+
 /* On a phone, room for the pattern's words matters more than padding. */
 @media (max-width: 500px) {
   .panel {

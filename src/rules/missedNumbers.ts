@@ -23,6 +23,8 @@ export interface MissedNumber {
     suggestion: number | null;
     // The part has a stitch repeat, which the rough count may not fit.
     fitRepeat?: boolean;
+    // A count that doesn't usually change with gauge (see usuallyStays).
+    same?: boolean;
 }
 
 interface OwnNumber {
@@ -133,7 +135,7 @@ const LENGTH_REGEX = /^[\s)\]]*(?:(?:centi|milli)met(?:er|re)s?\b|in(?=\s*(?:[.,
 // what's measured comes first.
 const UNIT_FIRST_REGEX = /(?:[([]\s*(?:cm|mm|in|inch(?:es)?|["”″])\s*[)\]]\s*[:–-]?|\b(?:chest|bust|waist|hips?|circ(?:umference)?|length|width|depth|height|yarn|yardage|cm|inches|grams?|met(?:er|re)s|yards|skeins|balls)\b[^.:\d]{0,30}:|\b(?:finished|actual|to\s+fit)\s+(?:chest|bust|waist|hips?|circumference|length|width|size|measurements?)\b[^.\d]{0,15})\s*$/i;
 // "Sizes 1 (2) 3", "Sizes - (-) - (-) 5 (6)".
-const SIZES_REGEX = /\bsizes?:?(?:[\s,()[\]–-]|X\b)*$/i;
+const SIZES_REGEX = /\bsizes?\s*:?(?:[\s,()[\]–-]|X\b)*$/i;
 
 // One repeat of a stitch pattern, like "*P 6 (7), k1* rep": the gauge changes
 // how many repeats there are, not what's in one. Not an increase or decrease
@@ -157,6 +159,8 @@ function isNotACount(text: string, { listStart, listEnd }: OwnNumber): boolean {
         || isSizeOrMeasurement(text, listStart, listEnd)
         || LENGTH_REGEX.test(after)
         || YARN_REGEX.test(after)
+        // "420 m / 50 g 5": the balls that size takes.
+        || (/\/\s*\d+\s*g\s*$/i.test(before) && !STITCH_UNIT_REGEX.test(after) && !WORKED_ROWS_REGEX.test(after))
         || SIZES_REGEX.test(before)
         || MEASURES_REGEX.test(before)
         // "Back width: 60 (64) sts" is a count after all.
@@ -218,10 +222,60 @@ function sentenceAround(text: string, start: number, end: number): { start: numb
 const PICK_UP_RATE_REGEX = /^[\s)\]]*(?:[a-z]+\s+){0,3}from\s+every\s+\d+(?:\s+\w+)?\s+rows?\b/i;
 // The same for "7 sts per 8 sts", on both sides of "per".
 const RATE_AFTER_REGEX = /^[\s)\]]*(?:sts?|stitches)\s+(?:per|for\s+every)\s+(?:every\s+)?\d/i;
+const RATIO_AFTER_REGEX = /^[\s)\]]*(?:sts?|stitches)\s+(?:per|for\s+every)\s+(?:every\s+)?\d+\s*(?:sts?|stitches|rows?|rounds?)\b/i;
 const RATE_BEFORE_REGEX = /\d[\s)\]]*(?:sts?|stitches)\s+(?:per|for\s+every)\s+(?:every\s+)?$/i;
 // "10 cm in 16 stitches" is a gauge, and a swatch is knitted to check one.
 const GAUGE_BEFORE_REGEX = /\d\s*(?:cm|in(?:ch(?:es)?)?|["”])[\s)\]]*(?:in|over|across|=)\s+$/i;
 const SWATCH_REGEX = /\bswatch/i;
+
+// Short rows step the same few stitches at any gauge: "K5, turn", "to 7 sts
+// before the last DS", "5 sts after the last turn".
+const TURN_AFTER_REGEX = /^[\s)\]]*(?:(?:sts?|stitches)\b)?\s*,?\s*(?:and\s+)?turn\b/i;
+const PAST_TURN_REGEX = /^[\s)\]]*(?:sts?|stitches)\s+(?:before|past|after|beyond)\s+(?:the\s+)?(?:last|previous)\s+(?:ds|turn|wrap|w&t)\b/i;
+const PAST_MARKER_REGEX = /^[\s)\]]*(?:sts?|stitches)\s+past\s+the\s+\d+(?:st|nd|rd|th)\s+marker\b/i;
+// "turn" alone doesn't make a short row: "BO 6 sts, turn" ends any flat row.
+const SHORT_ROW_REGEX = /\b(?:short[- ]rows?|DS(?:es)?|GSR|w&t|wrap(?:ped)?)\b/i;
+const CAST_BEFORE_REGEX = /\b(?:bo|co|bind\s+off|cast\s+(?:on|off))(?:\s+(?:the\s+)?next)?\s*$/i;
+// What one round adds or takes off: "(8 sts increased)".
+const ROUND_CHANGE_REGEX = /^\s*(?:sts?|stitches)\s+(?:(?:have\s+been|were|are)\s+)?(?:increased|decreased|inc['’]d|dec['’]d)\b/i;
+// A count is one round's only where the wording shows it: a numbered row or
+// round that increases or decreases, with nothing between its heading and the
+// count that could mean more than one. Anything else is left to work out.
+const ONE_ROUND_REGEX = /\b(?:row|round|rnd)\s*(?:\d+|[A-Z]\b)(?:\s*\(\d+\)\s*\d+)?(?:\s*\([^)]*\))*\s*:/gi;
+const SHAPES_REGEX = /\b(?:m1\w*|lli|rli|ll1|inc\w*|dec\w*|yo|kfb|pfb|\w*tog|ssk|ssp)\b/i;
+// "*K1, M1, rep from * 3 more times" repeats within the round, where the "*" it
+// goes back to is in the same instruction.
+const OPENING_STAR_REGEX = /(?:^|[\s,:])\*(?!\s*rep)\s*[a-z[(]/i;
+const WITHIN_ROUND_REGEX = /\b(?:rep(?:eat)?\s+)?from\s*\*(?:[^().,;]{0,30}?\b(?:times|twice|thrice|more(?:\s+times)?)\b)?/gi;
+const END_OF_ROUND_REGEX = /\bend\s+of\s+(?:the\s+)?(?:row|round|rnd)\b/gi;
+const MORE_ROUNDS_REGEX = /\b(?:rows?|rounds?|rnds?|times|twice|thrice|again|rep|repeat)\b/i;
+
+// Whether the bracket opening at the end of `before` counts one round's stitches.
+function isOneRound(before: string): boolean {
+    const heading = [...before.matchAll(ONE_ROUND_REGEX)].at(-1);
+    if (!heading) return false;
+    let words = before.slice(heading.index + heading[0].length, -1);
+    if (OPENING_STAR_REGEX.test(words)) words = words.replace(WITHIN_ROUND_REGEX, "");
+    return SHAPES_REGEX.test(words) && !MORE_ROUNDS_REGEX.test(words.replace(END_OF_ROUND_REGEX, ""));
+}
+// The most stitches either of those is taken to be.
+const MOST_FIXED = 8;
+
+// Whether a count is one that doesn't usually change with gauge: a short row's
+// step, what one round adds, or a pick-up ratio. The knitter is told so rather
+// than to work it out.
+function usuallyStays(text: string, { original, listStart, listEnd }: OwnNumber): boolean {
+    const after = text.slice(listEnd, listEnd + 60);
+    const before = text.slice(Math.max(0, listStart - 100), listStart);
+    // "7 sts per 8 sts" and "3 sts from every 5 rows", on both sides.
+    if (RATIO_AFTER_REGEX.test(after) || (RATE_BEFORE_REGEX.test(before) && /^\s*(?:sts?|stitches|rows?|rounds?)\b/i.test(after))) return true;
+    if (PICK_UP_RATE_REGEX.test(after) || (/\d[^.]{0,20}\bfrom\s+every\s*$/i.test(before) && /^\s*(?:[a-z]+\s+)?rows?\b/i.test(after))) return true;
+    if (isRange(original) || Number(original) > MOST_FIXED) return false;
+    if (/\($/.test(before) && ROUND_CHANGE_REGEX.test(after)) return isOneRound(text.slice(Math.max(0, listStart - 400), listStart));
+    const isStep = TURN_AFTER_REGEX.test(after) || PAST_TURN_REGEX.test(after) || PAST_MARKER_REGEX.test(after);
+    if (!isStep || CAST_BEFORE_REGEX.test(before)) return false;
+    return PAST_TURN_REGEX.test(after) || SHORT_ROW_REGEX.test(text.slice(Math.max(0, listStart - 200), listEnd + 100));
+}
 
 function canSuggest(text: string, kind: MissedKind, number: OwnNumber): boolean {
     if (kind !== "stitches" || isRange(number.original)) return false;
@@ -318,9 +372,10 @@ export function findMissedNumbers(context: MatchContext, stamped: Set<number>, p
         const original = left.length === ends.length ? number.original : number.original.split(/[-–—]/)[at === 0 ? 0 : 1]!;
         const kind = kindOf(text, number);
         if (staysTheSame(original, kind, pattern, knitter)) return [];
-        const suggestion = pattern.sts > 0 && canSuggest(text, kind, number) ? Math.round(Number(original) * knitter.sts / pattern.sts) : null;
+        const same = usuallyStays(text, number);
+        const suggestion = !same && pattern.sts > 0 && canSuggest(text, kind, number) ? Math.round(Number(original) * knitter.sts / pattern.sts) : null;
         const words = describe(text, number, own);
-        return [{ offset: number.offset + at, original, kind, ...cutClutter({ text: words.text, textIndex: words.textIndex + at }), suggestion }];
+        return [{ offset: number.offset + at, original, kind, ...cutClutter({ text: words.text, textIndex: words.textIndex + at }), suggestion, ...(same && { same }) }];
     });
 }
 
@@ -368,9 +423,10 @@ export function findUnlistedMissedNumbers(context: MatchContext, stamped: Set<nu
         const isWhole = left.length === (/\d[-–—]\d/.test(number.original) ? 2 : 1);
         const original = isWhole ? number.original : number.original.split(/[-–—]/)[at === 0 ? 0 : 1]!;
         if (staysTheSame(original, kind, pattern, knitter)) return [];
-        const suggestion = pattern.sts > 0 && canSuggest(text, kind, number) ? Math.round(Number(original) * knitter.sts / pattern.sts) : null;
+        const same = usuallyStays(text, number);
+        const suggestion = !same && pattern.sts > 0 && canSuggest(text, kind, number) ? Math.round(Number(original) * knitter.sts / pattern.sts) : null;
         const words = describe(text, number, all);
-        return [{ offset: number.offset + at, original, kind, ...cutClutter({ text: words.text, textIndex: words.textIndex + at }), suggestion }];
+        return [{ offset: number.offset + at, original, kind, ...cutClutter({ text: words.text, textIndex: words.textIndex + at }), suggestion, ...(same && { same }) }];
     });
 }
 

@@ -345,3 +345,62 @@ test("nothing is hidden unless every size has a paragraph, in order", () => {
     const apart = PARAGRAPHS.replace("Size M:", `${"Knit even. ".repeat(40)}Size M:`);
     assert.deepEqual(unlisted(apart, LETTERS(2)), all);
 });
+
+const listedAlone = (text: string) => findUnlistedMissedNumbers({ patternText: text, slots: findSizeListSlots(text), resolved: EIGHT }, new Set(), PATTERN, KNITTER)
+    .map(({ original, same, suggestion }) => [original, Boolean(same), suggestion]);
+const marked = (text: string) => listedAlone(text).filter(([, same]) => same).map(([original]) => original);
+
+test("a short row's step, what one round adds and a pick-up ratio usually stay the same", () => {
+    assert.deepEqual(marked("Short rows: K to the ds, work another 5 sts, and turn."), ["5"]);
+    assert.deepEqual(marked("Short rows: work to 7 sts before last DS, turn."), ["7"]);
+    assert.deepEqual(marked("Pick up about 7 sts per 8 sts across the back."), ["7", "8"]);
+    assert.deepEqual(marked("Pick up 3 sts from every 5 rows along the saddle."), ["3", "5"]);
+});
+
+test("what one numbered round adds usually stays the same", () => {
+    assert.deepEqual(marked("Raglan Round 1: *K to marker, M1R, k1, sm; repeat from * 3 more times (8 sts increased)."), ["8"]);
+    assert.deepEqual(marked("Round 1: * K1, M1L, knit to marker, M1R *, repeat from * to * end of round (8 sts have been increased)."), ["8"]);
+    assert.deepEqual(marked("Row 53 (65) 77 (WSA): Purl to marker, LLI, sl SM, RLI. (8 sts increased)"), ["8"]);
+});
+
+test("what may be more than one round's isn't marked", () => {
+    for (const text of [
+        "(8 sts increased).",
+        "Repeat twice (4 sts increased).",
+        "Rnd 1: K to m, M1R. Repeat 3 more times (8 sts increased).",
+        "Rnd 1: M1, k to end. Repeat 3 more (8 sts increased).",
+        "*Rnd 1: inc 1 st at each end. Rnd 2: K even.* Repeat from * 3 more times (8 sts increased).",
+        "*Rnd 1: M1, knit. Rnd 2: M1, knit.* Repeat from * 3 more times (8 sts increased).",
+        "Row 1: dec 1 st at each end of the next 4 rows, then purl 1 row (8 sts decreased).",
+        "Row 1: K1, M1, knit. Work 4 inc rounds, ending after a plain round (8 sts increased).",
+        "Rnd 1: knit to end (8 sts increased).",
+    ]) assert.deepEqual(marked(text), [], text);
+});
+
+test("counts that change with gauge aren't marked as staying the same", () => {
+    assert.deepEqual(marked("Repeat rounds 1 and 2 for 4 more times (8 sts increased)."), []);
+    assert.deepEqual(marked("Work 6 times = 6 sts decreased."), []);
+    assert.deepEqual(marked("Short rows: K40 sts, turn, make ds."), []);
+    assert.deepEqual(marked("CO 6 sts for underarm, then work 8 rounds."), []);
+    assert.deepEqual(marked("Gauge is 16 sts per 10 cm."), []);
+    assert.deepEqual(marked("BO 6 sts, turn."), []);
+    assert.deepEqual(marked("Neck shaping: work 6 sts, turn."), []);
+    assert.deepEqual(marked("Short rows: BO 6 sts, turn."), []);
+    assert.deepEqual(marked("Repeat rounds 1 and 2 twice (8 sts increased)."), []);
+    assert.deepEqual(marked("Dec 1 st at each end of the next 4 rows (8 sts decreased)."), []);
+    assert.deepEqual(marked("Work 4 inc rounds (8 sts increased)."), []);
+    assert.deepEqual(marked("Rnd 1: K to m, M1R, rep around. Repeat 3 more times (8 sts increased)."), []);
+    assert.deepEqual(marked("BO 4 sts at each end (8 sts bound off)."), []);
+    assert.deepEqual(marked("Short rows: BO next 6 sts, turn."), []);
+    assert.deepEqual(marked("Short rows: bind off the next 4 sts, turn."), []);
+    assert.deepEqual(marked("Repeat twice (4 sts increased)."), []);
+    assert.deepEqual(marked("Rep 3 more times (6 sts decreased)."), []);
+    assert.deepEqual(marked("Repeat 3 times (8 sts increased)."), []);
+    assert.deepEqual(marked("Dec 1 st at each end of the next 4 RS rows (8 sts decreased)."), []);
+});
+
+test("size labels and balls of yarn aren't counts", () => {
+    assert.deepEqual(listedAlone("Sizes : 5 All measurements are those of the finished sweater."), []);
+    assert.deepEqual(listedAlone("HALO (72% Mohair); 420 m (459 y) / 50 g 5 OR"), []);
+    assert.deepEqual(listedAlone("100 m / 50 g\n80 sts cast on").map(([original]) => original), ["80"]);
+});
