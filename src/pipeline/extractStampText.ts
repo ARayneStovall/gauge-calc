@@ -20,6 +20,7 @@ import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import { settleLinks, settleSplits } from "../rules/links.js";
 import { settleTotalledRepeats } from "../rules/rowRepeats.js";
 import { setupRowFixes } from "../rules/setupRows.js";
+import { saidIncreaseFixes } from "../rules/saidIncreases.js";
 import { writtenRowFixes } from "../rules/writtenRows.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
@@ -380,7 +381,10 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         for (const offset of carried) fixes.delete(offset);
         const shared = setupRowFixes(matchContext, stamped, setupSet, fixes);
         // And the ones that shape as they go, each from the row before.
-        for (const [offset, to] of writtenRowFixes(matchContext, stamped, setupSet, new Map([...fixes, ...shared]), { sts: knitterGaugeSts / Number(patternResults.stitches_per_4in), rows: knitterGaugeRow / Number(patternResults.rows_per_4in) })) shared.set(offset, to);
+        const ratio = { sts: knitterGaugeSts / Number(patternResults.stitches_per_4in), rows: knitterGaugeRow / Number(patternResults.rows_per_4in) };
+        for (const [offset, to] of writtenRowFixes(matchContext, stamped, setupSet, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
+        // Rounds that say what they add, from the counts those left.
+        for (const [offset, to] of saidIncreaseFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
         for (const [offset, to] of shared) fixes.set(offset, to);
         if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to) || carried.some(offset => !fixes.has(offset)) || [...holding].some(offset => !held.has(offset))) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds, holding, new Set(shared.keys()));
     }
