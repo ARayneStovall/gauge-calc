@@ -1,0 +1,57 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { underarmTotalFixes } from "./underarmTotals.js";
+import { findSizeListSlots } from "./matchRules.js";
+import { resolveSizePosition } from "./resolveSize.js";
+
+// Invented throughout, size L of 4. Front and back of 62, sleeves of 44.
+const PARTS = "Sizes: S (M, L, XL) Now: front 54 (58, 62, 66) sts, sleeve 40 (42, 44, 46) sts, back 54 (58, 62, 66) sts, sleeve 40 (42, 44, 46) sts. ";
+const BODY = "Put the sleeves on spare yarn and cast on 10 (12, 14, 16) sts under each sleeve. You now have a total of 128 (140, 152, 164) sts. ";
+const SLEEVE = "Sleeve: pick up 10 (12, 14, 16) sts under the arm. You now have a total of 50 (54, 58, 62) sts. ";
+const CUFF = "Next round: K1, k2tog, knit to 3 sts, ssk, k1. 2 sts decreased. You now have a total of 30 (30, 32, 34) sts. ";
+
+const PART = /(front|sleeve|back) \d+ \(\d+, (\d+), \d+\) sts/dg;
+
+// Each change as "printed>new", in order, with the parts as another rule left them.
+function changes(text: string, parts = [71, 50, 71, 50], ratio = 8 / 7) {
+    const context = { patternText: text, slots: findSizeListSlots(text), resolved: resolveSizePosition(text, "L") };
+    const numbers = [...text.matchAll(PART)].slice(0, 4).map(m => ({ offset: m.indices![2]![0], value: Number(m[2]), parts: [m[1]!], weight: 1, fixed: false }));
+    const runs = [{ start: text.indexOf("Now:"), end: PARTS.length - 2, numbers }];
+    return [...underarmTotalFixes(context, runs, new Map(numbers.map((n, i) => [n.offset, parts[i]!])), new Map(), { sts: ratio })]
+        .sort(([a], [b]) => a - b).map(([o, to]) => `${/^\d+/.exec(text.slice(o))![0]}>${to}`);
+}
+
+test("the body is the front, the back and two underarms, and the sleeve its stitches and one", () => {
+    // 71 + 71 + 2 x 16 and 50 + 16. The cuff's 36.6 has to be even, as 66 is.
+    assert.deepEqual(changes(PARTS + BODY + SLEEVE + CUFF), ["14>16", "152>174", "14>16", "58>66", "32>36"]);
+});
+
+test("the cuff is a whole number of decreases from the sleeve", () => {
+    assert.deepEqual(changes(PARTS + BODY + SLEEVE + CUFF, [71, 51, 71, 51]), ["14>16", "152>174", "14>16", "58>67", "32>37"]);
+});
+
+test("an underarm that isn't even in every size can be odd", () => {
+    const odd = (PARTS + BODY).replace("cast on 10 (12,", "cast on 11 (12,").replace("128 (140", "130 (140");
+    // 15.4 by the gauge: 69 + 69 + 2 x 15, where the gauge asks for 167.
+    assert.deepEqual(changes(odd, [69, 48, 69, 48], 1.1), ["14>15", "152>168"]);
+});
+
+test("the underarm picked up again follows when the foot of a page cuts its list in two", () => {
+    const cut = SLEEVE.replace("14, 16) sts", "14) A Sweater | page 5 | example.com (16) sts");
+    assert.deepEqual(changes(PARTS + BODY + cut).slice(2), ["14>16", "58>66"]);
+    // Not if what follows isn't the rest of it.
+    assert.deepEqual(changes(PARTS + BODY + cut.replace("(16) sts", "(18) sts")).slice(2), ["58>66"]);
+});
+
+test("nothing moves when the total isn't those parts in every size", () => {
+    assert.deepEqual(changes(PARTS + BODY.replace("152, 164", "152, 165") + SLEEVE), []);
+    assert.deepEqual(changes(PARTS + BODY.replace("cast on", "bind off") + SLEEVE), []);
+});
+
+test("sleeves that came out different are left alone", () => {
+    assert.deepEqual(changes(PARTS + BODY + SLEEVE, [71, 50, 71, 51]), []);
+});
+
+test("at the pattern's gauge nothing changes", () => {
+    assert.deepEqual(changes(PARTS + BODY + SLEEVE + CUFF, [62, 44, 62, 44], 1), []);
+});

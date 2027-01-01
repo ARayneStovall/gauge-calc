@@ -21,6 +21,7 @@ import { settleLinks, settleSplits } from "../rules/links.js";
 import { settleTotalledRepeats } from "../rules/rowRepeats.js";
 import { setupRowFixes } from "../rules/setupRows.js";
 import { saidIncreaseFixes } from "../rules/saidIncreases.js";
+import { underarmTotalFixes } from "../rules/underarmTotals.js";
 import { writtenRowFixes } from "../rules/writtenRows.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
@@ -385,6 +386,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         for (const [offset, to] of writtenRowFixes(matchContext, stamped, setupSet, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
         // Rounds that say what they add, from the counts those left.
         for (const [offset, to] of saidIncreaseFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
+        // The body and sleeves, from the parts as those left them.
+        for (const [offset, to] of underarmTotalFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
         for (const [offset, to] of shared) fixes.set(offset, to);
         if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to) || carried.some(offset => !fixes.has(offset)) || [...holding].some(offset => !held.has(offset))) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds, holding, new Set(shared.keys()));
     }
