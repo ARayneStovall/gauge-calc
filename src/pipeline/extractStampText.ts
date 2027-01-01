@@ -20,6 +20,7 @@ import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import { settleLinks, settleSplits } from "../rules/links.js";
 import { settleTotalledRepeats } from "../rules/rowRepeats.js";
 import { setupRowFixes } from "../rules/setupRows.js";
+import { rowsBetweenFixes } from "../rules/rowsBetweenLists.js";
 import { saidIncreaseFixes } from "../rules/saidIncreases.js";
 import { underarmTotalFixes } from "../rules/underarmTotals.js";
 import { writtenRowFixes } from "../rules/writtenRows.js";
@@ -384,6 +385,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         // And the ones that shape as they go, each from the row before.
         const ratio = { sts: knitterGaugeSts / Number(patternResults.stitches_per_4in), rows: knitterGaugeRow / Number(patternResults.rows_per_4in) };
         for (const [offset, to] of writtenRowFixes(matchContext, stamped, setupSet, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
+        // Rows that take the parts they left to the next list of them.
+        for (const [offset, to] of rowsBetweenFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
         // Rounds that say what they add, from the counts those left.
         for (const [offset, to] of saidIncreaseFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
         // The body and sleeves, from the parts as those left them.
