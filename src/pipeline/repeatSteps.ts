@@ -49,6 +49,65 @@ const NAMED_AFTER = /^[\s)\]]*(?:(?!(?:rows?|rnds?|rounds?|times)\b)[a-z][a-z'�
 // Repeats in between: their number can be rescaled, and the change stated
 // would no longer be the change made.
 const REPEATED = /\b(?:(?:ti|\uFFFD)mes?|once|twice|thrice)\b/i;
+// The rows its repeats make, said after them: "a total of 7 (8, 9) times. This
+// is 14 (16, 18) rounds", "25 times, so you have worked 50 rows".
+export interface SaidRows {
+    offset: number;
+    value: number;
+    // value = fixed + perTime * the repeat count.
+    perTime: number;
+    fixed: number;
+    times: { offset: number; value: number };
+}
+
+const ROWS_AFTER = /^[\s)\]]*(?:rows|rounds|rnds)\b/i;
+const MADE_BEFORE = /(?:\bthis\s+is|\bthat(?:\s+is|['’]s)|\byou(?:\s+will|['’]ll)?\s+have(?:\s+now)?\s+(?:worked|completed|knit(?:ted)?)|=)\s*(?:a\s+total\s+of\s+)?[([]?\s*$/i;
+// More rows or repeats asked for between the two, which the total counts too:
+// "Work 2 more rounds", "then once more". Not a place, as in "after Round 2".
+const WORKED_BETWEEN = /(?:\d[\])]?|\b(?:one|two|three|four|five|six))\s*(?:more\s+|additional\s+)?(?:rows?|rounds?|rnds?|times)\b|\b(?:once|twice)\b/i;
+// How far after its repeat count the rows are said.
+const ROWS_WITHIN = 80;
+
+export function findSaidRows(context: MatchContext): SaidRows[] {
+    const text = context.patternText;
+    const lists = fullSizeLists(context);
+    return lists.flatMap((total, i): SaidRows[] => {
+        const repeats = lists[i - 1];
+        if (!repeats || total.start - repeats.end > ROWS_WITHIN || !isTimes(text, repeats)) return [];
+        const between = text.slice(repeats.end, total.start);
+        if (!ROWS_AFTER.test(text.slice(total.end, total.end + 20)) || !MADE_BEFORE.test(between) || WORKED_BETWEEN.test(between)) return [];
+        const fit = fitSteps(total, null, repeats);
+        // The same rows every repeat, and at most one repeat's worth more.
+        if (!fit || fit.perTime <= 0 || (fit.fixed !== 0 && fit.fixed !== fit.perTime)) return [];
+        const { offset, value } = countOf(context, total);
+        const { offset: at, value: printed } = countOf(context, repeats);
+        return [{ offset, value, perTime: fit.perTime, fixed: fit.fixed, times: { offset: at, value: printed } }];
+    });
+}
+
+// The two change together or not at all: each row total follows its repeat
+// count as it now is. Where that leaves the total as printed, it's held, so
+// nothing else stamps it and it's listed with the count.
+export function settleSaidRows(rows: SaidRows[], stamped: Map<number, number>, fixes: Map<number, number>, held: Set<number>): { fixes: Map<number, number>; held: Set<number> } {
+    const settled = new Map(fixes);
+    const holding = new Set(held);
+    for (const { offset, value, perTime, fixed, times } of rows) {
+        const to = fixed + perTime * (fixes.get(times.offset) ?? stamped.get(times.offset) ?? times.value);
+        const now = fixes.get(offset) ?? stamped.get(offset);
+        if (to === value) {
+            if (now !== undefined && now !== value) {
+                holding.add(offset);
+                settled.delete(offset);
+            }
+        }
+        else {
+            holding.delete(offset);
+            if (now !== to) settled.set(offset, to);
+        }
+    }
+    return { fixes: settled, held: holding };
+}
+
 // The step the three make in every size, or null. The fixed part is at most two
 // repeats' worth: a round worked before the repeats, or one after, not a
 // different count.
