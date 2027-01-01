@@ -334,10 +334,11 @@ export function isSizeOrMeasurement(text: string, start: number, end: number): b
 }
 
 // "Round 5:", "Row 6- ", "back to row 4": which row it is, not how many. A
-// range ("Rounds 2-12") can set a section's length, so its end isn't a label,
-// and neither is the row a section is worked to ("through Round 36", "until you
-// have completed Row 78") unless that's part of a repeat. In "Work Rounds 1-2 a
-// total of 8 times" they only say which rounds, so both are labels.
+// range ("Rounds 2-12") can set a section's length, so its end isn't a label
+// (but see below), and neither is the row a section is worked to ("through
+// Round 36", "until you have completed Row 78") unless that's part of a repeat.
+// In "Work Rounds 1-2 a total of 8 times" they only say which rounds, so both
+// are labels.
 const WORKED_TO_REGEX = /\b(?:through|until|complet(?:e|ed|ing)|end(?:ing)?\s+(?:with|after|on))\s+(?:[a-z]+\s+){0,4}(?:row|round|rnd)s?\s*$/i;
 // "Rows 3, 4 and 12", "Rounds 1-4 and 9-12", "Row 1 to 12". After a single "round",
 // only a range: in "round 1 and 12 sts" the 12 is something else.
@@ -345,6 +346,12 @@ const UNIT = String.raw`(?:(?:row|round|rnd)s?\s+)?`;
 const ROW_LIST_REGEX = new RegExp(String.raw`\b(?:(?:rows|rounds|rnds)\s+\d+(?:\s*(?:,\s*(?:(?:and|&)\s*)?|[–—&-]|(?:and|to|through)\b)\s*${UNIT}\d+)+|(?:row|round|rnd)\s+\d+\s*(?:[–—-]|(?:to|through)\b)\s*\d+)`, "gi");
 // "Work Rounds 1-2, 12 times", "rounds 1 and 2, 40 sts": a count after the list.
 const COUNT_UNIT_REGEX = /^[\s)\]]*(?:more\b|(?:ti|�)mes\b|rows?\b|rounds?\b|rnds?\b)/i;
+
+// "WS Rows 1-5" or "Rows 1-5 (WS)" is every other row, so its end isn't a length.
+const ONE_SIDE_REGEX = /\b(?:RS|WS)\)?\s*$/i;
+const SIDE_AFTER_REGEX = /^\s*\(\s*(?:RS|WS)\s*\)/i;
+// "RS and WS Rows 1-5" is every row.
+const BOTH_SIDES_REGEX = /\b(?:RS|WS)\s*(?:\/|&|and)\s*(?:RS|WS)\)?\s*$/i;
 
 // Whether a number is in a list or range of rows that's only mentioned. Undefined
 // if it isn't in one.
@@ -358,7 +365,10 @@ function isListedRow(text: string, start: number, end: number): boolean | undefi
     if (COUNT_UNIT_REGEX.test(after) || STITCH_UNIT_REGEX.test(after)) return undefined;
     // "Rounds 2-12: knit" is eleven rounds written out, not a mention of them.
     const range = /^([a-z]+\s+)\d+\s*(?:[–—-]|to\b|through\b)\s*\d+$/i.exec(list[0]);
-    if (range && /^\s*(?:\([^)]*\)\s*)?:/.test(after)) return false;
+    if (range && /^\s*(?:\([^)]*\)\s*)?:/.test(after)) {
+        const before = text.slice(Math.max(0, listStart - 16), listStart);
+        return (ONE_SIDE_REGEX.test(before) && !BOTH_SIDES_REGEX.test(before)) || SIDE_AFTER_REGEX.test(after);
+    }
     return !(range && isWorkedTo(text.slice(Math.max(0, listStart - 60), listStart) + range[1]));
 }
 
