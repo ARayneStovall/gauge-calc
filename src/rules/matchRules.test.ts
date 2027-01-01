@@ -294,6 +294,6 @@ test("a marker's name isn't a count", () => {
 
 test("the end of a one-sided row range is a label", () => {
     const accepts = (text: string) => isAcceptableMatch({ patternText: text, slots: findSizeListSlots(text), resolved: null }, text.indexOf("7"), "7", "rows");
-    for (const text of ["WS Rows 3-7: Purl.", "RS Rows 4-7: Knit.", "(WS) Rows 2-7: purl.", "Rows 2-7 (WS): purl.", "Rows 3-7 (RS): knit."]) assert.equal(accepts(text), false, text);
-    for (const text of ["Rounds 2-7: knit.", "Rounds 2-7: k2, yo, k2tog.", "Rounds 2-7 (Chart A): knit."]) assert.equal(accepts(text), true, text);
+    for (const text of ["WS Rows 3-7: Purl.", "RS Rows 4-7: Knit.", "(WS) Rows 2-7: purl.", "Rows 2-7 (WS): purl.", "Rows 3-7 (RS): knit.", "ws rows 3-7: purl.", "Rows 2-7 (ws): purl."]) assert.equal(accepts(text), false, text);
+    for (const text of ["Rounds 2-7: knit.", "Rounds 2-7: k2, yo, k2tog.", "Rounds 2-7 (Chart A): knit.", "RS and WS Rows 2-7: knit.", "RS/WS Rows 2-7: knit.", "RS & WS Rows 2-7: knit."]) assert.equal(accepts(text), true, text);
 });

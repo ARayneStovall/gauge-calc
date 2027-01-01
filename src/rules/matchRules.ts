@@ -348,8 +348,10 @@ const ROW_LIST_REGEX = new RegExp(String.raw`\b(?:(?:rows|rounds|rnds)\s+\d+(?:\
 const COUNT_UNIT_REGEX = /^[\s)\]]*(?:more\b|(?:ti|�)mes\b|rows?\b|rounds?\b|rnds?\b)/i;
 
 // "WS Rows 1-5" or "Rows 1-5 (WS)" is every other row, so its end isn't a length.
-const ONE_SIDE_REGEX = /\b(?:RS|WS)\)?\s*$/;
-const SIDE_AFTER_REGEX = /^\s*\(\s*(?:RS|WS)\s*\)/;
+const ONE_SIDE_REGEX = /\b(?:RS|WS)\)?\s*$/i;
+const SIDE_AFTER_REGEX = /^\s*\(\s*(?:RS|WS)\s*\)/i;
+// "RS and WS Rows 1-5" is every row.
+const BOTH_SIDES_REGEX = /\b(?:RS|WS)\s*(?:\/|&|and)\s*(?:RS|WS)\)?\s*$/i;
 
 // Whether a number is in a list or range of rows that's only mentioned. Undefined
 // if it isn't in one.
@@ -363,7 +365,10 @@ function isListedRow(text: string, start: number, end: number): boolean | undefi
     if (COUNT_UNIT_REGEX.test(after) || STITCH_UNIT_REGEX.test(after)) return undefined;
     // "Rounds 2-12: knit" is eleven rounds written out, not a mention of them.
     const range = /^([a-z]+\s+)\d+\s*(?:[–—-]|to\b|through\b)\s*\d+$/i.exec(list[0]);
-    if (range && /^\s*(?:\([^)]*\)\s*)?:/.test(after)) return ONE_SIDE_REGEX.test(text.slice(Math.max(0, listStart - 6), listStart)) || SIDE_AFTER_REGEX.test(after);
+    if (range && /^\s*(?:\([^)]*\)\s*)?:/.test(after)) {
+        const before = text.slice(Math.max(0, listStart - 16), listStart);
+        return (ONE_SIDE_REGEX.test(before) && !BOTH_SIDES_REGEX.test(before)) || SIDE_AFTER_REGEX.test(after);
+    }
     return !(range && isWorkedTo(text.slice(Math.max(0, listStart - 60), listStart) + range[1]));
 }
 
