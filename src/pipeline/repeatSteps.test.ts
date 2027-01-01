@@ -272,3 +272,12 @@ test("row totals follow the repeats, and a running one adds to the one before", 
     stamped.delete(totals[0]!.times[0]!);
     assert.equal(settleSaidTotals(totals, stamped, new Map()).size, 0);
 });
+
+test("a row total of something else isn't added to the one before", () => {
+    // Made-up wording and numbers. The second fits both as 4 rows a repeat
+    // and as the first total plus 2 rows a repeat.
+    const text = "Sizes: 1 (2, 3, 4). Work a few rows, for a total of 10 (12, 14, 16) rows with yoke increases. "
+        + "Work the round 5 (6, 7, 8) times. A total of 20 (24, 28, 32) rows with yoke decreases are done.";
+    const totals = findSaidTotals(buildMatchContext(text, "3"), new Map());
+    assert.deepEqual(totals.map(t => [t.value, t.perTime, t.fixed, t.after]), [[28, 4, 0, undefined]]);
+});

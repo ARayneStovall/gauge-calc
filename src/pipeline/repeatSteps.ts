@@ -72,7 +72,7 @@ export interface SaidTotal {
 }
 
 const SAID_AFTER = /^[\s)\]]*(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\s+(?:(?:have\s+been|were)\s+)?(?:dec(?:['’]?d|reased)|inc(?:['’]?d|reased))\b/i;
-const ROW_TOTAL_AFTER = /^[\s)\]]*(?:rows?|rounds?|rnds?)(?:\/(?:rows?|rounds?|rnds?))?\s+(?:with|of)\s+(?:[a-z-]+\s+){0,2}(?:increases|decreases)\b/i;
+const ROW_TOTAL_AFTER = /^[\s)\]]*(?:rows?|rounds?|rnds?)(?:\/(?:rows?|rounds?|rnds?))?\s+(?:with|of)\s+((?:[a-z-]+\s+){0,2}(?:increases|decreases))\b/i;
 // How far before a stated total its repeat counts are looked for, and how many
 // it can add up ("16 more times, then 4 more times").
 const SAID_WITHIN = 400;
@@ -95,7 +95,9 @@ export function findSaidTotals(context: MatchContext, ranges: SectionRanges, ski
         const repeats = lists.slice(0, i).filter(l => l.start >= (earlier?.end ?? 0) && total.start - l.end <= SAID_WITHIN && sectionOf(l.own) === section && isTimes(text, l)).slice(-MOST_ADDED);
         // Rows can be counted from the start of the section's shaping: "now 40
         // rows", after 36 and then 3 more repeats. Tried before the repeats alone.
-        const running = kind === ROW_TOTAL_AFTER && earlier && sectionOf(earlier.own) === section ? earlier : undefined;
+        // Only rows of the same thing: not decrease rows on top of increase rows.
+        const counting = (l: SizeList) => ROW_TOTAL_AFTER.exec(text.slice(l.end, l.end + 50))?.[1]!.toLowerCase().replace(/\s+/g, " ");
+        const running = kind === ROW_TOTAL_AFTER && earlier && sectionOf(earlier.own) === section && counting(earlier) === counting(total) ? earlier : undefined;
         for (const from of running ? [running, undefined] : [undefined]) {
             const difference = total.values.map((value, size) => {
                 const base = from ? from.values[size] : 0;
