@@ -119,10 +119,13 @@ export function findSaidTotals(context: MatchContext, ranges: SectionRanges, ski
 // are. Left alone unless every one of them was stamped.
 export function settleSaidTotals(totals: SaidTotal[], stamped: Map<number, number>, fixes: Map<number, number>): Map<number, number> {
     const settled = new Map(fixes);
-    // In text order, so a running total's one before is settled first.
+    // In text order, so a running total's one before is settled first. Where
+    // that one is a total of repeats and wasn't worked out, neither is this,
+    // whatever number it was stamped with.
+    const stated = new Set(totals.map(total => total.offset));
     for (const { offset, perTime, fixed, times, after } of totals) {
         const counts = times.map(at => fixes.get(at) ?? stamped.get(at));
-        const base = after === undefined ? 0 : settled.get(after) ?? stamped.get(after);
+        const base = after === undefined ? 0 : settled.get(after) ?? (stated.has(after) ? undefined : stamped.get(after));
         if (base === undefined || counts.some(count => count === undefined)) continue;
         const to = base + fixed + perTime * counts.reduce<number>((sum, count) => sum + count!, 0);
         if (to > 0) settled.set(offset, to);

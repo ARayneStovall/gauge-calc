@@ -271,6 +271,9 @@ test("row totals follow the repeats, and a running one adds to the one before", 
     // With the first repeats not stamped, neither it nor what adds to it.
     stamped.delete(totals[0]!.times[0]!);
     assert.equal(settleSaidTotals(totals, stamped, new Map()).size, 0);
+    // Even where something else put a number on the first total.
+    stamped.set(totals[0]!.offset, 20);
+    assert.equal(settleSaidTotals(totals, stamped, new Map()).size, 0);
 });
 
 test("a row total of something else isn't added to the one before", () => {
