@@ -13,12 +13,21 @@ import { isClaimed, type MatchContext } from "./matchRules.js";
 // with is what the next row has to work, as long as it was in every size as
 // printed. Rows with no increases or slipped stitches are setupRows.ts's, which
 // goes first. A row that can't be read, or doesn't fit, ends the run of rows.
+// "Continue until 16 (18, 20) rows have been worked" carries on the way the rows
+// shaped, where that makes the counts given after it in every size. Those
+// counts set the width, so the rows are the number that gives: as many as come
+// nearest to them. A cast-on that's even in every size is kept even then, or the
+// stretches couldn't come to those counts.
 
 // Fewer sizes than this and a row could add up by chance.
 const FEWEST_SIZES = 3;
 const TOTAL_BEFORE = 2500;
 // Where a part's count can be given again: "left shoulder - 10 (12, 14) sts".
 const NAMED_AGAIN = 3000;
+// How far after the rows they're carried on, and then the counts that makes.
+const CARRIED_ON = 200;
+const COUNTS_AFTER = 600;
+const ROWS_WORKED = /^[\s)\]]*(?:rows|rounds|rnds)\s+(?:have\s+been|are|were)\s+(?:worked|completed)/i;
 // How close two counts in the same list are.
 const BESIDE = 60;
 
@@ -38,6 +47,22 @@ interface Row {
     end: number;
     stretches: Stretch[];
     places: boolean;
+    // "Row 3", or null for a heading that covers more than one.
+    number: number | null;
+}
+
+// The number in "Row 3 (increase row):".
+const rowNumber = (heading: string) => {
+    const numbers = heading.replace(/\([^)]*\)/g, "").match(/\d+/g) ?? [];
+    return numbers.length === 1 ? Number(numbers[0]) : null;
+};
+
+// The shortest run of rows that the rest repeat, seen at least twice.
+function cycleOf(changes: number[][]): number[][] | null {
+    for (let length = 1; 2 * length <= changes.length; length++) {
+        if (changes.every((row, i) => row.every((c, k) => c === changes[i % length]![k]))) return changes.slice(0, length);
+    }
+    return null;
 }
 
 const varies = (values: Array<number | null>) => new Set(values).size > 1;
@@ -110,14 +135,16 @@ function stretchesOf(nodes: Node[], lists: SizeList[], sizes: number): Pick<Row,
 }
 
 // The new value for each number in these rows, by where the knitter's is
-// printed. The arguments are setupRowFixes()'s.
-export function writtenRowFixes(context: MatchContext, stamped: Map<number, number>, ours: Set<number>, others: Map<number, number>): Map<number, number> {
+// printed. The arguments are setupRowFixes()'s, and the knitter's gauge over the
+// pattern's.
+export function writtenRowFixes(context: MatchContext, stamped: Map<number, number>, ours: Set<number>, others: Map<number, number>, ratio: { sts: number; rows: number }): Map<number, number> {
     const fixes = new Map<number, number>();
     const { resolved, patternText: text } = context;
     if (!resolved || resolved.totalSizes < FEWEST_SIZES) return fixes;
     const mine = resolved.position - 1;
     const all = fullSizeLists(context).filter(list => list.values.every(v => v !== null));
     const current = (offset: number) => others.get(offset) ?? (ours.has(offset) ? undefined : stamped.get(offset));
+    const latest = (list: SizeList) => others.get(list.own) ?? stamped.get(list.own) ?? printed(list.own);
     const printed = (offset: number) => Number(/^\d+/.exec(text.slice(offset))?.[0]);
 
     const rows = findRows(text).map((found): Row | null => {
@@ -128,8 +155,42 @@ export function writtenRowFixes(context: MatchContext, stamped: Map<number, numb
         if (!read) return null;
         // A number another rule has changed: the row isn't what was counted.
         const isTaken = [...stamped.keys(), ...others.keys()].some(at => at >= start && at < end && (current(at) ?? printed(at)) !== printed(at));
-        return isTaken || read.stretches.some(s => s.sides.some(side => isClaimed(context, side.own))) ? null : { start, end, ...read };
+        return isTaken || read.stretches.some(s => s.sides.some(side => isClaimed(context, side.own))) ? null : { start, end, number: rowNumber(found.heading), ...read };
     });
+
+    // The rows worked after the written ones, and the counts they end with.
+    const carriedOn = (row: Row, last: Row, changes: number[][][], startWas: number[][], startNow: number[]): Map<number, number> => {
+        const none = new Map<number, number>();
+        const from = row.number;
+        const cycle = changes.every(r => r.every(c => !varies(c))) ? cycleOf(changes.map(r => r.map(c => c[0]!))) : null;
+        if (from === null || last.number !== from + changes.length - 1 || !cycle) return none;
+        // What a stretch has gained once row n is worked.
+        const gained = (k: number, n: number) => Array.from({ length: n - from + 1 }, (_, i) => cycle[i % cycle.length]![k]!).reduce((a, b) => a + b, 0);
+        const until = all.find(list => list.start > last.end && list.start - last.end <= CARRIED_ON && ROWS_WORKED.test(text.slice(list.end, list.end + 40)));
+        if (!until || !varies(until.values) || isClaimed(context, until.own) || until.values.some(v => v! < last.number!)) return none;
+        const after = all.filter(list => list.start > until.end && list.start - until.end <= COUNTS_AFTER && isStitchCount(text, list));
+        const ends = startWas.flatMap((was, k) => {
+            if (cycle.every(c => c[k] === 0)) return [];
+            return after.filter(list => list.values.every((v, i) => v === was[i]! + gained(k, until.values[i]!))).map(list => ({ list, k }));
+        });
+        if (!ends.length) return none;
+        const makes = (k: number, n: number) => startNow[k]! + gained(k, n);
+        // Two fronts are one count: they don't outweigh the back.
+        const aims = ends.filter(({ list }, i) => ends.findIndex(other => other.list.values.join() === list.values.join()) === i);
+        const off = (n: number) => aims.reduce((sum, { list, k }) => sum + Math.abs(makes(k, n) - list.values[mine]! * ratio.sts), 0);
+        const aim = until.values[mine]! * ratio.rows;
+        let best = last.number;
+        for (let n = best; n <= 2 * Math.max(aim, until.values[mine]!); n++) {
+            if (off(n) < off(best) || off(n) === off(best) && Math.abs(n - aim) < Math.abs(best - aim)) best = n;
+        }
+        const set = new Map([[until.own, best]]);
+        for (const { list, k } of ends) {
+            // And where the same count is given again further on.
+            for (const again of all) if (again.start >= list.start && again.start - list.end <= NAMED_AGAIN && isStitchCount(text, again)
+                && latest(again) === latest(list) && again.values.every((v, i) => v === list.values[i])) set.set(again.own, makes(k, best));
+        }
+        return set;
+    };
 
     for (let first = 0; first < rows.length; first++) {
         const row = rows[first];
@@ -137,8 +198,7 @@ export function writtenRowFixes(context: MatchContext, stamped: Map<number, numb
         const sides = row.stretches.flatMap(s => s.sides);
         const total = row.stretches[0]!.uses.map((_, i) => row.stretches.reduce((sum, s) => sum + s.uses[i]!, 0));
         const from = all.findLast(list => list.end <= row.start && row.start - list.end <= TOTAL_BEFORE && list.values.every((v, i) => v === total[i]) && isStitchCount(text, list));
-        const newTotal = from && current(from.own);
-        if (!sides.length || newTotal === undefined || newTotal === total[mine]) continue;
+        if (!sides.length || !from || latest(from) === total[mine] && !ours.has(from.own)) continue;
 
         const parts: SplitPart[] = sides.map(side => ({ offset: side.own, value: side.values[mine]!, parts: [side.values.join()], weight: 1, fixed: false }));
         const kept = total[mine]! - parts.reduce((sum, part) => sum + part.value, 0);
@@ -146,38 +206,64 @@ export function writtenRowFixes(context: MatchContext, stamped: Map<number, numb
         // A part whose count is given again further on already has its new one,
         // which can be the printed one if the counts beside it have changed.
         const settled = (list: SizeList) => current(list.own) ?? (all.some(other => other !== list && Math.max(other.start - list.end, list.start - other.end) <= BESIDE
-            && other.start > row.end && isStitchCount(text, other) && (current(other.own) ?? printed(other.own)) !== printed(other.own)) ? printed(list.own) : undefined);
+            && other.start > row.end && isStitchCount(text, other) && latest(other) !== printed(other.own)) ? printed(list.own) : undefined);
         const again = (part: SplitPart) => {
             const side = sides.find(s => s.own === part.offset);
             const news = new Set(all.filter(list => side && list.start > row.end && list.start - row.end <= NAMED_AGAIN && isStitchCount(text, list)
                 && list.values.every((v, i) => v === side.values[i])).flatMap(list => settled(list) ?? []));
             return news.size === 1 ? [...news][0] : undefined;
         };
-        const split = splitHolding(parts, newTotal, again) ?? solveSplit(parts, newTotal);
-        if (!split) continue;
-        for (const side of sides) fixes.set(side.own, split.get(side.own)!);
+        const shareOut = (newTotal: number): { set: Map<number, number>; carried: boolean } | null => {
+            const set = new Map<number, number>();
+            const split = splitHolding(parts, newTotal, again) ?? solveSplit(parts, newTotal);
+            if (!split) return null;
+            for (const side of sides) set.set(side.own, split.get(side.own)!);
 
-        // What each stretch has after a row: in every size as printed, and now.
-        let was = row.stretches.map(s => s.uses.map((u, i) => u + s.change[i]!));
-        let now = row.stretches.map((s, k) => was[k]![mine]! + s.sides.reduce((sum, side) => sum + split.get(side.own)! - side.values[mine]!, 0));
-        for (const next of rows.slice(first + 1)) {
-            // "Row 2: Purl to end" leaves every stretch as it was.
-            const only = next?.stretches.length === 1 ? next.stretches[0]! : null;
-            if (only?.rest && was.length > 1 && !only.sides.length && only.change.every(c => c === 0)) continue;
-            if (!next || next.places || next.stretches.length !== was.length) break;
-            const fits = next.stretches.every((s, k) => {
-                if (s.rest) return s.sides.length === 0 && s.uses.every((u, i) => u <= was[k]![i]!);
-                return s.uses.every((u, i) => u === was[k]![i]) && (now[k] === was[k]![mine] || s.sides.length === 1);
-            });
-            if (!fits) break;
-            const worked = next.stretches.map((s, k) => s.sides.length === 1 ? s.sides[0]!.values[mine]! + now[k]! - was[k]![mine]! : null);
-            if (worked.some(to => to !== null && to < 1)) break;
-            next.stretches.forEach((s, k) => { if (worked[k] !== null) fixes.set(s.sides[0]!.own, worked[k]!); });
-            was = next.stretches.map((s, k) => was[k]!.map((w, i) => w + s.change[i]!));
-            now = next.stretches.map((s, k) => now[k]! + s.change[mine]!);
+            // What each stretch has after a row: in every size as printed, and now.
+            let was = row.stretches.map(s => s.uses.map((u, i) => u + s.change[i]!));
+            let now = row.stretches.map((s, k) => was[k]![mine]! + s.sides.reduce((sum, side) => sum + split.get(side.own)! - side.values[mine]!, 0));
+            const startWas = row.stretches.map(s => s.uses), startNow = [...now].map((n, k) => n - row.stretches[k]!.change[mine]!);
+            const changes = [row.stretches.map(s => s.change)];
+            let last = row;
+            for (const next of rows.slice(first + 1)) {
+                // "Row 2: Purl to end" leaves every stretch as it was.
+                const only = next?.stretches.length === 1 ? next.stretches[0]! : null;
+                if (only?.rest && was.length > 1 && !only.sides.length && only.change.every(c => c === 0)) {
+                    changes.push(was.map(w => w.map(() => 0)));
+                    last = next!;
+                    continue;
+                }
+                if (!next || next.places || next.stretches.length !== was.length) break;
+                const fits = next.stretches.every((s, k) => {
+                    if (s.rest) return s.sides.length === 0 && s.uses.every((u, i) => u <= was[k]![i]!);
+                    return s.uses.every((u, i) => u === was[k]![i]) && (now[k] === was[k]![mine] || s.sides.length === 1);
+                });
+                if (!fits) break;
+                const worked = next.stretches.map((s, k) => s.sides.length === 1 ? s.sides[0]!.values[mine]! + now[k]! - was[k]![mine]! : null);
+                if (worked.some(to => to !== null && to < 1)) break;
+                next.stretches.forEach((s, k) => { if (worked[k] !== null) set.set(s.sides[0]!.own, worked[k]!); });
+                was = next.stretches.map((s, k) => was[k]!.map((w, i) => w + s.change[i]!));
+                now = next.stretches.map((s, k) => now[k]! + s.change[mine]!);
+                changes.push(next.stretches.map(s => s.change));
+                last = next;
+            }
+            const carried = carriedOn(row, last, changes, startWas, startNow);
+            for (const [offset, to] of carried) set.set(offset, to);
+            return { set, carried: carried.size > 0 };
+        };
+        const newTotal = latest(from);
+        let shared = shareOut(newTotal);
+        if (shared?.carried && newTotal % 2 && total.every(t => t % 2 === 0) && !others.has(from.own) && !isClaimed(context, from.own)) {
+            const even = newTotal + (total[mine]! * ratio.sts < newTotal ? -1 : 1);
+            const better = shareOut(even);
+            if (better?.carried) shared = { ...better, set: better.set.set(from.own, even) };
+        } else if (shared?.carried && ours.has(from.own) && !others.has(from.own)) {
+            // Made even in an earlier pass.
+            shared.set.set(from.own, newTotal);
         }
+        for (const [offset, to] of shared?.set ?? []) fixes.set(offset, to);
     }
     // Only what changes.
-    for (const [offset, to] of fixes) if (printed(offset) === to) fixes.delete(offset);
+    for (const [offset, to] of fixes) if (printed(offset) === to && (stamped.get(offset) ?? to) === to) fixes.delete(offset);
     return fixes;
 }

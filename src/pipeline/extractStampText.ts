@@ -380,7 +380,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         for (const offset of carried) fixes.delete(offset);
         const shared = setupRowFixes(matchContext, stamped, setupSet, fixes);
         // And the ones that shape as they go, each from the row before.
-        for (const [offset, to] of writtenRowFixes(matchContext, stamped, setupSet, new Map([...fixes, ...shared]))) shared.set(offset, to);
+        for (const [offset, to] of writtenRowFixes(matchContext, stamped, setupSet, new Map([...fixes, ...shared]), { sts: knitterGaugeSts / Number(patternResults.stitches_per_4in), rows: knitterGaugeRow / Number(patternResults.rows_per_4in) })) shared.set(offset, to);
         for (const [offset, to] of shared) fixes.set(offset, to);
         if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to) || carried.some(offset => !fixes.has(offset)) || [...holding].some(offset => !held.has(offset))) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds, holding, new Set(shared.keys()));
     }

@@ -13,10 +13,10 @@ const ROW_3 = "Row 3: Sl1, k3, M1R, SM, k10 (11, 12, 13), SM, M1L, k34 (36, 38, 
 
 // Each change as "printed>new", in order, with the cast-on stamped as `total`
 // and the knitter's number after some words as another rule's.
-function changes(text: string, total: number, taken: Array<[RegExp, number]> = []) {
+function changes(text: string, total: number, taken: Array<[RegExp, number]> = [], ratio = { sts: 1, rows: 1 }) {
     const context = { patternText: text, slots: findSizeListSlots(text), resolved: resolveSizePosition(text, "L") };
     const at = (words: RegExp) => new RegExp(words.source, "d").exec(text)!.indices![1]![0];
-    const fixes = writtenRowFixes(context, new Map([[at(/Cast on \d+ \(\d+, (\d+)/), total], ...taken.map(([words, to]) => [at(words), to] as [number, number])]), new Set(), new Map());
+    const fixes = writtenRowFixes(context, new Map([[at(/Cast on \d+ \(\d+, (\d+)/), total], ...taken.map(([words, to]) => [at(words), to] as [number, number])]), new Set(), new Map(), ratio);
     return [...fixes].sort(([a], [b]) => a - b).map(([o, to]) => `${/^\d+/.exec(text.slice(o))![0]}>${to}`);
 }
 
@@ -59,4 +59,41 @@ test("a row another rule has changed is left alone", () => {
 
 test("nothing moves until the cast-on does", () => {
     assert.deepEqual(changes(CAST_ON + ROW_1 + ROW_2, 62), []);
+});
+
+// Each front grows by 1 a row from 2, and the back by 2 from the cast-on's.
+const UNTIL = "Continue until 10 (11, 12, 13) rows have been worked, counting from Row 1. ";
+const COUNTS = "You have: left front - 12 (13, 14, 15) sts, back - 50 (54, 58, 62) sts, right front - 12 (13, 14, 15) sts. ";
+const WIDER = { sts: 72 / 62, rows: 1.5 };
+
+test("the rows carried on are as many as make the counts after them", () => {
+    // 1.5 times the rows would be 18, and a back of 76; the gauge asks for 67.
+    // 14 rows make 40 + 28 and 2 + 14.
+    assert.deepEqual(changes(CAST_ON + ROW_1 + ROW_2 + ROW_3 + UNTIL + COUNTS, 72, [], WIDER).slice(9), ["12>14", "14>16", "58>68", "14>16"]);
+});
+
+test("the same count given again follows, and another one doesn't", () => {
+    const text = CAST_ON + ROW_1 + ROW_2 + ROW_3 + UNTIL + COUNTS + "Work the sleeves. Now: sleeves - 40 (42, 44, 46) sts, back - 50 (54, 58, 62) sts. ";
+    assert.deepEqual(changes(text, 72, [], WIDER).slice(9), ["12>14", "14>16", "58>68", "14>16", "58>68"]);
+});
+
+test("counts the rows don't make in every size leave the rows alone", () => {
+    const counts = "You have: back - 50 (54, 58, 63) sts. ";
+    assert.equal(changes(CAST_ON + ROW_1 + ROW_2 + ROW_3 + UNTIL + counts, 72, [], WIDER).length, 9);
+});
+
+test("increases that come every few rows are counted", () => {
+    // The fronts take one more in every other row: 2 + 10 + 5, 2 + 11 + 5, ...
+    const more = (row: string) => row.replace("Sl1, k1, M1R", "Sl1, M1R, k1, M1R");
+    const second = ROW_2.replace("Sl1, p2, M1LP", "Sl1, p3, M1LP"), third = ROW_3.replace("Sl1, k3, M1R", "Sl1, M1R, k4, M1R");
+    const fourth = "Row 4: Sl1, p6, M1LP, SM, p10 (11, 12, 13), SM, M1RP, p36 (38, 40, 42), M1LP, SM, p10 (11, 12, 13), SM, M1RP, p5. ";
+    const text = CAST_ON + more(ROW_1) + second + third + fourth + UNTIL + "You have: left front - 17 (19, 20, 22) sts. ";
+    // 1.16 times 20 is 23.2: 14 rows make 2 + 14 + 7.
+    assert.deepEqual(changes(text, 72, [], WIDER).slice(12), ["12>14", "20>23"]);
+});
+
+test("a cast-on that's even in every size is kept even when the counts need it", () => {
+    const text = CAST_ON + ROW_1 + ROW_2 + ROW_3;
+    assert.equal(changes(text + UNTIL + COUNTS, 71, [], WIDER)[0], "62>72");
+    assert.ok(!changes(text, 71, [], WIDER).some(c => c.startsWith("62>")));
 });
