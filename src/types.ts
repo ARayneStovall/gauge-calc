@@ -80,6 +80,9 @@ export interface WorkingSection extends Optional<Omit<ParsedSection, "shaping_ph
     new_stitch_count?: number | undefined;
     // The new count its shaping starts from.
     new_start_count?: number | undefined;
+    // The counts its shaping reaches between phases, and what each phase adds
+    // to its start. `joined`: that start follows from the section's own.
+    counts_between?: Array<{ was: number; now: number; from: number; added: number; joined: boolean }> | undefined;
     // Its start was worked out with a count before it (the section before, or
     // a list of parts), so it's stamped too. A start rescaled on its own may
     // be made of parts that don't add up to it, like a gusset's picked-up
@@ -101,8 +104,13 @@ export interface SectionCounts {
     stitch_count?: number | undefined;
     new_stitch_count?: number | undefined;
     new_start_count?: number | undefined;
+    // The counts its shaping reaches between phases, and what each phase adds
+    // to its start. `joined`: that start follows from the section's own.
+    counts_between?: Array<{ was: number; now: number; from: number; added: number; joined: boolean }> | undefined;
     start_agrees?: boolean | undefined;
     repeat_multiple?: number | undefined;
+    row_count?: number | undefined;
+    row_repeat_multiple?: number | undefined;
     shaping_phases?: Array<{ start_stitch_count?: number | undefined; stitches_per_event?: number | undefined; event_count?: number | undefined }> | undefined;
 }
 

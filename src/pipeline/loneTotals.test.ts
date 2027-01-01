@@ -199,3 +199,18 @@ test("repeats that add and take away can both have to grow by more than the stit
     // would leave less than none of them.
     assert.deepEqual(shareRepeats(count(2, 1), count(10, -1), 3), [13, 10]);
 });
+
+test("the start can be further back while the sections are on the same count", () => {
+    // total = cast-on + 16 + 8 x times in every size.
+    const text = "COLLAR Cast on 80 (84, 88, 92, 100) sts. YOKE Place a marker for the back, and knit one round. NECK R1: kfb, knit to end. Repeat these rows 2 (2, 3, 3, 4) more times. 112 (116, 128, 132, 148) total stitches.";
+    const sections = (yoke: number) => [{ name: "Collar", stitch_count: 100 }, { name: "Yoke", stitch_count: yoke }, { name: "Neck", stitch_count: 148 }] as WorkingSection[];
+    const same = sections(100);
+    const { result, at } = run(text, same);
+    // 100 sts at 26 for 24 is 108; 108 + 16 + 8 x 5 = 164, nearer 160.3 than 156 is.
+    assert.equal(same[2]!.new_stitch_count, 164);
+    assert.ok(result.placed.some(p => p.offset === at("4) more") && p.to === 5));
+    // Not past a section on another count.
+    const other = sections(90);
+    run(text, other);
+    assert.equal(other[2]!.new_stitch_count, undefined);
+});

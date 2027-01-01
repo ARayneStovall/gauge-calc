@@ -1,8 +1,9 @@
 import { isClaimed, isKnittersSlot, type MatchContext } from "./matchRules.js";
 import type { Gauge, PlacedCount } from "../types.js";
 import type { Range, SectionCounts as Section } from "../types.js";
-import { fitSteps, fixedStitches, nearestSplitTotal, solveSplit, splitHolding, type SplitPart } from "./links.js";
+import { fitSteps, fixedStitches, fullSizeLists, isStitchCount, nearestSplitTotal, solveSplit, splitHolding, type SplitPart } from "./links.js";
 import { rescaleCount } from "./rescale.js";
+import { findListsByLayout, type FoundList, type Item } from "./listFinder.js";
 
 // After a step, many patterns say how a yoke's stitches are split between its
 // parts, and later steps use those parts again:
@@ -154,6 +155,8 @@ export interface Run {
     // stitches another way (see regrouped()), kept for passes that don't
     // have that list, and the total they were for.
     regrouped?: { total: number; ideals: Map<number, number> };
+    // Found by its layout, not its wording (see listFinder.ts).
+    byLayout?: boolean;
 }
 
 // Whether a list has neither a printed total nor a section's count to go
@@ -181,6 +184,24 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
     }
     if (group.length >= 2) groups.push(group);
 
+    // Lists in any other wording (see listFinder.ts), away from those ones.
+    const byLayout = new Map<PartNumber[], FoundList>();
+    if (context.resolved) {
+        const sizes = context.resolved.totalSizes;
+        const items: Item[] = numbers.map(n => {
+            const listed = context.slots.has(n.offset);
+            const values = listed ? sizeValues(context, n.listStart) : Array<number>(sizes).fill(n.value);
+            return { ...n, listed, values: values?.every((v): v is number => v !== null) ? values : null };
+        });
+        const isRead = (item: Item) => groups.some(g => item.offset >= g[0]!.from && item.offset < g.at(-1)!.to);
+        for (const found of findListsByLayout(text, items, isRead)) {
+            const list = found.numbers.map(({ values: _, listed: __, ...n }): PartNumber => ({ ...n, betweenParts: false, from: n.listStart, to: n.listEnd }));
+            groups.push(list);
+            byLayout.set(list, found);
+        }
+        groups.sort((a, b) => a[0]!.from - b[0]!.from);
+    }
+
     const runs: Run[] = [];
     for (const [g, group] of groups.entries()) {
         // A stitch between every two parts, round the yoke: as many as the parts.
@@ -200,7 +221,8 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
         // A printed total just before or after, that the parts add up to, or
         // one worded as a total a sentence or two before (the closest).
         const isCount = (n: typeof numbers[number]) => !inRun.has(n.offset) && n.value === sum && !NOT_A_COUNT.test(text.slice(Math.max(0, n.listStart - 10), n.listStart));
-        const total = numbers.find(n => isCount(n) && (
+        const found = byLayout.get(group);
+        const total = found?.total ?? numbers.find(n => isCount(n) && (
             (n.listEnd <= start && start - n.listEnd <= NEAR && (TOTAL_BEFORE.test(text.slice(Math.max(0, n.listStart - 20), n.listStart)) || TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 30))))
             || (n.listStart >= end && n.listStart - end <= NEAR && (TOTAL_BEFORE.test(text.slice(end, n.listStart)) || TOTAL_AFTER.test(text.slice(n.listEnd, n.listEnd + 30))))))
             ?? numbers.filter(n => isCount(n) && n.listEnd <= start && start - n.listEnd <= FAR && n.listStart >= after && sectionAt(ranges, n.offset) === own
@@ -225,7 +247,7 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
         // (...) m (front)" (a misprint). Its parts would no longer match the
         // ones left out.
         let parts = run;
-        if (!total && section === undefined) {
+        if (!total && section === undefined && !found) {
             const everySize = (n: PartNumber) => !!context.resolved && context.slots.get(n.offset)?.length === context.resolved.totalSizes;
             // A part none of in this size ("0 (0, 2, 2, 4) sts (each
             // shoulder)") stays none: a part can't go below 1 once it moves.
@@ -244,7 +266,7 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
             if (cutShort) continue;
             parts = run.map(n => moves(n) ? n : { ...n, fixed: true });
         }
-        runs.push({ numbers: parts, sum, start, end, total: total && { offset: total.offset, listStart: total.listStart, listEnd: total.listEnd }, section, atShapingStart: !counts(own) && startsShaping, given: new Map() });
+        runs.push({ numbers: parts, sum, start, end, total: total && { offset: total.offset, listStart: total.listStart, listEnd: total.listEnd }, section, atShapingStart: !counts(own) && startsShaping, given: new Map(), byLayout: !!found });
     }
     return runs;
 }
@@ -300,7 +322,10 @@ export function settlePartTotals(context: MatchContext, sections: Section[], ran
         }
         if (!section || run.atShapingStart || shaped(section) || section.new_stitch_count !== undefined) continue;
         const multiple = Number(section.repeat_multiple ?? 1) || 1;
-        const plain = newCount(section, run.sum, pattern, knitter);
+        // A list linked to the one before, part by part, goes on from it.
+        // (One with a printed total is carried by its total: see carriedTotal().)
+        const linked = run.total ? null : linkedTo(context, findPartLists(context, sections, ranges, pattern, knitter, runs.slice(0, runs.indexOf(run))), run, knitter.sts / pattern.sts);
+        const plain = linked?.complete && (linked.total - run.sum) % multiple === 0 ? linked.total : newCount(section, run.sum, pattern, knitter);
         const reachable = fixed || (plain > 0 ? nearestSplitTotal(run.numbers, plain, multiple) : null);
         if (reachable === null || reachable === plain) continue;
         section.new_stitch_count = reachable;
@@ -491,17 +516,158 @@ function grown(before: PartList, run: Run, newTotal: number): ((n: PartNumber) =
     return n => ideals.get(n.offset) ?? n.value;
 }
 
+// Where a list's parts go from the list before: a part with the same stitches
+// in every size hasn't been worked on, so it keeps its new count exactly, and
+// one that has grown or shrunk goes on from its new count there by its change
+// at the new gauge (in twos if it always changes in twos). Rescaling each
+// list on its own gives one back two counts a stitch apart.
+interface Linked { held: Map<number, number>; ideals: Map<number, number>; total: number; complete: boolean }
+
+function linkedTo(context: MatchContext, lists: PartList[], run: Run, ratio: number): Linked | null {
+    const valuesOf = (n: PartNumber) => context.slots.has(n.offset) ? sizeValues(context, n.listStart) : null;
+    const held = new Map<number, number>(), ideals = new Map<number, number>();
+    // The nearest list before with this part as one count, the same throughout.
+    for (const n of run.numbers) {
+        if (n.fixed || n.parts.length !== 1) continue;
+        const now = valuesOf(n);
+        if (!now || now.some(v => v === null)) continue;
+        for (const list of [...lists].reverse()) {
+            if (list.end > run.start) continue;
+            const before = list.numbers.filter(b => !b.fixed && b.parts.length === 1 && b.parts[0] === n.parts[0]);
+            if (!before.length) continue;
+            // In as many pieces: two halves of a back aren't one back.
+            const pieces = (numbers: PartNumber[]) => numbers.reduce((sum, b) => sum + b.weight, 0);
+            if (pieces(before) !== pieces(run.numbers.filter(b => !b.fixed && b.parts.length === 1 && b.parts[0] === n.parts[0]))) break;
+            if (new Set(before.map(b => b.value)).size !== 1) break;
+            const then = valuesOf(before[0]!);
+            if (!then || then.some(v => v === null)) break;
+            const changes = now.map((v, i) => v! - then[i]!);
+            const to = list.newValues.get(before[0]!.offset)!;
+            const step = changes.every(c => c % 2 === 0) ? 2 : 1;
+            const change = step * Math.round((n.value - before[0]!.value) * ratio / step);
+            if (changes.every(c => c === 0)) held.set(n.offset, to);
+            ideals.set(n.offset, to + change);
+            break;
+        }
+    }
+    if (!ideals.size) return null;
+    // A part the same as one of those in every size goes with it.
+    for (const n of run.numbers) {
+        if (n.fixed || n.weight !== 1 || ideals.has(n.offset)) continue;
+        const now = valuesOf(n);
+        const twin = now && run.numbers.find(b => b !== n && b.weight === 1 && ideals.has(b.offset) && valuesOf(b)?.every((v, i) => v !== null && v === now[i]));
+        if (twin) ideals.set(n.offset, ideals.get(twin.offset)!);
+    }
+    const moving = run.numbers.filter(n => !n.fixed);
+    const valueOf = (n: PartNumber) => n.fixed ? n.value : ideals.get(n.offset) ?? Math.round(n.value * ratio);
+    return { held, ideals, total: run.numbers.reduce((sum, n) => sum + n.weight * valueOf(n), 0), complete: moving.every(n => ideals.has(n.offset)) };
+}
+
+// The count its section's shaping reaches part way through, for a list with that
+// printed total: "until you have 288 (308, 328) sts [60 (65, 69) for each
+// sleeve ...]", before the body alone is increased. From the list on the count
+// those increases start from, where there is one, as it was stamped.
+function countBetween(context: MatchContext, run: Run, lists: PartList[], sections: Section[], ranges: Map<number, Range>): number | undefined {
+    const between = run.total && sections[sectionAt(ranges, run.total.offset) ?? -1]?.counts_between?.find(count => count.was === run.sum);
+    if (!between) return undefined;
+    const before = lists.findLast(list => list.total === between.from && list.end <= run.start);
+    const reached = before ? before.newTotal + between.added : between.joined ? between.now : undefined;
+    return reached && canSplitTo(run, reached) ? reached : undefined;
+}
+
+// Rounds worked up to a count: "until 56 (64, 72) rounds have been completed".
+const ROWS_AFTER = /^[\s)\]]*(?:rows?|rounds?|rnds?)\b/i;
+
+// The total of a list with none printed, where the pattern's own numbers say
+// how it's built: in every size the parts add up to a count before them and the
+// same number of stitches for each round worked ("CO 80 (80, 96) ... until 56
+// (64, 72) rounds"). Scaled on its own, it isn't what those rounds make.
+// Undefined where nothing says so; null where it's built so, but the count or
+// the rounds aren't known at the new gauge, so the total isn't either.
+function builtTotal(context: MatchContext, run: Run, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge): number | null | undefined {
+    const values = runSizeSums(context, run);
+    if (!values || new Set(values).size < 3) return undefined;
+    const before = fullSizeLists(context).filter(list => list.end <= run.start);
+    const own = (list: typeof before[number]) => list.values[context.resolved!.position - 1]!;
+    const rounds = before.filter(list => ROWS_AFTER.test(context.patternText.slice(list.end, list.end + 20)));
+    const totals = new Set<number | null>();
+    for (const start of before.filter(list => isStitchCount(context.patternText, list))) {
+        for (const times of rounds.filter(list => list.start > start.end)) {
+            const fit = fitSteps({ values }, start, times);
+            if (!fit || fit.fixed !== 0) continue;
+            const from = sections.find(s => Number(s.stitch_count) === own(start));
+            const worked = sections[sectionAt(ranges, times.own) ?? -1];
+            const isKnown = from && worked && Number(worked.row_count) === own(times) && pattern.rows > 0 && knitter.rows > 0;
+            totals.add(isKnown ? newCount(from, own(start), pattern, knitter)
+                + fit.perTime * rescaleCount(pattern.rows, knitter.rows, own(times), Number(worked.row_repeat_multiple ?? 1) || 1, worked.name ?? "", "rows") : null);
+        }
+    }
+    return totals.size === 0 ? undefined : totals.size === 1 ? [...totals][0] : null;
+}
+
+// Parts that are all the same number of stitches over their stitch pattern's
+// repeat in every size ("78 (86, 98)" in a rib of 4) stay so.
+function splitInRepeats(context: MatchContext, run: Run, total: number, multiple: number): Map<number, number> | null {
+    const isKept = (n: PartNumber) => n.fixed || sizeValues(context, n.listStart)?.every(v => v !== null && v % multiple === n.value % multiple);
+    if (!(multiple > 1) || !run.numbers.every(isKept)) return null;
+    const over = run.numbers.reduce((sum, n) => sum + n.weight * (n.fixed ? n.value : n.value % multiple), 0);
+    if ((total - over) % multiple !== 0) return null;
+    const split = solveSplit(run.numbers.filter(n => !n.fixed).map(n => ({ ...n, value: Math.floor(n.value / multiple) })), (total - over) / multiple);
+    return split && new Map(run.numbers.map(n => [n.offset, n.fixed ? n.value : split.get(n.offset)! * multiple + n.value % multiple]));
+}
+
+// The parts of a list with no total to add up to, each on its own: a part that
+// hasn't changed keeps its count, one that has goes on from it, and the rest
+// follow the gauge. A part that's even in every size, or odd in every size, is
+// worked two stitches at a time (one at each edge), so it stays so.
+function splitFreely(context: MatchContext, run: Run, linked: Linked | null, keeps: (n: PartNumber) => number | undefined, ratio: number): Map<number, number> {
+    const split = new Map(run.numbers.map((n): [number, number] => {
+        const kept = n.fixed ? n.value : keeps(n);
+        if (kept !== undefined) return [n.offset, kept];
+        const ideal = linked?.ideals.get(n.offset) ?? n.value * ratio;
+        const inTwos = sizeValues(context, n.listStart)?.every(v => v !== null && (v - n.value) % 2 === 0);
+        const step = inTwos ? 2 : 1;
+        return [n.offset, Math.max(1, n.value + step * Math.round((ideal - n.value) / step))];
+    }));
+    // Two halves that make another part in every size, as two fronts make the
+    // back, still do.
+    const moving = run.numbers.filter(n => !n.fixed && n.weight === 1 && n.parts.length === 1);
+    for (const whole of moving) {
+        const wholes = sizeValues(context, whole.listStart);
+        const halves = moving.filter(n => n !== whole && n.parts[0] !== whole.parts[0] && sizeValues(context, n.listStart)?.every((v, i) => v !== null && 2 * v === wholes?.[i]));
+        const to = split.get(whole.offset)! / 2;
+        if (halves.length === 2 && halves[0]!.parts[0] === halves[1]!.parts[0] && Number.isInteger(to) && halves.every(n => keeps(n) === undefined)) for (const n of halves) split.set(n.offset, to);
+    }
+    return split;
+}
+
 export function findPartLists(context: MatchContext, sections: Section[], ranges: Map<number, Range>, pattern: Gauge, knitter: Gauge, runs?: Run[]): PartList[] {
     const lists: PartList[] = [];
     const all = runs ?? findRuns(context, sections, ranges);
     all.forEach((run, i) => { if (run.previous === undefined) run.previous = all[i - 1] ?? null; });
     for (const run of all) {
         const { numbers, sum, start, end, total } = run;
-        const newTotal = stepFixOf(context, run) || (run.atShapingStart
+        const linked = linkedTo(context, lists, run, knitter.sts / pattern.sts);
+        const given = givenTo(run);
+        const keeps = (n: PartNumber) => given(n) ?? linked?.held.get(n.offset);
+        // With no total of its own to agree with, a list whose unchanged parts
+        // keep their counts takes the nearest total that leaves room for them.
+        const free = run.section === undefined && !total;
+        const own = () => {
+            const plain = ownTotal(run, pattern, knitter) + shiftAt(context, start);
+            const aims = free && linked?.held.size ? [0, 1, -1, 2, -2].map(off => plain + off) : [];
+            return aims.find(aim => splitHolding(numbers, aim, keeps)) ?? nearestSplitTotal(numbers, plain);
+        };
+        const built = free ? builtTotal(context, run, sections, ranges, pattern, knitter) : undefined;
+        if (built === null) continue;
+        const carriedOn = free ? carriedTotal(context, run, lists, sections, ranges) : null;
+        const freely = free && run.byLayout && built === undefined && carriedOn === null && !stepFixOf(context, run)
+            ? splitFreely(context, run, linked, keeps, knitter.sts / pattern.sts) : null;
+        const newTotal = freely ? numbers.reduce((sum, n) => sum + n.weight * freely.get(n.offset)!, 0) : stepFixOf(context, run) || (run.atShapingStart
             ? newStart(sections[run.section!]!, sum, pattern, knitter)
             : run.section !== undefined
             ? newCount(sections[run.section]!, sum, pattern, knitter)
-            : carriedTotal(context, run, lists, sections, ranges) ?? nearestSplitTotal(run.numbers, ownTotal(run, pattern, knitter) + shiftAt(context, start)));
+            : carriedTotal(context, run, lists, sections, ranges) ?? countBetween(context, run, lists, sections, ranges) ?? built ?? (free && linked?.complete ? linked.total : undefined) ?? own());
         if (!newTotal || !(newTotal > 0)) continue;
         const key = [...new Set(numbers.flatMap(n => n.parts))].sort().join("+");
 
@@ -512,13 +678,15 @@ export function findPartLists(context: MatchContext, sections: Section[], ranges
         const carried = before && before.total !== sum && numbers.every(n => earlier(n))
             ? (n: PartNumber) => before.newValues.get(earlier(n)!.offset)! + (n.value - earlier(n)!.value) * (newTotal - before.newTotal) / (sum - before.total)
             : (before && grown(before, run, newTotal)) ?? regrouped(lists, run, newTotal);
-        let newValues = (carried && solveSplit(numbers, newTotal, carried)) ?? solveSplit(numbers, newTotal);
+        const multiple = Number(sections[sectionAt(ranges, start) ?? -1]?.repeat_multiple ?? 1) || 1;
+        let newValues = freely ?? (built ? splitInRepeats(context, run, newTotal, multiple) : null)
+            ?? (free && linked?.complete ? solveSplit(numbers, newTotal, n => linked.ideals.get(n.offset) ?? n.value) : null)
+            ?? (carried && solveSplit(numbers, newTotal, carried)) ?? solveSplit(numbers, newTotal);
         // A part a later section was given before the shaping moved the total
         // keeps that count, and the others take the change, so the list and
         // that section agree. Parts that were equal stay equal if they can,
         // or come within a stitch or two.
-        const keeps = givenTo(run);
-        if (numbers.some(n => keeps(n) !== undefined && newValues?.get(n.offset) !== keeps(n))) newValues = splitHolding(numbers, newTotal, keeps);
+        if (numbers.some(n => keeps(n) !== undefined && newValues?.get(n.offset) !== keeps(n))) newValues = splitHolding(numbers, newTotal, keeps) ?? splitHolding(numbers, newTotal, given);
         if (!newValues) continue;
         lists.push({
             numbers, total: sum, newTotal, start: total ? Math.min(start, total.listStart) : start, end: total ? Math.max(end, total.listEnd) : end,
@@ -551,7 +719,11 @@ function findMentions(context: MatchContext, lists: PartList[], taken: Set<numbe
             // Not past a full stop: "bind off 70 sts. Sleeves:" is the body's.
             const named = new RegExp(String.raw`^\s*(?:held\s+)?(?:sts?|stitches)?\s*(?:of\s+(?:one|each)\s+)?(?:held\s+|remaining\s+|right\s+|left\s+)?${part}s?\s+(?:sts?\b|stitches)|^\s*(?:sts?|stitches)\s+(?:of\s+(?:one|each)\s+)?${part}`, "i").test(after);
             const held = part === "sleeve" && /^\s*(?:sts?|stitches)\s+(?:on|onto)\s+(?:hold|a?\s*(?:stitch\s+)?holder|waste)/i.test(after);
-            if (!named && !held) continue;
+            // Or the same size list as a part's, all through.
+            const list1 = context.slots.has(n.offset) ? sizeValues(context, n.listStart) : null;
+            const part1 = context.slots.has(same[0]!.offset) ? sizeValues(context, same[0]!.listStart) : null;
+            const sameList = !!list1 && !!part1 && new Set(list1).size >= 3 && list1.every((v, k) => v !== null && v === part1[k]) && !/^\s*(?:more\s+)?(?:times|rows|rounds|rnds|cm|inch)/i.test(after);
+            if (!named && !held && !sameList) continue;
             const to = list.newValues.get(same[0]!.offset)!;
             // A section given the part's count before the shaping moved the
             // total: the stitches it's worked on are as that section has them.

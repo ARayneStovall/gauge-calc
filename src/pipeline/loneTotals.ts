@@ -138,8 +138,13 @@ export function alignLoneTotals(context: MatchContext, sections: WorkingSection[
         if (!totalList || !isBuilt(text, range.start, totalList.start)) return;
 
         // A start can be in the section before (a cast-on of its own), unless
-        // this one opens by casting on; the repeats are in this one.
-        const previous = ranges.get(index - 1);
+        // this one opens by casting on; the repeats are in this one. Or before
+        // that, while the sections are on the same count: a collar's cast-on,
+        // then a round that only places markers.
+        let first = index - 1;
+        while (first > 0 && Number(sections[first]!.stitch_count) > 1 && Number(sections[first - 1]!.stitch_count) === Number(sections[first]!.stitch_count)
+            && (ranges.get(first - 1)?.start ?? -1) >= 0 && !sections[first]!.shaping_phases?.length) first--;
+        const previous = ranges.get(first);
         const castOn = OWN_CAST_ON.exec(text.slice(range.start, Math.min(totalList.start, range.start + OPENING)));
         const from = castOn ? range.start + castOn.index : previous && previous.start >= 0 && previous.start < range.start ? previous.start : range.start;
         const before = lists.filter(list => list.start >= from && list.end <= totalList.start && !sameValues(list, totalList));
