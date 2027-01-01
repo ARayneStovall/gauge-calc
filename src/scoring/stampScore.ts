@@ -2,6 +2,7 @@
 // person has checked for one pattern, size and gauge. Used by npm run score.
 
 import { allNumbers, numberAt, readNumber } from "../rules/numberWords.js";
+import type { Verdict } from "./sumCheck.js";
 
 interface KeyEntry {
     page: number;
@@ -50,12 +51,18 @@ export interface StampScore {
     // Approved numbers and notes, and how each came out.
     expected: number;
     right: number;
+    // Not what the key says, but it fits the pattern's own sums. Accepted, and
+    // listed for someone to check: it may be the key that's wrong.
+    fits: number;
     wrong: number;
     missing: number;
     // Changes the key doesn't have, so the pattern's number should have stayed.
     extra: number;
     mistakes: string[];
 }
+
+// What the sums say about the number at an offset, given what's stamped at each.
+export type SumCheck = (offset: number, newValue: (offset: number) => number | undefined) => Verdict;
 
 // The key's entries that don't point at their number any more, which happens if
 // text extraction changes. Scoring with them would blame the stamps.
@@ -65,9 +72,10 @@ export function staleEntries(key: StampKey, patternText: string): (KeyStamp | Ke
 
 // A number stamped with its own value looks the same as one left alone, so
 // neither counts as a change. An approved number that should stay is still a
-// check, whichever way it comes out.
-export function scoreStamps(key: StampKey, stamped: Stamped): StampScore {
-    const score: StampScore = { expected: 0, right: 0, wrong: 0, missing: 0, extra: 0, mistakes: [] };
+// check, whichever way it comes out. `check` says what the pattern's sums make
+// of a stamp; without it, anything that isn't what the key says is wrong.
+export function scoreStamps(key: StampKey, stamped: Stamped, check?: SumCheck): StampScore {
+    const score: StampScore = { expected: 0, right: 0, fits: 0, wrong: 0, missing: 0, extra: 0, mistakes: [] };
     const drawn = new Map(stamped.stamps.map(s => [s.numberOffset, s]));
     const keyed = new Map(key.stamps.map(s => [s.offset, s]));
 
@@ -81,8 +89,14 @@ export function scoreStamps(key: StampKey, stamped: Stamped): StampScore {
             score.missing++;
             score.mistakes.push(`missing: page ${page}, ${from} should be ${to} ("${near}")`);
         } else {
+            const verdict = check?.(offset, at => drawn.get(at)?.rescaledNumber);
+            if (verdict === "fits") {
+                score.fits++;
+                score.mistakes.push(`fits the sums: page ${page}, ${from}, key says ${to}, got ${got} ("${near}")`);
+                continue;
+            }
             score.wrong++;
-            score.mistakes.push(`wrong: page ${page}, ${from} should be ${to}, got ${got} ("${near}")`);
+            score.mistakes.push(`wrong: page ${page}, ${from} should be ${to}, got ${got}${verdict === "breaks" ? ", and a sum it's in doesn't add up" : ""} ("${near}")`);
         }
     }
     const extras = stamped.stamps.filter(s => !keyed.has(s.numberOffset) && s.rescaledNumber !== readNumber(s.originalNumber));
@@ -234,7 +248,7 @@ export const shortError = (err: any): string => `${err?.status ? `${err.status} 
 
 // Scores each parse, keeping its run number. One that failed, or that can't be
 // stamped, is recorded and the rest carry on.
-export async function scoreStampRuns(key: StampKey, runs: { run: number; parse?: any; error?: string }[], stamp: (parse: any) => Promise<Stamped>): Promise<StampRun[]> {
+export async function scoreStampRuns(key: StampKey, runs: { run: number; parse?: any; error?: string }[], stamp: (parse: any) => Promise<Stamped>, checkFor?: (parse: any) => SumCheck): Promise<StampRun[]> {
     const results: StampRun[] = [];
     for (const { run, parse, error } of runs) {
         if (error !== undefined) {
@@ -242,7 +256,7 @@ export async function scoreStampRuns(key: StampKey, runs: { run: number; parse?:
             continue;
         }
         try {
-            results.push({ run, score: scoreStamps(key, await stamp(parse)) });
+            results.push({ run, score: scoreStamps(key, await stamp(parse), checkFor?.(parse)) });
         } catch (err) {
             results.push({ run, error: shortError(err) });
         }
@@ -277,8 +291,8 @@ export function parseStampKey(json: string): StampKey {
 }
 
 export function addStampScores(scores: StampScore[]): Omit<StampScore, "mistakes"> {
-    const sum = (field: "expected" | "right" | "wrong" | "missing" | "extra") => scores.reduce((total, s) => total + s[field], 0);
-    return { expected: sum("expected"), right: sum("right"), wrong: sum("wrong"), missing: sum("missing"), extra: sum("extra") };
+    const sum = (field: "expected" | "right" | "fits" | "wrong" | "missing" | "extra") => scores.reduce((total, s) => total + s[field], 0);
+    return { expected: sum("expected"), right: sum("right"), fits: sum("fits"), wrong: sum("wrong"), missing: sum("missing"), extra: sum("extra") };
 }
 
 // A change that shouldn't be there costs a point. With nothing to check there's
@@ -311,6 +325,7 @@ export function formatStampReport(results: StampResult[]): string[] {
     ];
     const lines = [
         `Stamps right:          ${stampPercent(overall)}   (numbers and notes on the PDF, ${overall.right} of ${overall.expected})`,
+        ...(overall.fits ? [`With sums that fit:    ${stampPercent({ ...overall, right: overall.right + overall.fits })}   (${overall.fits} more differ from the key but fit the pattern's own sums)`] : []),
         `Wrong: ${overall.wrong}, missing: ${overall.missing}, extra: ${overall.extra}`,
         ...(unscored.length ? [`NOT SCORED: ${unscored.join(", ")}`] : []),
         "",

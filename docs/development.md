@@ -47,6 +47,7 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 
 **`src/scoring/`: measuring accuracy**
 - `stampScore.ts`: compares what was stamped with a checked stamp key, for `npm run score`.
+- `sumCheck.ts`: says whether a stamp that differs from its key still fits sums the pattern prints, so the key isn't the only judge.
 - `savedParses.ts`: finds the parses saved in a `scoreRuns/` or `testRuns/` folder, by pattern and size.
 
 **Elsewhere**
@@ -171,7 +172,7 @@ Each parse is scored on a list of checks, one point each: the three gauge fields
 
 Live runs save each parse to `scoreRuns/<date>-<run number>/` (gitignored) with `score.txt`, `mistakes.txt` (every wrong answer, by file) and `report.json`. `--from` also accepts a `testRuns/` folder, skipping any file that was parsed at a different size than the answer key's, and writes `rescore-score.txt` and `rescore-mistakes.txt` beside the parses.
 
-**Stamps.** A parse can score well and still leave numbers unstamped, so the report also has a separate "Stamps right" figure for what ends up on the PDF. It stamps each pattern that has a key in `evalData/stamps/` at the key's size and gauge, then compares every changed number and note: right, wrong, missing, or extra (changed when it should have stayed; costs a point). If the key's size isn't the answer key's, live runs make extra parses at that size. The stamp figure isn't part of overall accuracy, so older scores stay comparable.
+**Stamps.** A parse can score well and still leave numbers unstamped, so the report also has a separate "Stamps right" figure for what ends up on the PDF. It stamps each pattern that has a key in `evalData/stamps/` at the key's size and gauge, then compares every changed number and note: right, wrong, missing, or extra (changed when it should have stayed; costs a point). A number that differs from the key but fits the pattern's own sums is counted separately and listed, not called wrong. If the key's size isn't the answer key's, live runs make extra parses at that size. The stamp figure isn't part of overall accuracy, so older scores stay comparable.
 
 To make a key, draft it from a saved parse and check it by hand:
 
