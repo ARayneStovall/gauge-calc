@@ -31,6 +31,8 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `matchRules.ts`: which places a number appears in the text count as a match (whole numbers, size-list slots, repeat sentences for shaping).
 - `resolveSize.ts`: finds the pattern's size list and where the knitter's size sits in it.
 - `rowRepeats.ts`: checks a stitch pattern's row repeat against what the pattern prints, and has a repeat count follow its total ("nineteen more times (20 rows total)") where the rows it repeats are written out and are plain knits and purls. Flat knitting keeps to the same side, and later mentions of the total follow. Where the repeat can't change, the total stays as printed, including where it's given as a row count earlier in the section.
+- `setupRows.ts`: a row that places markers, spelled out between them: shares a changed total between its sides.
+- `writtenRows.ts`: the same for rows with increases and slipped stitches, carried on through the rows written out after it. Reads them with `src/sim/`.
 - `relations.ts`: finds the size lists that are tied to each other in every size (a fixed distance apart, or one is another plus a multiple of a third), and checks which still hold after stamping. Used by `relationSolver.ts` and `scripts/score_relations.mjs`.
 - `numberWords.ts`: reads and writes numbers spelled as words ("nineteen").
 - `partCounts.ts`: lists of how a total is split between parts ("Back: 102 sts, Sleeves: 68 sts each"), split again from the new total so they still add up.

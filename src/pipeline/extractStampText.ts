@@ -20,6 +20,7 @@ import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import { settleLinks, settleSplits } from "../rules/links.js";
 import { settleTotalledRepeats } from "../rules/rowRepeats.js";
 import { setupRowFixes } from "../rules/setupRows.js";
+import { writtenRowFixes } from "../rules/writtenRows.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
 export { describeResults } from "./results.js";
@@ -378,6 +379,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const carried = [...setupSet].filter(offset => fixes.get(offset) === stepFixes.get(offset));
         for (const offset of carried) fixes.delete(offset);
         const shared = setupRowFixes(matchContext, stamped, setupSet, fixes);
+        // And the ones that shape as they go, each from the row before.
+        for (const [offset, to] of writtenRowFixes(matchContext, stamped, setupSet, new Map([...fixes, ...shared]))) shared.set(offset, to);
         for (const [offset, to] of shared) fixes.set(offset, to);
         if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to) || carried.some(offset => !fixes.has(offset)) || [...holding].some(offset => !held.has(offset))) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds, holding, new Set(shared.keys()));
     }
