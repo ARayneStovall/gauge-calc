@@ -136,8 +136,8 @@ function stretchesOf(nodes: Node[], lists: SizeList[], sizes: number): Pick<Row,
 
 // The new value for each number in these rows, by where the knitter's is
 // printed. The arguments are setupRowFixes()'s, and the knitter's gauge over the
-// pattern's.
-export function writtenRowFixes(context: MatchContext, stamped: Map<number, number>, ours: Set<number>, others: Map<number, number>, ratio: { sts: number; rows: number }): Map<number, number> {
+// pattern's. `settled` gets every number worked out, also those that stay the same.
+export function writtenRowFixes(context: MatchContext, stamped: Map<number, number>, ours: Set<number>, others: Map<number, number>, ratio: { sts: number; rows: number }, settled?: Set<number>): Map<number, number> {
     const fixes = new Map<number, number>();
     const { resolved, patternText: text } = context;
     if (!resolved || resolved.totalSizes < FEWEST_SIZES) return fixes;
@@ -263,6 +263,7 @@ export function writtenRowFixes(context: MatchContext, stamped: Map<number, numb
         }
         for (const [offset, to] of shared?.set ?? []) fixes.set(offset, to);
     }
+    for (const offset of fixes.keys()) settled?.add(offset);
     // Only what changes.
     for (const [offset, to] of fixes) if (printed(offset) === to && (stamped.get(offset) ?? to) === to) fixes.delete(offset);
     return fixes;

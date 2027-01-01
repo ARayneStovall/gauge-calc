@@ -34,6 +34,7 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `setupRows.ts`: a row that places markers, spelled out between them: shares a changed total between its sides.
 - `writtenRows.ts`: the same for rows with increases and slipped stitches, carried on through the rows written out after it, and "until 16 (18, 20) rows have been worked" set so they make the counts given next. Reads them with `src/sim/`.
 - `rowsBetweenLists.ts`: rows worked between two lists of the same parts, where parts grow with every row or every so many, set so they make the second list.
+- `plainRows.ts`: a note to work more rows with no increases, where sections whose rows follow their stitch counts come out half an inch or more too short.
 - `saidIncreases.ts`: rounds that say what they add ("4 sts increased", "until 12 rounds have been worked") between two part lists, set so they make the second from the first.
 - `underarmTotals.ts`: an underarm cast-on for both arms, chosen with the body and sleeve totals it makes from the part list before it. For the splits `underarm.ts` can't read.
 - `relations.ts`: finds the size lists that are tied to each other in every size (a fixed distance apart, or one is another plus a multiple of a third), and checks which still hold after stamping. Used by `relationSolver.ts` and `scripts/score_relations.mjs`.

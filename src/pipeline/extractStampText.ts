@@ -20,6 +20,7 @@ import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import { settleLinks, settleSplits } from "../rules/links.js";
 import { settleTotalledRepeats } from "../rules/rowRepeats.js";
 import { setupRowFixes } from "../rules/setupRows.js";
+import { plainRowsNotes } from "../rules/plainRows.js";
 import { rowsBetweenFixes } from "../rules/rowsBetweenLists.js";
 import { saidIncreaseFixes } from "../rules/saidIncreases.js";
 import { underarmTotalFixes } from "../rules/underarmTotals.js";
@@ -384,7 +385,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const shared = setupRowFixes(matchContext, stamped, setupSet, fixes);
         // And the ones that shape as they go, each from the row before.
         const ratio = { sts: knitterGaugeSts / Number(patternResults.stitches_per_4in), rows: knitterGaugeRow / Number(patternResults.rows_per_4in) };
-        for (const [offset, to] of writtenRowFixes(matchContext, stamped, setupSet, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
+        const workedOut = new Set<number>();
+        for (const [offset, to] of writtenRowFixes(matchContext, stamped, setupSet, new Map([...fixes, ...shared]), ratio, workedOut)) shared.set(offset, to);
         // Rows that take the parts they left to the next list of them.
         for (const [offset, to] of rowsBetweenFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
         // Rounds that say what they add, from the counts those left.
@@ -392,7 +394,10 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         // The body and sleeves, from the parts as those left them.
         for (const [offset, to] of underarmTotalFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
         for (const [offset, to] of shared) fixes.set(offset, to);
-        if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to) || carried.some(offset => !fixes.has(offset)) || [...holding].some(offset => !held.has(offset))) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds, holding, new Set(shared.keys()));
+        // Notes are drawn with the numbers, so a new one takes another pass.
+        rounds.notes.push(...plainRowsNotes(matchContext, aligned.partRuns, new Map([...stamped, ...fixes]), workedOut, ratio, knitterGaugeRow));
+        const isNoted = rounds.notes.length === (workedRounds?.notes.length ?? 0) && rounds.notes.every((note, i) => note.offset === workedRounds!.notes[i]!.offset && note.text === workedRounds!.notes[i]!.text);
+        if (!isNoted || [...fixes].some(([offset, to]) => stepFixes.get(offset) !== to) || carried.some(offset => !fixes.has(offset)) || [...holding].some(offset => !held.has(offset))) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds, holding, new Set(shared.keys()));
     }
     const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
     if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, patternResults, true, stepFixes, MOST_STEP_PASSES, workedRounds, held, setupSet);
