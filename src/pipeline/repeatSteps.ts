@@ -119,6 +119,10 @@ export function settleSaidTotals(totals: SaidTotal[], stamped: Map<number, numbe
 // than the total before them, with only shaping or a cast-on between
 // ("There are now a total of 408 sts", 12 more than the 396 before it). And
 // what's left after a stated change, from the nearest count that many more.
+//
+// A passage printed again, as for a second front, with the same repeats and
+// total in every size, is a step from the same count as the first one, however
+// far back that is.
 export function findRepeatSteps(context: MatchContext, ranges: SectionRanges, skipSections: Set<number> = new Set()): StepsLink[] {
     const text = context.patternText;
     const lists = fullSizeLists(context);
@@ -142,6 +146,11 @@ export function findRepeatSteps(context: MatchContext, ranges: SectionRanges, sk
         const k = [...ks][0]!;
         if (ks.size === 1 && k !== 0 && Math.abs(k) <= MOST_FIXED && differences.length >= FEWEST_SIZES) add(before, null, total, { perTime: 0, fixed: k });
     });
+    const linked: Array<{ start: SizeList; repeats: SizeList; total: SizeList }> = [];
+    const link = (start: SizeList, repeats: SizeList, total: SizeList, relation: Fit) => {
+        add(start, repeats, total, relation);
+        linked.push({ start, repeats, total });
+    };
     lists.forEach((repeats, i) => {
         if (!isRepeats(repeats) || new Set(repeats.values).size < 2) return;
         const repeated = text.slice(Math.max(0, repeats.start - REPEATED_ROWS), repeats.start);
@@ -155,7 +164,14 @@ export function findRepeatSteps(context: MatchContext, ranges: SectionRanges, sk
         for (const total of totals) {
             const found = starts.map(start => ({ start, relation: sameValues(start, total) ? null : fit(start, repeats, total) })).find(({ relation }) => relation);
             if (!found) continue;
-            add(found.start, repeats, total, found.relation!);
+            link(found.start, repeats, total, found.relation!);
+            return;
+        }
+        for (const total of totals) {
+            const first = linked.find(step => sameValues(step.repeats, repeats) && sameValues(step.total, total));
+            const relation = first && fit(first.start, repeats, total);
+            if (!relation) continue;
+            link(first.start, repeats, total, relation);
             return;
         }
     });
