@@ -269,3 +269,31 @@ test("rows said after a repeat count change with it or not at all", () => {
     assert.deepEqual([...settle([[offset, 29]]).held], [offset]);
     assert.equal(settle([]).held.size + settle([]).fixes.size, 0);
 });
+
+test("row totals follow the repeats, and a running one adds to the one before", () => {
+    // Made-up wording and numbers.
+    const text = "Sizes: 1 (2, 3, 4). Work Rows 1-4 a total of 7 (8, 9, 11) times, for a total of 14 (16, 18, 22) rows with yoke increases. "
+        + "Work the round 1 (2, 4, 5) times. A total of 16 (19, 23, 28) rows/rounds of yoke increases are done. "
+        + "Work the round 3 (5, 6, 8) times. A total of 19 (24, 29, 36) rows/rounds of yoke increases are done.";
+    const context = buildMatchContext(text, "3");
+    const totals = findSaidTotals(context, new Map());
+    assert.deepEqual(totals.map(t => [t.value, t.perTime, t.fixed, t.after !== undefined]), [[18, 2, 0, false], [23, 1, 1, true], [29, 1, 0, true]]);
+    // 11, 6 and 8 repeats: 22, then 22 + 6 + 1, then 8 more.
+    const stamped = new Map(totals.map((t, i) => [t.times[0]!, [11, 6, 8][i]!]));
+    assert.deepEqual(totals.map(t => settleSaidTotals(totals, stamped, new Map()).get(t.offset)), [22, 29, 37]);
+    // With the first repeats not stamped, neither it nor what adds to it.
+    stamped.delete(totals[0]!.times[0]!);
+    assert.equal(settleSaidTotals(totals, stamped, new Map()).size, 0);
+    // Even where something else put a number on the first total.
+    stamped.set(totals[0]!.offset, 20);
+    assert.equal(settleSaidTotals(totals, stamped, new Map()).size, 0);
+});
+
+test("a row total of something else isn't added to the one before", () => {
+    // Made-up wording and numbers. The second fits both as 4 rows a repeat
+    // and as the first total plus 2 rows a repeat.
+    const text = "Sizes: 1 (2, 3, 4). Work a few rows, for a total of 10 (12, 14, 16) rows with yoke increases. "
+        + "Work the round 5 (6, 7, 8) times. A total of 20 (24, 28, 32) rows with yoke decreases are done.";
+    const totals = findSaidTotals(buildMatchContext(text, "3"), new Map());
+    assert.deepEqual(totals.map(t => [t.value, t.perTime, t.fixed, t.after]), [[28, 4, 0, undefined]]);
+});
