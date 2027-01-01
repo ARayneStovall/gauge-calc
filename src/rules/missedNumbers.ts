@@ -373,8 +373,8 @@ function staysTheSame(original: string, kind: MissedKind, pattern: Gauge, knitte
 // has to add or take off, so one that differs by size is worth checking even
 // where scaling it alone would give the same number.
 const REPEATS_SHAPING_REGEX = /\b(?:m1\w*|make\s+one|inc(?:r(?:eas\w*)?)?|dec(?:r(?:eas\w*)?)?|(?!altogether\b)\w+tog\w*|ssk|ssp|skp|kfb|pfb)\b/i;
-// "(k2, p2)" is stitches being repeated; "(RS)" or "(see note)" is an aside.
-const STITCH_GROUP_REGEX = /^[\s*]*(?:[kp]\d*(?:tog)?|knit|purl|sl(?:ip)?\s*\d*|yo|m1[lr]?|[sp]m|ss[kp]|kfb|pfb)(?![a-z])/i;
+// "(k2, p2)" is stitches being repeated; "(RS)" or "(p. 4)" is an aside.
+const STITCH_GROUP_REGEX = /^[\s*]*(?:[kp](?!\.)\d*(?:tog)?|knit|purl|sl(?:ip)?\s*\d*|yo|m1[lr]?|[sp]m|ss[kp]|kfb|pfb)(?![a-z])/i;
 const ROWS_NAMED_REGEX = /\b(?:rows?|rounds?|rnds?)\b/i;
 
 function repeatsShaping(text: string, kind: MissedKind, { listStart, listEnd }: OwnNumber): boolean {
