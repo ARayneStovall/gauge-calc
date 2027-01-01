@@ -421,6 +421,34 @@ test("an edge count needs every one of its stitches named", () => {
     assert.deepEqual(marked("Row 1: Sl1, [p1, k1] 5 times, p1. Row 2: knit to last 12 sts, [p1, k1] 6 times"), ["12", "6"]);
 });
 
+// At 22 to 25 sts, 4 × 0.88 rounds back to 4.
+const CLOSE = { sts: 22, rows: 22 };
+const closeTimes = (text: string) => findMissedNumbers({ patternText: text, slots: findSizeListSlots(text), resolved: EIGHT }, new Set(), { sts: 25, rows: 25 }, CLOSE)!
+    .filter(({ kind }) => kind === "times")
+    .map(({ original, suggestion }) => [original, suggestion]);
+const BY_SIZE = "2 (2) 3 (4) 5 (5) 6 (6)";
+
+test("a shaping repeat that differs by size is listed even where scaling leaves it, with no figure", () => {
+    assert.deepEqual(closeTimes(`Work the decrease round ${BY_SIZE} more times.`), [["4", null]]);
+    assert.deepEqual(closeTimes(`*K2, M1, rep from * ${BY_SIZE} more times.`), [["4", null]]);
+    assert.deepEqual(closeTimes(`[Dec round, knit 5 rounds] ${BY_SIZE} times.`), [["4", null]]);
+});
+
+test("other repeat counts that scaling leaves aren't listed", () => {
+    assert.deepEqual(closeTimes(`Work rows 1 and 2 another ${BY_SIZE} times.`), []);
+    assert.deepEqual(closeTimes("Work the decrease round 4 (4) 4 (4) 4 (4) 4 (4) more times."), []);
+    assert.deepEqual(closeTimes(`M1L, [k2, p2] ${BY_SIZE} times, M1R.`), []);
+});
+
+test("a note in brackets before the count isn't taken for the repeated stitches", () => {
+    assert.deepEqual(closeTimes(`Work the decrease round (RS) ${BY_SIZE} more times.`), [["4", null]]);
+    assert.deepEqual(closeTimes(`Work the increase row (approx. 2 cm) ${BY_SIZE} more times.`), [["4", null]]);
+    assert.deepEqual(closeTimes(`Repeat the decrease round (see note) ${BY_SIZE} more times.`), [["4", null]]);
+    assert.deepEqual(closeTimes(`Work the decrease round (p. 4) ${BY_SIZE} more times.`), [["4", null]]);
+    assert.deepEqual(closeTimes(`M1L, (k2, p2) ${BY_SIZE} times, M1R.`), []);
+    assert.deepEqual(closeTimes(`Work rows 1 and 2 altogether ${BY_SIZE} times.`), []);
+});
+
 test("the last size's paragraph is left off where it closes like the others", () => {
     const rounds = "Size S: k2 – 60 sts increased, 120 sts Size M: k3 – 60 sts increased, 180 sts Size L: k4 – 90 sts increased, 270 sts Knit to last 30 sts.";
     assert.deepEqual(unlisted(rounds, LETTERS(2)), ["60", "180", "30"]);
