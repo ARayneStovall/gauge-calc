@@ -19,6 +19,7 @@ import { findRepeatSteps, findSaidRows, findSaidTotals, settleSaidRows, settleSa
 import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import { settleLinks, settleSplits } from "../rules/links.js";
 import { settleTotalledRepeats } from "../rules/rowRepeats.js";
+import { setupRowFixes } from "../rules/setupRows.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
 export { describeResults } from "./results.js";
@@ -47,7 +48,7 @@ interface Candidate {
 // says to leave some out. `stepFixes`: numbers that make a count, its repeats
 // and their total add up, worked out from an earlier pass (see
 // repeatSteps.ts), which win over anything else at their place.
-export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput, keepAllRows: boolean = false, stepFixes: Map<number, number> = new Map(), stepPass: number = 0, workedRounds?: SettledRounds, held: Set<number> = new Set()): Promise<StampedPattern> {
+export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput, keepAllRows: boolean = false, stepFixes: Map<number, number> = new Map(), stepPass: number = 0, workedRounds?: SettledRounds, held: Set<number> = new Set(), setupSet: Set<number> = new Set()): Promise<StampedPattern> {
     const pdfDoc = await PDFDocument.load(pdfBuffer);
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const measureChar = (fontSize: number) => fallbackWidth(text => font.widthOfTextAtSize(text, fontSize));
@@ -372,10 +373,16 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const totals = settleSaidTotals(findSaidTotals(matchContext, new Map(fullRanges), skip), stamped, new Map([...totalled, ...rounds.fixes]));
         // Last, so the rows follow the repeat counts as everything above left them.
         const { fixes, held: holding } = settleSaidRows(findSaidRows(matchContext), stamped, totals, held);
-        if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to) || [...holding].some(offset => !held.has(offset))) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds, holding);
+        // Rows spelled out between markers, shared out from their total as stamped.
+        // What it set last pass is worked out afresh, unless another rule has since.
+        const carried = [...setupSet].filter(offset => fixes.get(offset) === stepFixes.get(offset));
+        for (const offset of carried) fixes.delete(offset);
+        const shared = setupRowFixes(matchContext, stamped, setupSet, fixes);
+        for (const [offset, to] of shared) fixes.set(offset, to);
+        if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to) || carried.some(offset => !fixes.has(offset)) || [...holding].some(offset => !held.has(offset))) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds, holding, new Set(shared.keys()));
     }
     const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
-    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, patternResults, true, stepFixes, MOST_STEP_PASSES, workedRounds, held);
+    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, patternResults, true, stepFixes, MOST_STEP_PASSES, workedRounds, held, setupSet);
     // In a stretch that was worked out as a whole, a number that isn't placed was
     // left alone on purpose, unless it didn't add up. One that was placed should
     // have been stamped.
