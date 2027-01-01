@@ -72,6 +72,24 @@ export function findPartHeadings(text: string, resolved: ResolvedSize): PartHead
 // Labels further apart than this aren't one run of paragraphs.
 const MOST_BLOCK_LENGTH = 400;
 
+// The last size's paragraph has no label after it. It ends where it closes the
+// way all the others do, with the counts aside: "# sts increased, # sts". The
+// number in "k2" or "LL1" is part of the instruction, not a count.
+function lastBlockEnd(text: string, at: number, others: string[]): number | null {
+    const shapes = others.map(other => other.trim().replace(/[.,;:]+$/, "").replace(/\s+/g, " ").replace(/(?<![A-Za-z\d])\d+/g, "#"));
+    let shared = shapes[0]!;
+    while (shared && !shapes.every(shape => shape.endsWith(shared))) shared = shared.slice(1);
+    const first = shared.indexOf("#");
+    const ending = first === -1 ? "" : shared.slice(first);
+    // "# sts" alone could be any count after it.
+    if ((ending.match(/[a-z]+/gi)?.length ?? 0) < 2) return null;
+    const pattern = ending.split("#").map(part => escapeRegex(part).replace(/ /g, String.raw`\s+`)).join(String.raw`\d+`);
+    const found = new RegExp(pattern + String.raw`(?!\w)`).exec(text.slice(at, at + MOST_BLOCK_LENGTH));
+    // Much longer than the others, and it has run on into what comes after.
+    const length = found && found.index + found[0].length;
+    return length !== null && length <= 1.5 * Math.max(...others.map(other => other.length)) ? at + length : null;
+}
+
 // Some patterns write an instruction out once for each size ("Size 1: ... Size
 // 2: ...", "XS: ... S: ..."). The paragraphs for the other sizes aren't the
 // knitter's to work out. Only a run with every size in order counts, so nothing
@@ -88,10 +106,14 @@ function findOtherSizeBlocks(text: string, resolved: ResolvedSize | null): Array
     for (let i = 0; i + labels.length <= hits.length; i++) {
         const run = hits.slice(i, i + labels.length);
         if (!run.every((hit, k) => hit.size === k && (k === 0 || hit.at - run[k - 1]!.at <= MOST_BLOCK_LENGTH))) continue;
-        // Nothing marks where the last one ends, so it's never hidden.
         run.slice(0, -1).forEach(({ at }, k) => {
             if (k !== position - 1) blocks.push({ start: at, end: run[k + 1]!.at });
         });
+        // The last one stays unless its end is clear.
+        const last = run.at(-1)!.at;
+        const end = position === labels.length ? null
+            : lastBlockEnd(text, last, run.slice(0, -1).map((hit, k) => text.slice(hit.at, run[k + 1]!.at).replace(/^[^:]*:/, "")));
+        if (end !== null) blocks.push({ start: last, end });
         i += labels.length - 1;
     }
     return blocks;
@@ -127,13 +149,13 @@ function findOwnNumbers(text: string, slots: Map<number, SizeListSlot>, resolved
 }
 
 // Lower case only: in capitals, "M" is often a marker.
-const YARN_REGEX = /^[\s)\]]*(?:extra\s+)?(?:skeins?|balls?|hanks?|g|grams?|m|met(?:er|re)s?|yards?|yds?)\b/;
+const YARN_REGEX = /^[\s)\]]*(?:(?:extra|total)\s+)?(?:skeins?|balls?|hanks?|g|grams?|m|met(?:er|re)s?|yards?|yds?)\b/;
 const MEASURES_REGEX = /\bmeasur(?:es?|ing)(?:\s+(?:at\s+least|approx(?:imately|\.)?|about|around))?\s*:?\s*$/i;
 
 const LENGTH_REGEX = /^[\s)\]]*(?:(?:centi|milli)met(?:er|re)s?\b|in(?=\s*(?:[.,;)/]|$|(?:from|long|deep|wide|short|shorter|tall|around|above|below|past)\b)))/i;
 // "Finished chest (cm): 80 (90)", "Yarn needed in grams: 200 (250)": the unit or
 // what's measured comes first.
-const UNIT_FIRST_REGEX = /(?:[([]\s*(?:cm|mm|in|inch(?:es)?|["”″])\s*[)\]]\s*[:–-]?|\b(?:chest|bust|waist|hips?|circ(?:umference)?|length|width|depth|height|yarn|yardage|cm|inches|grams?|met(?:er|re)s|yards|skeins|balls)\b[^.:\d]{0,30}:|\b(?:finished|actual|to\s+fit)\s+(?:chest|bust|waist|hips?|circumference|length|width|size|measurements?)\b[^.\d]{0,15})\s*$/i;
+const UNIT_FIRST_REGEX = /(?:[([]\s*(?:cm|mm|in|inch(?:es)?|["”″])\s*[)\]]\s*[:–-]?|\b(?:chest|bust|waist|hips?|circ(?:umference)?|length|width|depth|height|yarn|yardage|cm|inches|grams?|met(?:er|re)s|yards|skeins|balls)\b(?:\s*\([^()]*\))?[^.:\d]{0,30}:\s*\(?|\b(?:finished|actual|to\s+fit)\s+(?:chest|bust|waist|hips?|circumference|length|width|size|measurements?)\b[^.\d]{0,15})\s*$/i;
 // "Sizes 1 (2) 3", "Sizes - (-) - (-) 5 (6)".
 const SIZES_REGEX = /\bsizes?\s*:?(?:[\s,()[\]–-]|X\b)*$/i;
 
@@ -150,6 +172,27 @@ function isPatternRepeat(text: string, listStart: number, listEnd: number): bool
     return rest !== undefined && (!SHAPING_REGEX.test(rest) || PAIRED_INCREASE_REGEX.test(rest));
 }
 
+const PAGE_REGEX = /\bpage\s*$/i;
+// "D: 14 (15) E: 20 (22) F: 43", the letters on a schematic.
+const SCHEMATIC_BEFORE_REGEX = /\b[A-H]:\s*(?:\+\/-\s*)?[\d.]+(?:\s*\([\d.,\s]*\))?\s+[A-H]:\s*$/;
+const SCHEMATIC_AFTER_REGEX = /^[\s)\]]*[A-H]:/;
+// The pattern's own gauge, only where the words plainly state one: compared
+// against ("less than 10 cm in 16 stitches") or given as stitches and rows
+// together. "Work 10 cm over 120 sts" is the garment.
+const GAUGE_SPAN = String.raw`(?<!\d)(?:10\s*cm|4\s*(?:in(?:ch(?:es)?)?|["”]))\s+(?:in|over|=)\s+`;
+const COMPARED_GAUGE_REGEX = new RegExp(String.raw`\b(?:less|more|fewer)\s+than\s+${GAUGE_SPAN}(?:\d+\s*(?:sts?|stitches)\s+(?:and|x|&)\s+)?$`, "i");
+const GAUGE_ROWS_BEFORE_REGEX = new RegExp(String.raw`${GAUGE_SPAN}\d+\s*(?:sts?|stitches)\s+(?:and|x|&)\s+$`, "i");
+const GAUGE_STITCHES_BEFORE_REGEX = new RegExp(`${GAUGE_SPAN}$`, "i");
+const GAUGE_ROWS_AFTER_REGEX = /^\s*(?:sts?|stitches)\s+(?:and|x|&)\s+\d+\s*(?:rows?|rounds?|rnds?)\b/i;
+
+function isOwnGauge(before: string, after: string): boolean {
+    return (COMPARED_GAUGE_REGEX.test(before) && /^\s*(?:sts?|stitches|rows?|rounds?|rnds?)\b/i.test(after))
+        || (GAUGE_ROWS_BEFORE_REGEX.test(before) && /^\s*(?:rows?|rounds?|rnds?)\b/i.test(after))
+        || (GAUGE_STITCHES_BEFORE_REGEX.test(before) && GAUGE_ROWS_AFTER_REGEX.test(after));
+}
+// Only words that bring in a swatch: "after your swatch, cast on" is the garment.
+const SWATCH_CAST_ON_REGEX = /(?:\bto\s+(?:(?:make|knit|work)\s+)?(?:(?:a|the|your)\s+)?(?:gauge\s+)?swatch\s*[,:]|\bfor\s+(?:a|the|your)\s+(?:gauge\s+)?swatch\s*[,:]|\bswatch\s*:)\s*cast\s+on\s*$/i;
+
 // Lists that stay as printed at any gauge: lengths, yarn, and the sizes
 // themselves ("Sizes 1 (2) 3 (4) only").
 function isNotACount(text: string, { listStart, listEnd }: OwnNumber): boolean {
@@ -162,6 +205,11 @@ function isNotACount(text: string, { listStart, listEnd }: OwnNumber): boolean {
         // "420 m / 50 g 5": the balls that size takes.
         || (/\/\s*\d+\s*g\s*$/i.test(before) && !STITCH_UNIT_REGEX.test(after) && !WORKED_ROWS_REGEX.test(after))
         || SIZES_REGEX.test(before)
+        // "turn to the next page 120 sts remain" is a count.
+        || (PAGE_REGEX.test(before) && !STITCH_UNIT_REGEX.test(after) && !WORKED_ROWS_REGEX.test(after))
+        || (SCHEMATIC_BEFORE_REGEX.test(before) && SCHEMATIC_AFTER_REGEX.test(after))
+        // One number for every size: a size list there is the knitter's to check.
+        || (/^\d+$/.test(text.slice(listStart, listEnd)) && (SWATCH_CAST_ON_REGEX.test(before) || isOwnGauge(before, after)))
         || MEASURES_REGEX.test(before)
         // "Back width: 60 (64) sts" is a count after all.
         || (UNIT_FIRST_REGEX.test(before) && !STITCH_UNIT_REGEX.test(after) && !WORKED_ROWS_REGEX.test(after))
@@ -328,19 +376,31 @@ function isEdgeCount(text: string, at: number): boolean {
     return false;
 }
 
+// How wide or tall a chart's repeat is comes from the chart: "the pattern repeat
+// consists of 24 sts", "one chevron repeat (20 sts x 8 rnds)".
+const REPEAT_WIDTH_REGEX = /\b(?:pattern|chart|stitch|lace|chevron|cable)\s+repeat(?:\s+for\s+[\w\s-]{0,30}?)?\s*(?:consists\s+of|is|of|\()\s*$/i;
+const REPEAT_HEIGHT_REGEX = /\brepeat\s*\(\s*\d+\s*sts?\s*x\s*$/i;
+const MARKED_REPEAT_REGEX = /^\s*marked\s+(?:sts?|stitches)\s+are\s+(?:worked|repeated)\b/i;
+
+function isRepeatSize(before: string, after: string): boolean {
+    return (REPEAT_WIDTH_REGEX.test(before) && /^\s*(?:sts?|stitches)\b/i.test(after))
+        || (REPEAT_HEIGHT_REGEX.test(before) && /^\s*(?:rows?|rounds?|rnds?)\b/i.test(after))
+        || MARKED_REPEAT_REGEX.test(after);
+}
+
 // The most stitches either of those is taken to be.
 const MOST_FIXED = 8;
 
 // Whether a count is one that doesn't usually change with gauge: a short row's
-// step, what one round adds, a pick-up ratio or an edge. The knitter is told so
-// rather than to work it out.
+// step, what one round adds, a pick-up ratio, an edge or a chart's repeat. The
+// knitter is told so rather than to work it out.
 function usuallyStays(text: string, { original, listStart, listEnd }: OwnNumber): boolean {
     const after = text.slice(listEnd, listEnd + 60);
     const before = text.slice(Math.max(0, listStart - 100), listStart);
     // "7 sts per 8 sts" and "3 sts from every 5 rows", on both sides.
     if (RATIO_AFTER_REGEX.test(after) || (RATE_BEFORE_REGEX.test(before) && /^\s*(?:sts?|stitches|rows?|rounds?)\b/i.test(after))) return true;
     if (PICK_UP_RATE_REGEX.test(after) || (/\d[^.]{0,20}\bfrom\s+every\s*$/i.test(before) && /^\s*(?:[a-z]+\s+)?rows?\b/i.test(after))) return true;
-    if (!isRange(original) && isEdgeCount(text, listStart)) return true;
+    if (!isRange(original) && (isRepeatSize(before, after) || isEdgeCount(text, listStart))) return true;
     if (isRange(original) || Number(original) > MOST_FIXED) return false;
     if (/\($/.test(before) && ROUND_CHANGE_REGEX.test(after)) return isOneRound(text.slice(Math.max(0, listStart - 400), listStart));
     const isStep = TURN_AFTER_REGEX.test(after) || PAST_TURN_REGEX.test(after) || PAST_MARKER_REGEX.test(after);

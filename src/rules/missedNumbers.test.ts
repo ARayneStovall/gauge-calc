@@ -420,3 +420,62 @@ test("an edge count needs every one of its stitches named", () => {
     // A repeat at the start of another row doesn't make up this row's edge.
     assert.deepEqual(marked("Row 1: Sl1, [p1, k1] 5 times, p1. Row 2: knit to last 12 sts, [p1, k1] 6 times"), ["12", "6"]);
 });
+
+test("the last size's paragraph is left off where it closes like the others", () => {
+    const rounds = "Size S: k2 – 60 sts increased, 120 sts Size M: k3 – 60 sts increased, 180 sts Size L: k4 – 90 sts increased, 270 sts Knit to last 30 sts.";
+    assert.deepEqual(unlisted(rounds, LETTERS(2)), ["60", "180", "30"]);
+    // The knitter's own is the last one.
+    assert.deepEqual(unlisted(rounds, LETTERS(3)), ["90", "270", "30"]);
+    const totals = "Size S: work 9 times - end with 204 sts total. Size M: work 11 times, knit 1 - end with 218 sts total Size L: work 66 times - end with 270 sts total Knit 30 sts.";
+    assert.ok(!unlisted(totals, LETTERS(1)).includes("270"));
+    assert.ok(unlisted(totals, LETTERS(1)).includes("30"));
+});
+
+test("page numbers, gauges, swatches and measurements aren't listed", () => {
+    for (const text of [
+        "German short rows (see page 12) then knit.",
+        "If there is less than 10 cm in 16 stitches and 24 rows, go down a size.",
+        "If there is more than 10 cm in 16 stitches, go up a size.",
+        "Knit 10 cm = 16 sts and 24 rows.",
+        "Knit 10 cm = 16 sts and 24 rounds.",
+        "Knit 10 cm = 16 sts and 24 rnds.",
+        "If there is less than 10 cm in 24 rounds, go down a size.",
+        "To swatch, cast on 49 sts and work the chart.",
+        "Approximately 115 total yards required.",
+        "Bust circumference (3-5 inches of ease): (39) in",
+        "D: 14.5 E: 22 F: +/- 43",
+    ]) assert.deepEqual(listedAlone(text).map(([original]) => original), [], text);
+    // A schematic with a measurement for each size.
+    assert.deepEqual(find("D: 13.5 (14, 14.5, 15, 16, 16, 17, 18)  E:   18 (20, 22, 24, 25, 26, 27, 28)  F:   +/- 43"), []);
+    // A cast-on that isn't a swatch is still listed.
+    assert.deepEqual(listedAlone("Cast on 49 sts.").map(([original]) => original), ["49"]);
+});
+
+test("the size of a chart's repeat stays the same", () => {
+    assert.deepEqual(marked("The pattern repeat for the border consists of 24 sts."), ["24"]);
+    assert.deepEqual(marked("On the back the 24 marked sts are worked 4 times."), ["24"]);
+    assert.deepEqual(marked("After the last pattern repeat you have 120 sts."), []);
+});
+
+test("a number in a stitch's name doesn't end the last paragraph early or late", () => {
+    const round = "Size S: *k2, LL1; rep to end – 60 sts increased, 120 sts Size M: *k2, LL1; rep to end – 60 sts increased, 180 sts Size L: *k2, LL1; rep to last 2 sts, k2 – 90 sts increased, 270 sts Knit 12 rnds. ";
+    const next = "Size S: *k2, LL1; rep to end – 30 sts increased, 150 sts";
+    const found = unlisted(round + next, LETTERS(2));
+    assert.ok(found.includes("12") && !found.includes("270"), found.join());
+});
+
+test("a garment count isn't taken for a page number, gauge or swatch", () => {
+    for (const text of [
+        "After blocking your swatch, cast on 120 sts.",
+        "Make a swatch, then cast on 120 sts.",
+        "Knit a swatch before you cast on 120 sts.",
+        "Work 5 cm over 120 sts.",
+        "Work 10 cm over 120 sts.",
+        "Continue for 10 cm in 120 sts.",
+        "Work 10 cm / 4 in over 120 sts.",
+        "Continue for 10 cm / 4 in over 120 sts.",
+        "Work in rib 10 cm over 120 sts.",
+        "Work straight 4 in over 120 sts.",
+        "Turn to the next page 120 sts remain.",
+    ]) assert.ok(listedAlone(text).some(([original]) => original === "120"), text);
+});
