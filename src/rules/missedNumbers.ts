@@ -183,11 +183,11 @@ const GAUGE_SPAN = String.raw`(?<!\d)(?:10\s*cm|4\s*(?:in(?:ch(?:es)?)?|["”]))
 const COMPARED_GAUGE_REGEX = new RegExp(String.raw`\b(?:less|more|fewer)\s+than\s+${GAUGE_SPAN}(?:\d+\s*(?:sts?|stitches)\s+(?:and|x|&)\s+)?$`, "i");
 const GAUGE_ROWS_BEFORE_REGEX = new RegExp(String.raw`${GAUGE_SPAN}\d+\s*(?:sts?|stitches)\s+(?:and|x|&)\s+$`, "i");
 const GAUGE_STITCHES_BEFORE_REGEX = new RegExp(`${GAUGE_SPAN}$`, "i");
-const GAUGE_ROWS_AFTER_REGEX = /^\s*(?:sts?|stitches)\s+(?:and|x|&)\s+\d+\s*(?:rows?|rounds?)\b/i;
+const GAUGE_ROWS_AFTER_REGEX = /^\s*(?:sts?|stitches)\s+(?:and|x|&)\s+\d+\s*(?:rows?|rounds?|rnds?)\b/i;
 
 function isOwnGauge(before: string, after: string): boolean {
-    return (COMPARED_GAUGE_REGEX.test(before) && /^\s*(?:sts?|stitches|rows?)\b/i.test(after))
-        || (GAUGE_ROWS_BEFORE_REGEX.test(before) && /^\s*rows?\b/i.test(after))
+    return (COMPARED_GAUGE_REGEX.test(before) && /^\s*(?:sts?|stitches|rows?|rounds?|rnds?)\b/i.test(after))
+        || (GAUGE_ROWS_BEFORE_REGEX.test(before) && /^\s*(?:rows?|rounds?|rnds?)\b/i.test(after))
         || (GAUGE_STITCHES_BEFORE_REGEX.test(before) && GAUGE_ROWS_AFTER_REGEX.test(after));
 }
 // Only words that bring in a swatch: "after your swatch, cast on" is the garment.
