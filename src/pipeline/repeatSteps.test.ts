@@ -190,6 +190,33 @@ test("a total a fixed number more than the last, opening with a bracket or set a
 
 // The shape of a front neck: the count is bound off from one that names its
 // part. Made-up wording and numbers.
+// One front's decreases, printed once for each front.
+const FRONT = "Row 1: k5, ssk, knit to end. Repeat Rows 1-2 another 4 (5, 5, 6, 6) times = 41 (43, 45, 48, 50) sts rem. ";
+const FRONTS = "Left front: 45 (48, 50, 54, 56) sts. LEFT FRONT " + FRONT + "Work straight. ".repeat(120) + "RIGHT FRONT " + FRONT;
+
+// The count is where the body is divided, before either front's section.
+function fronts(text: string) {
+    const context: MatchContext = { patternText: text, slots: findSizeListSlots(text), resolved: { position: 5, totalSizes: 5 } as any };
+    const left = text.indexOf("LEFT FRONT"), right = text.indexOf("RIGHT FRONT");
+    const ranges = new Map([[0, { start: 0, end: left }], [1, { start: left, end: right }], [2, { start: right, end: text.length }]]);
+    return findRepeatSteps(context, ranges).map(step => [step.start.offset, step.times!.offset, step.end.offset]);
+}
+
+test("a passage printed again is a step from the same count, however far back", () => {
+    const start = FRONTS.indexOf("56)");
+    assert.deepEqual(fronts(FRONTS), [
+        [start, FRONTS.indexOf("6) times"), FRONTS.indexOf("50) sts rem")],
+        [start, FRONTS.lastIndexOf("6) times"), FRONTS.lastIndexOf("50) sts rem")],
+    ]);
+});
+
+test("not from that far back with a different total, or with no first passage", () => {
+    const at = FRONTS.lastIndexOf("41 (43, 45, 48, 50)");
+    const other = FRONTS.slice(0, at) + "40 (42, 44, 47, 49)" + FRONTS.slice(at + "41 (43, 45, 48, 50)".length);
+    assert.equal(fronts(other).length, 1);
+    assert.equal(fronts(FRONTS.replace(FRONT, "Knit. ")).length, 0);
+});
+
 const NECK = "Next row: work 37 (41, 43, 48, 46) Collar Flap sts, then cast off the middle 9 sts. Decrease at the neck edge until you have 3 sts bound off, 34 (38, 40, 45, 43) sts remaining.";
 
 test("what's left after a stated change is that much fewer than the count it came from", () => {
