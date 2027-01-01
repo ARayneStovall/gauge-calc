@@ -58,7 +58,8 @@ function fit(start: SizeList, repeats: SizeList, total: SizeList): Fit | null {
 }
 
 // A total the pattern states for its repeats: "rep these 7 (8, 9) more times
-// - 14 (16, 18) sts dec'd". It changes with the repeats, not with the gauge.
+// - 14 (16, 18) sts dec'd", or "for a total of 34 (36) rows with raglan
+// increases". It changes with the repeats, not with the gauge.
 export interface SaidTotal {
     offset: number;
     value: number;
@@ -66,9 +67,12 @@ export interface SaidTotal {
     perTime: number;
     fixed: number;
     times: number[];
+    // A running total adds to the one before it, at this offset.
+    after?: number;
 }
 
 const SAID_AFTER = /^[\s)\]]*(?:sts?|s(?:ti|\uFFFD)tch(?:es)?)\s+(?:(?:have\s+been|were)\s+)?(?:dec(?:['’]?d|reased)|inc(?:['’]?d|reased))\b/i;
+const ROW_TOTAL_AFTER = /^[\s)\]]*(?:rows?|rounds?|rnds?)(?:\/(?:rows?|rounds?|rnds?))?\s+(?:with|of)\s+(?:[a-z-]+\s+){0,2}(?:increases|decreases)\b/i;
 // How far before a stated total its repeat counts are looked for, and how many
 // it can add up ("16 more times, then 4 more times").
 const SAID_WITHIN = 400;
@@ -82,18 +86,28 @@ export function findSaidTotals(context: MatchContext, ranges: SectionRanges, ski
     const lists = fullSizeLists(context);
     const sectionOf = (offset: number) => [...ranges].find(([, r]) => r.start >= 0 && offset >= r.start && offset < r.end)?.[0];
     return lists.flatMap((total, i): SaidTotal[] => {
-        if (!SAID_AFTER.test(text.slice(total.end, total.end + 40))) return [];
+        const kind = [SAID_AFTER, ROW_TOTAL_AFTER].find(after => after.test(text.slice(total.end, total.end + 50)));
+        if (!kind) return [];
         const section = sectionOf(total.own);
         if (section !== undefined && skipSections.has(section)) return [];
-        // Not repeats an earlier total has already counted.
-        const counted = lists.slice(0, i).filter(l => SAID_AFTER.test(text.slice(l.end, l.end + 40))).at(-1)?.end ?? 0;
-        const repeats = lists.slice(0, i).filter(l => l.start >= counted && total.start - l.end <= SAID_WITHIN && sectionOf(l.own) === section && isTimes(text, l)).slice(-MOST_ADDED);
-        for (let n = 1; n <= repeats.length; n++) {
-            const added = repeats.slice(-n);
-            const sum = total.values.map((_, size) => added.reduce<number | null>((s, l) => s === null || l.values[size] === null ? null : s + l.values[size]!, 0));
-            const fit = fitSteps(total, null, { values: sum });
-            if (!fit || fit.perTime <= 0 || (fit.fixed !== 0 && fit.fixed !== fit.perTime)) continue;
-            return [{ offset: total.own, value: countOf(context, total).value, perTime: fit.perTime, fixed: fit.fixed, times: added.map(l => l.own) }];
+        // Not repeats an earlier total of the same kind has already counted.
+        const earlier = lists.slice(0, i).filter(l => kind.test(text.slice(l.end, l.end + 50))).at(-1);
+        const repeats = lists.slice(0, i).filter(l => l.start >= (earlier?.end ?? 0) && total.start - l.end <= SAID_WITHIN && sectionOf(l.own) === section && isTimes(text, l)).slice(-MOST_ADDED);
+        // Rows can be counted from the start of the section's shaping: "now 40
+        // rows", after 36 and then 3 more repeats. Tried before the repeats alone.
+        const running = kind === ROW_TOTAL_AFTER && earlier && sectionOf(earlier.own) === section ? earlier : undefined;
+        for (const from of running ? [running, undefined] : [undefined]) {
+            const difference = total.values.map((value, size) => {
+                const base = from ? from.values[size] : 0;
+                return value === null || base === null || base === undefined ? null : value - base;
+            });
+            for (let n = 1; n <= repeats.length; n++) {
+                const added = repeats.slice(-n);
+                const sum = total.values.map((_, size) => added.reduce<number | null>((s, l) => s === null || l.values[size] === null ? null : s + l.values[size]!, 0));
+                const fit = fitSteps({ values: difference }, null, { values: sum });
+                if (!fit || fit.perTime <= 0 || (fit.fixed !== 0 && fit.fixed !== fit.perTime)) continue;
+                return [{ offset: total.own, value: countOf(context, total).value, perTime: fit.perTime, fixed: fit.fixed, times: added.map(l => l.own), ...from && { after: from.own } }];
+            }
         }
         return [];
     });
@@ -103,10 +117,12 @@ export function findSaidTotals(context: MatchContext, ranges: SectionRanges, ski
 // are. Left alone unless every one of them was stamped.
 export function settleSaidTotals(totals: SaidTotal[], stamped: Map<number, number>, fixes: Map<number, number>): Map<number, number> {
     const settled = new Map(fixes);
-    for (const { offset, perTime, fixed, times } of totals) {
+    // In text order, so a running total's one before is settled first.
+    for (const { offset, perTime, fixed, times, after } of totals) {
         const counts = times.map(at => fixes.get(at) ?? stamped.get(at));
-        if (counts.some(count => count === undefined)) continue;
-        const to = fixed + perTime * counts.reduce<number>((sum, count) => sum + count!, 0);
+        const base = after === undefined ? 0 : settled.get(after) ?? stamped.get(after);
+        if (base === undefined || counts.some(count => count === undefined)) continue;
+        const to = base + fixed + perTime * counts.reduce<number>((sum, count) => sum + count!, 0);
         if (to > 0) settled.set(offset, to);
     }
     return settled;
