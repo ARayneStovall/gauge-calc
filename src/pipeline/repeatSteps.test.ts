@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument, StandardFonts } from "pdf-lib";
-import { findRepeatSteps, findSaidTotals, settleSaidTotals } from "./repeatSteps.js";
+import { findRepeatSteps, findSaidRows, findSaidTotals, settleSaidRows, settleSaidTotals } from "./repeatSteps.js";
 import { buildMatchContext } from "./parse.js";
 import { settleLinks, type StepsLink } from "../rules/links.js";
 import { stampPattern } from "./extractStampText.js";
@@ -255,4 +255,17 @@ test("a stated total of decreases follows its repeat counts", () => {
     // Nor one an earlier total has counted.
     const twice = buildMatchContext("Sizes: 1 (2, 3, 4). Lessen 6 (7, 8, 9) more times - 12 (14, 16, 18) sts decreased. Now widen 4 times - 12 (14, 16, 18) sts increased.", "3");
     assert.deepEqual(findSaidTotals(twice, new Map()).map(t => t.offset), [twice.patternText.indexOf("16, 18) sts decreased")]);
+});
+
+test("rows said after a repeat count change with it or not at all", () => {
+    // Made-up wording and numbers.
+    const context = buildMatchContext("Sizes: 1 (2, 3, 4). Work Rounds 1-2 a total of 9 (10, 12, 13) times. This is 18 (20, 24, 26) rounds. Then 5 (6, 7, 8) times, so you have worked 12 (14, 16, 18) rows. Knit 4 (5, 6, 7) times. Work 8 (10, 12, 14) rounds.", "3");
+    const rows = findSaidRows(context);
+    assert.deepEqual(rows.map(r => [r.value, r.perTime, r.fixed, r.times.value]), [[24, 2, 0, 12], [16, 2, 2, 7]]);
+    const [{ offset, times }] = rows as [typeof rows[number]];
+    const settle = (stamped: Array<[number, number]>) => settleSaidRows(rows.slice(0, 1), new Map(stamped), new Map(), new Set());
+    assert.equal(settle([[times.offset, 13], [offset, 29]]).fixes.get(offset), 26);
+    // The count wasn't changed, so the rows aren't either.
+    assert.deepEqual([...settle([[offset, 29]]).held], [offset]);
+    assert.equal(settle([]).held.size + settle([]).fixes.size, 0);
 });

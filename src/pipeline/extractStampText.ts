@@ -15,7 +15,7 @@ import { buildShapingTargets, completeCutShortSections, endShapedSections } from
 import { buildHeelTargets, buildToeTargets } from "./sockTargets.js";
 import { alignSections } from "./alignSections.js";
 import { findEvenRounds, settleEvenRounds, type SettledRounds } from "./evenRounds.js";
-import { findRepeatSteps, findSaidTotals, settleSaidTotals } from "./repeatSteps.js";
+import { findRepeatSteps, findSaidRows, findSaidTotals, settleSaidRows, settleSaidTotals } from "./repeatSteps.js";
 import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import { settleLinks, settleSplits } from "../rules/links.js";
 import { settleTotalledRepeats } from "../rules/rowRepeats.js";
@@ -47,7 +47,7 @@ interface Candidate {
 // says to leave some out. `stepFixes`: numbers that make a count, its repeats
 // and their total add up, worked out from an earlier pass (see
 // repeatSteps.ts), which win over anything else at their place.
-export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput, keepAllRows: boolean = false, stepFixes: Map<number, number> = new Map(), stepPass: number = 0, workedRounds?: SettledRounds): Promise<StampedPattern> {
+export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput, keepAllRows: boolean = false, stepFixes: Map<number, number> = new Map(), stepPass: number = 0, workedRounds?: SettledRounds, held: Set<number> = new Set()): Promise<StampedPattern> {
     const pdfDoc = await PDFDocument.load(pdfBuffer);
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const measureChar = (fontSize: number) => fallbackWidth(text => font.widthOfTextAtSize(text, fontSize));
@@ -80,7 +80,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const index = sectionIndexAt(offset) ?? -1;
         return { ptrnCnt: 0, knitterCnt: 0, numStsPtrn: readNumber(numberAt(patternText, offset) ?? ""), repeatMultiple: 1, sectionName: sectionList[index]?.name || "yoke", sectionIndex: index, type: "placed", precomputedRescaled: to, offset, canBeZero: true, first: true };
     });
-    const placedTargets = [...fixTargets, ...aligned.placedTargets.filter(target => !stepFixes.has(target.offset))];
+    const placedTargets = [...fixTargets, ...aligned.placedTargets.filter(target => !stepFixes.has(target.offset))].filter(target => !held.has(target.offset));
 
     const placedOffsets = new Set(placedTargets.map((target: Target) => target.offset));
     const stamps: StampDiagnostic[] = [];
@@ -215,7 +215,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
 
             for (const { target, index: substringIndex, rescaled: stsRescaled } of findItemStamps(filteredGaugeInfo, searched, itemInfo.offset, rangeByIndex, matchContext)) {
                 // A number found in a later item is found again with that item.
-                if (substringIndex >= str.length) continue;
+                if (substringIndex >= str.length || held.has(itemInfo.offset + substringIndex)) continue;
                 const originalNumberText = String(target.numStsPtrn);
                 if (substringIndex + originalNumberText.length > str.length) {
                     // Placed numbers split over items are drawn below.
@@ -369,15 +369,17 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         // Rounds worked evenly, from what they start with as stamped.
         const rounds = settleEvenRounds(matchContext, findEvenRounds(matchContext), stamped);
         // Stated totals of what the repeats made, from the repeats as they are.
-        const fixes = settleSaidTotals(findSaidTotals(matchContext, new Map(fullRanges), skip), stamped, new Map([...totalled, ...rounds.fixes]));
-        if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to)) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds);
+        const totals = settleSaidTotals(findSaidTotals(matchContext, new Map(fullRanges), skip), stamped, new Map([...totalled, ...rounds.fixes]));
+        // Last, so the rows follow the repeat counts as everything above left them.
+        const { fixes, held: holding } = settleSaidRows(findSaidRows(matchContext), stamped, totals, held);
+        if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to) || [...holding].some(offset => !held.has(offset))) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds, holding);
     }
     const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
-    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, patternResults, true, stepFixes, MOST_STEP_PASSES, workedRounds);
+    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, patternResults, true, stepFixes, MOST_STEP_PASSES, workedRounds, held);
     // In a stretch that was worked out as a whole, a number that isn't placed was
     // left alone on purpose, unless it didn't add up. One that was placed should
     // have been stamped.
-    const isKept = (offset: number) => !placedOffsets.has(offset) && !leftAsPrinted.includes(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
+    const isKept = (offset: number) => !placedOffsets.has(offset) && !held.has(offset) && !leftAsPrinted.includes(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
     const patternGauge = { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) };
     const knitterGauge = { sts: knitterGaugeSts, rows: knitterGaugeRow };
     const stampedOffsets = new Set(stamps.map(stamp => stamp.numberOffset));
