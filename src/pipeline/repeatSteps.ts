@@ -62,6 +62,9 @@ export interface SaidRows {
 
 const ROWS_AFTER = /^[\s)\]]*(?:rows|rounds|rnds)\b/i;
 const MADE_BEFORE = /(?:\bthis\s+is|\bthat(?:\s+is|['’]s)|\byou(?:\s+will|['’]ll)?\s+have(?:\s+now)?\s+(?:worked|completed|knit(?:ted)?)|=)\s*(?:a\s+total\s+of\s+)?[([]?\s*$/i;
+// More rows or repeats asked for between the two, which the total counts too:
+// "Work 2 more rounds", "then once more". Not a place, as in "after Round 2".
+const WORKED_BETWEEN = /(?:\d[\])]?|\b(?:one|two|three|four|five|six))\s*(?:more\s+|additional\s+)?(?:rows?|rounds?|rnds?|times)\b|\b(?:once|twice)\b/i;
 // How far after its repeat count the rows are said.
 const ROWS_WITHIN = 80;
 
@@ -71,7 +74,8 @@ export function findSaidRows(context: MatchContext): SaidRows[] {
     return lists.flatMap((total, i): SaidRows[] => {
         const repeats = lists[i - 1];
         if (!repeats || total.start - repeats.end > ROWS_WITHIN || !isTimes(text, repeats)) return [];
-        if (!ROWS_AFTER.test(text.slice(total.end, total.end + 20)) || !MADE_BEFORE.test(text.slice(repeats.end, total.start))) return [];
+        const between = text.slice(repeats.end, total.start);
+        if (!ROWS_AFTER.test(text.slice(total.end, total.end + 20)) || !MADE_BEFORE.test(between) || WORKED_BETWEEN.test(between)) return [];
         const fit = fitSteps(total, null, repeats);
         // The same rows every repeat, and at most one repeat's worth more.
         if (!fit || fit.perTime <= 0 || (fit.fixed !== 0 && fit.fixed !== fit.perTime)) return [];

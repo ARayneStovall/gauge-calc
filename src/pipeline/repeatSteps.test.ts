@@ -270,6 +270,13 @@ test("rows said after a repeat count change with it or not at all", () => {
     assert.equal(settle([]).held.size + settle([]).fixes.size, 0);
 });
 
+test("rows said after more rows or repeats worked in between are left alone", () => {
+    // Made-up wording and numbers.
+    const found = (between: string) => findSaidRows(buildMatchContext(`Sizes: 1 (2, 3, 4). Work these 2 rounds 6 (7, 8, 9) times${between} This is 14 (16, 18, 20) rounds.`, "3")).length;
+    for (const between of [". Work 2 more rounds.", ", then once more.", ". Work one more round."]) assert.equal(found(between), 0, between);
+    for (const between of [".", ", ending after Round 2.", " (a 2-round repeat)."]) assert.equal(found(between), 1, between);
+});
+
 test("row totals follow the repeats, and a running one adds to the one before", () => {
     // Made-up wording and numbers.
     const text = "Sizes: 1 (2, 3, 4). Work Rows 1-4 a total of 7 (8, 9, 11) times, for a total of 14 (16, 18, 22) rows with yoke increases. "
