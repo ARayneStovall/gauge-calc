@@ -81,3 +81,17 @@ test("stitches between a knitted piece and a held one stay with the knitted one"
     const to = (printed: string) => Number(out.find(c => c.startsWith(printed + ">"))!.split(">")[1]);
     assert.equal(to("22") + 3, to("25"));
 });
+
+test("a pick-up another rule has set is left to it", () => {
+    const text = YOKE + ROW + "Sleeve: pick up 6 (8, 8, 10) sts.";
+    const context = { patternText: text, slots: findSizeListSlots(text), resolved: resolveSizePosition(text, "L") };
+    const pickUp = /pick up 6 \(8, (8)/d.exec(text)!.indices![1]![0];
+    assert.equal(dividingRowFixes(context, new Map(), new Map(), { sts: 1.2 }).get(pickUp), 10);
+    assert.equal(dividingRowFixes(context, new Map(), new Map([[pickUp, 12]]), { sts: 1.2 }).has(pickUp), false);
+});
+
+test("rounds or a length that happen to match aren't the total after", () => {
+    const plain = changes(YOKE + ROW);
+    assert.equal(changes(YOKE + ROW + "You have 112 (122, 128, 138) sts.").length, plain.length + 1);
+    for (const next of ["Work 112 (122, 128, 138) rounds.", "Knit 112 (122, 128, 138) cm."]) assert.deepEqual(changes(YOKE + ROW + next), plain);
+});

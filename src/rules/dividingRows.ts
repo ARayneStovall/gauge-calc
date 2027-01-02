@@ -154,13 +154,13 @@ export function dividingRowFixes(context: MatchContext, stamped: Map<number, num
         // Only what's worked out here: the rest is another rule's.
         for (const [p, to] of newValue) if (stampedAt(p.own) === undefined) fixes.set(p.own, to);
         if (stampedAt(total.own) === undefined) fixes.set(total.own, newTotal);
-        for (const p of casts) for (const at of pickedUp(p)) fixes.set(at, newValue.get(p)!);
+        for (const p of casts) for (const at of pickedUp(p)) if (others.get(at) === undefined) fixes.set(at, newValue.get(p)!);
 
         // The total it makes, where one is printed. One size may be a misprint.
         const kept = [...onNeedles.filter(p => p.kind === "knit"), ...casts];
         const after = bySize(kept), end = row.at(-1)!.end;
         const result = all.find(list => {
-            if (list.start < end || list.start - end > AFTER_REACH || new Set(list.values).size === 1) return false;
+            if (list.start < end || list.start - end > AFTER_REACH || new Set(list.values).size === 1 || NOT_A_PIECE.test(text.slice(list.end, list.end + 30))) return false;
             const extra = list.values[mine]! - after[mine]!;
             return extra >= 0 && extra <= MOST_FIXED && list.values.filter((v, s) => v - after[s]! !== extra).length <= 1;
         });
