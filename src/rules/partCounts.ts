@@ -249,8 +249,6 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
         let parts = run;
         if (!total && section === undefined && !found) {
             const everySize = (n: PartNumber) => !!context.resolved && context.slots.get(n.offset)?.length === context.resolved.totalSizes;
-            // A part none of in this size ("0 (0, 2, 2, 4) sts (each
-            // shoulder)") stays none: a part can't go below 1 once it moves.
             const moves = (n: PartNumber) => everySize(n) && n.value > 0;
             if (!run.some(n => !n.fixed && moves(n))) continue;
             // A part in a list for only some sizes is neither the same in
@@ -266,6 +264,9 @@ function findRuns(context: MatchContext, sections: Section[], ranges: Map<number
             if (cutShort) continue;
             parts = run.map(n => moves(n) ? n : { ...n, fixed: true });
         }
+        // A part none of in this size ("0 (0, 2, 2, 4) sts (each shoulder)")
+        // stays none: a part can't go below 1 once it moves.
+        parts = parts.map(n => n.value === 0 ? { ...n, fixed: true } : n);
         runs.push({ numbers: parts, sum, start, end, total: total && { offset: total.offset, listStart: total.listStart, listEnd: total.listEnd }, section, atShapingStart: !counts(own) && startsShaping, given: new Map(), byLayout: !!found });
     }
     return runs;
