@@ -1,3 +1,4 @@
+import { isRatio } from "./rescale.js";
 import { findRows } from "../sim/findRows.js";
 import { OPS } from "../sim/ops.js";
 import { parseRow, type Count, type Node } from "../sim/parseRow.js";
@@ -37,6 +38,7 @@ const NAMED_AGAIN = 3000;
 // How far after the rows they're carried on, and then the counts that makes.
 const CARRIED_ON = 200;
 const COUNTS_AFTER = 600;
+const CAST_ON_BEFORE = /\b(?:co|cast\s+on)\s*$/i;
 const ROWS_WORKED = /^[\s)\]]*(?:rows|rounds|rnds)\s+(?:have\s+been|are|were)\s+(?:worked|completed)/i;
 // How close two counts in the same list are.
 const BESIDE = 60;
@@ -280,7 +282,7 @@ export function writtenRowFixes(context: MatchContext, stamped: Map<number, numb
         const none = new Map<number, number>();
         const from = row.number;
         const cycle = changes.every(r => r.every(c => !varies(c))) ? cycleOf(changes.map(r => r.map(c => c[0]!))) : null;
-        if (from === null || last.number !== from + changes.length - 1 || !cycle) return none;
+        if (from === null || last.number !== from + changes.length - 1 || !cycle || !isRatio(ratio.sts) || !isRatio(ratio.rows)) return none;
         // What a stretch has gained once row n is worked.
         const gained = (k: number, n: number) => Array.from({ length: n - from + 1 }, (_, i) => cycle[i % cycle.length]![k]!).reduce((a, b) => a + b, 0);
         const until = all.find(list => list.start > last.end && list.start - last.end <= CARRIED_ON && ROWS_WORKED.test(text.slice(list.end, list.end + 40)));
@@ -296,8 +298,11 @@ export function writtenRowFixes(context: MatchContext, stamped: Map<number, numb
         const aims = ends.filter(({ list }, i) => ends.findIndex(other => other.list.values.join() === list.values.join()) === i);
         const off = (n: number) => aims.reduce((sum, { list, k }) => sum + Math.abs(makes(k, n) - list.values[mine]! * ratio.sts), 0);
         const aim = until.values[mine]! * ratio.rows;
-        let best = last.number;
-        for (let n = best; n <= 2 * Math.max(aim, until.values[mine]!); n++) {
+        // Even in every size, or odd in every size, ends on the same side, and
+        // still does.
+        const inTwos = until.values.every(v => (v! - until.values[mine]!) % 2 === 0);
+        let best = last.number + (inTwos ? Math.abs(until.values[mine]! - last.number) % 2 : 0);
+        for (let n = best; n <= 2 * Math.max(aim, until.values[mine]!); n += inTwos ? 2 : 1) {
             if (off(n) < off(best) || off(n) === off(best) && Math.abs(n - aim) < Math.abs(best - aim)) best = n;
         }
         const set = new Map([[until.own, best]]);
@@ -307,6 +312,16 @@ export function writtenRowFixes(context: MatchContext, stamped: Map<number, numb
                 && latest(again) === latest(list) && again.values.every((v, i) => v === list.values[i])) set.set(again.own, makes(k, best));
         }
         return set;
+    };
+
+    // A count, and where it was given before with no other count since: "Cast on
+    // 80 (84) sts. Work the collar. You have 80 (84) sts."
+    const givenBefore = (from: SizeList): SizeList[] => {
+        const counts = all.filter(list => list.end <= from.start && isStitchCount(text, list) && varies(list.values));
+        const other = counts.findLastIndex(list => latest(list) !== latest(from) || list.values.some((v, i) => v !== from.values[i]));
+        const given = [...counts.slice(other + 1), from];
+        // Not past a cast-on: another piece can start with as many.
+        return given.slice(Math.max(0, given.findLastIndex(list => CAST_ON_BEFORE.test(text.slice(Math.max(0, list.start - 25), list.start)))));
     };
 
     for (let first = 0; first < rows.length; first++) {
@@ -395,14 +410,18 @@ export function writtenRowFixes(context: MatchContext, stamped: Map<number, numb
             return { set, carried: carried.size > 0 };
         };
         const newTotal = latest(from);
+        const castOns = givenBefore(from), isOurs = castOns.every(list => !others.has(list.own) && !isClaimed(context, list.own));
         let shared = shareOut(newTotal);
-        if (shared?.carried && newTotal % 2 && from.values.every(v => v! % 2 === 0) && !others.has(from.own) && !isClaimed(context, from.own)) {
+        if (shared?.carried && newTotal % 2 && from.values.every(v => v! % 2 === 0) && isOurs) {
             const even = newTotal + (from.values[mine]! * ratio.sts < newTotal ? -1 : 1);
             const better = shareOut(even);
-            if (better?.carried) shared = { ...better, set: better.set.set(from.own, even) };
-        } else if (shared?.carried && ours.has(from.own) && !others.has(from.own)) {
+            if (better?.carried) {
+                for (const list of castOns) better.set.set(list.own, even);
+                shared = better;
+            }
+        } else if (shared?.carried && ours.has(from.own) && isOurs) {
             // Made even in an earlier pass.
-            shared.set.set(from.own, newTotal);
+            for (const list of castOns) shared.set.set(list.own, newTotal);
         }
         for (const [offset, to] of shared?.set ?? []) fixes.set(offset, to);
     }

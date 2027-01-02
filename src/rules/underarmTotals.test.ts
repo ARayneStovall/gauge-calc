@@ -108,3 +108,8 @@ test("sleeves that came out different are left alone", () => {
 test("at the pattern's gauge nothing changes", () => {
     assert.deepEqual(changes(PARTS + BODY + SLEEVE + CUFF, [62, 44, 62, 44], 1), []);
 });
+
+test("the sleeve's total given again follows, and isn't taken for the cuff", () => {
+    const again = "Work 10 rounds. You still have a total of 50 (54, 58, 62) sts. ";
+    assert.deepEqual(changes(PARTS + BODY + SLEEVE + again + CUFF, [71, 51, 71, 51]).slice(2), ["14>16", "58>67", "58>67", "32>37"]);
+});

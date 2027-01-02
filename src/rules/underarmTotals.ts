@@ -1,5 +1,6 @@
 import { fullSizeLists, isStitchCount, type SizeList } from "./links.js";
 import { isClaimed, type MatchContext } from "./matchRules.js";
+import { isRatio } from "./rescale.js";
 import type { PartsGiven } from "./saidIncreases.js";
 
 // Stitches cast on under both arms, after a list of part counts:
@@ -39,7 +40,7 @@ const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 export function underarmTotalFixes(context: MatchContext, runs: PartsGiven[], stamped: Map<number, number>, others: Map<number, number>, ratio: { sts: number }, settled?: Set<number>): Map<number, number> {
     const fixes = new Map<number, number>();
     const { resolved, patternText: text, slots } = context;
-    if (!resolved || resolved.totalSizes < FEWEST_SIZES) return fixes;
+    if (!resolved || resolved.totalSizes < FEWEST_SIZES || !isRatio(ratio.sts)) return fixes;
     const mine = resolved.position - 1;
     const all = fullSizeLists(context).filter(list => list.values.every(v => v !== null)) as Array<Omit<SizeList, "values"> & { values: number[] }>;
     const latest = (list: SizeList) => others.get(list.own) ?? stamped.get(list.own) ?? list.values[mine]!;
@@ -78,7 +79,8 @@ export function underarmTotalFixes(context: MatchContext, runs: PartsGiven[], st
         if (taken === undefined) continue;
         const bodies = bodiesWith(taken), body = bodies[0]!, perSleeve = (raglan - taken) / 2;
         const later = all.filter(list => list.start > body.end && list.start - run.end <= SLEEVE_REACH && free(list) && isStitchCount(text, list));
-        const sleeve = later.find(list => list.values.every((v, s) => v === sleeves[0]!.values[s]! + perSleeve + castOn.values[s]!));
+        // Wherever it's given, as the body's is.
+        const sleeveTotals = later.filter(list => list.values.every((v, s) => v === sleeves[0]!.values[s]! + perSleeve + castOn.values[s]!)), sleeve = sleeveTotals[0];
 
         const bodyOf = (underarm: number) => sum(across.map(latest)) + taken + 2 * underarm;
         const sleeveOf = (underarm: number) => latest(sleeves[0]!) + perSleeve + underarm;
@@ -104,11 +106,11 @@ export function underarmTotalFixes(context: MatchContext, runs: PartsGiven[], st
         if (bodyOf(best) % 2 === 0) for (const list of halves) fixes.set(list.own, bodyOf(best) / 2);
         for (const at of pickedUp(castOn)) fixes.set(at, best);
         if (!sleeve) continue;
-        fixes.set(sleeve.own, sleeveOf(best));
+        for (const list of sleeveTotals) fixes.set(list.own, sleeveOf(best));
 
         // "2 sts decreased" each time, down to the next total: still a whole
         // number of times, or one fewer where two are as near.
-        const end = later.find(list => list.start > sleeve.end && TOTAL_BEFORE.test(before(list.start)));
+        const end = later.find(list => list.start > sleeve.end && !sleeveTotals.includes(list) && TOTAL_BEFORE.test(before(list.start)));
         if (!end) continue;
         const said = new Set([...text.slice(sleeve.end, end.start).matchAll(DECREASED)].map(m => Number(m[1])));
         const each = [...said][0];

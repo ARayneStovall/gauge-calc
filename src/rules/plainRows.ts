@@ -1,5 +1,6 @@
 import { fullSizeLists, type SizeList } from "./links.js";
 import type { MatchContext } from "./matchRules.js";
+import { isRatio } from "./rescale.js";
 import type { PartsGiven } from "./saidIncreases.js";
 
 // Sections that grow by so much a row, each ending in a list of its parts:
@@ -30,7 +31,7 @@ interface Worked { at: number; values: number[]; now: number; isRound: boolean }
 // or not. `ratio`: the knitter's gauge over the pattern's.
 export function plainRowsNotes(context: MatchContext, runs: PartsGiven[], latest: Map<number, number>, workedOut: Set<number>, ratio: { rows: number }, knitterRowsPer4in: number): Array<{ offset: number; needed: true; noRetry: true; text: string }> {
     const { resolved, patternText: text } = context;
-    if (!resolved || resolved.totalSizes < FEWEST_SIZES) return [];
+    if (!resolved || resolved.totalSizes < FEWEST_SIZES || !isRatio(ratio.rows)) return [];
     const mine = resolved.position - 1;
     const all = fullSizeLists(context).filter(list => list.values.every(v => v !== null));
     const nowOf = (list: SizeList) => latest.get(list.own) ?? list.values[mine]!;

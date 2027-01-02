@@ -94,3 +94,37 @@ test("a list part way through a section's shaping takes the count the shaping re
     // Not where the shaping's start was scaled on its own.
     assert.notEqual(findPartLists(contextFor(UNTIL), [section(false)], ranges, pattern, knitter)[0]?.newTotal, 232);
 });
+
+test("a measurement or a number of times isn't a part's stitches", () => {
+    const text = (after: string) => `${SIZES}You have 198 (216, 232, 250, 268) sts. Here is where they sit: ${PANELS}. ${after}`;
+    const plain = changes(text("Carry on."));
+    for (const after of ['Work until it is 40 (44, 47, 50, 53)" long.', "Work until it is 40 (44, 47, 50, 53)\u201d long.", "Work for 40 (44, 47, 50, 53) mm.", "Work 40 (44, 47, 50, 53) in. from here.",
+        "Repeat 40 (44, 47, 50, 53) additional times.", "Work until the sleeve measures 40 (44, 47, 50, 53)."]) assert.deepEqual(changes(text(after)), plain, after);
+    assert.equal(changes(text("Place 40 (44, 47, 50, 53) sts on hold.")).length, plain.length + 1);
+});
+
+test("two lists that share a total: both make it, and the first one's mentions follow", () => {
+    const again = "56 (61, 66, 72, 78) sts on the front panel, 42 (46, 49, 52, 55) sts on the left sleeve, 58 (63, 68, 74, 80) sts on the back panel, and 42 (46, 49, 52, 55) sts on the right sleeve";
+    const text = `${SIZES}You have 198 (216, 232, 250, 268) sts. Here is where they sit: ${PANELS}. Place 44 sleeve sts on hold. Now they sit: ${again}. Carry on.`;
+    assert.deepEqual(changes(text), ["216>238", "61>67", "44>49", "61>67", "44>49", "44>49", "61>67", "46>51", "63>69", "46>51"]);
+});
+
+test("a part narrower than one repeat of the rib stays as it is", () => {
+    const text = BUILT.replace("62 (70, 82, 90, 102) sts on the front panel, ", "60 (68, 80, 88, 96) sts on the front panel, 2 (2, 2, 2, 6) sts on the left shoulder, ")
+        .replace("62 (70, 82, 90, 102) sts on the back panel, and", "60 (68, 80, 88, 96) sts on the back panel, 2 (2, 2, 2, 6) sts on the right shoulder, and");
+    const sections = [{ name: "COLLAR", stitch_count: 80, repeat_multiple: 4 }, { name: "YOKE", stitch_count: 999, repeat_multiple: 4, row_count: 48, row_repeat_multiple: 2 }];
+    const ranges: Ranges = new Map([[0, builtRanges.get(0)!], [1, { start: text.indexOf("YOKE"), end: text.length }]]);
+    const [list] = findPartLists(contextFor(text), sections, ranges, pattern, knitter);
+    assert.equal(list?.newTotal, 88 + 4 * 52);
+    assert.deepEqual(list!.numbers.filter(n => n.value === 2).map(n => list!.newValues.get(n.offset)), [2, 2]);
+    assert.equal(list!.numbers.reduce((sum, n) => sum + n.weight * list!.newValues.get(n.offset)!, 0), list!.newTotal);
+});
+
+test("a section whose count is a list's has what the list makes going on from the one before", () => {
+    const text = SIZES + FIRST + "YOKE " + SECOND;
+    const sections: any[] = [{ name: "YOKE", stitch_count: 126 }];
+    const ranges: Ranges = new Map([[0, { start: text.indexOf("YOKE"), end: text.length }]]);
+    // 36 + 68 + 36, where 126 is 139 on its own.
+    assert.deepEqual(changes(text, sections, ranges), ["27>30", "62>68", "27>30", "32>36", "62>68", "32>36"]);
+    assert.equal(sections[0].new_stitch_count, 140);
+});

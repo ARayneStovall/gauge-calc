@@ -1,5 +1,6 @@
 import { fullSizeLists, isStitchCount, type SizeList, type SplitPart } from "./links.js";
 import { isClaimed, type MatchContext } from "./matchRules.js";
+import { isRatio } from "./rescale.js";
 
 // Rounds that say how many stitches they add, between two lists of part counts:
 //   "Now: front 30 (34, 38) sts, back 30 (34, 38) sts. Round 1: ... 4 sts
@@ -35,11 +36,12 @@ const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
 // The new value for each number, by where the knitter's is printed. `stamped`:
 // the numbers as they are now. `others`: what other rules set after that.
-// `ratio`: the knitter's gauge over the pattern's.
-export function saidIncreaseFixes(context: MatchContext, runs: PartsGiven[], stamped: Map<number, number>, others: Map<number, number>, ratio: { sts: number; rows: number }): Map<number, number> {
+// `ratio`: the knitter's gauge over the pattern's. `settled` gets every number
+// worked out, also those that stay the same.
+export function saidIncreaseFixes(context: MatchContext, runs: PartsGiven[], stamped: Map<number, number>, others: Map<number, number>, ratio: { sts: number; rows: number }, settled?: Set<number>): Map<number, number> {
     const fixes = new Map<number, number>();
     const { resolved, patternText: text } = context;
-    if (!resolved || resolved.totalSizes < FEWEST_SIZES) return fixes;
+    if (!resolved || resolved.totalSizes < FEWEST_SIZES || !isRatio(ratio.sts) || !isRatio(ratio.rows)) return fixes;
     const mine = resolved.position - 1, sizes = [...Array(resolved.totalSizes).keys()];
     const all = fullSizeLists(context).filter(list => list.values.every(v => v !== null));
     const latest = (list: SizeList) => fixes.get(list.own) ?? others.get(list.own) ?? stamped.get(list.own) ?? list.values[mine]!;
@@ -105,6 +107,7 @@ export function saidIncreaseFixes(context: MatchContext, runs: PartsGiven[], sta
         }
         for (const [offset, to] of set) fixes.set(offset, to);
     }
+    for (const offset of fixes.keys()) settled?.add(offset);
     // Only what changes.
     for (const [offset, to] of fixes) {
         const printed = Number(/^\d+/.exec(text.slice(offset))![0]);

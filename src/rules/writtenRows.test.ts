@@ -169,3 +169,25 @@ test("whole ribs in every part say what the cast-on and the rounds go by", () =>
     // Counts that aren't what the round works.
     assert.deepEqual(ribbed(RIBBED.replace("88, 88", "88, 92") + RIB_1), []);
 });
+
+// The shaping on every other row, so two counts of rows make the same back.
+const plainBetween = CAST_ON + ROW_1 + "Row 2: Purl to end. " + ROW_2.replace("Row 2", "Row 3") + "Row 4: Purl to end. ";
+
+test("rows that end on the same side in every size still do", () => {
+    const text = plainBetween + "Continue until 10 (12, 14, 16) rows have been worked, counting from Row 1. You have: back - 40 (44, 48, 52) sts. ";
+    // 15 rows are nearer to 14 x 1.05, and make the same back as 16.
+    assert.ok(changes(text, 70, [], { sts: 70 / 62, rows: 1.05 }).includes("14>16"));
+});
+
+test("a cast-on given twice before the rows is made even in both places", () => {
+    const text = CAST_ON + "Work the collar. You have 54 (58, 62, 66) sts. " + ROW_1 + ROW_2 + ROW_3 + UNTIL + COUNTS;
+    assert.deepEqual(changes(text, 71, [[/You have 54 \(58, (62)/, 71]], WIDER).slice(0, 2), ["62>72", "62>72"]);
+    // Not another piece that starts with as many.
+    const two = CAST_ON + "Work as shown. " + CAST_ON.replace("Sizes: S (M, L, XL) ", "") + ROW_1 + ROW_2 + ROW_3 + UNTIL + COUNTS;
+    assert.equal(changes(two, 71, [[/shown\. Cast on 54 \(58, (62)/, 71]], WIDER).filter(c => c === "62>72").length, 1);
+});
+
+test("without a row gauge the rows are left as they are, and it ends", () => {
+    // The nine sides of the written rows, and nothing after them.
+    assert.equal(changes(CAST_ON + ROW_1 + ROW_2 + ROW_3 + UNTIL + COUNTS, 72, [], { sts: 72 / 62, rows: Infinity }).length, 9);
+});

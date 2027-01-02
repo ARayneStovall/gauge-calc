@@ -214,3 +214,12 @@ test("the start can be further back while the sections are on the same count", (
     run(text, other);
     assert.equal(other[2]!.new_stitch_count, undefined);
 });
+
+test("a start in the section before is used even where an earlier one would do too", () => {
+    // The collar's first count is 4 from its last in every size, so either fits.
+    const text = "COLLAR Cast on 76 (80, 84, 88, 92) sts. Inc 4 sts evenly: 80 (84, 88, 92, 96) sts. RIB Work even in rib on 80 (84, 88, 92, 96) sts. YOKE Row 1 (RS): K2, m1R, k until 2 sts remain, m1L, k2. 2 sts inc’d. Repeat Row 1 another 6 (7, 7, 8, 9) times. 92 (98, 102, 108, 114) sts on needles.";
+    const sections = [{ name: "Collar", stitch_count: 96 }, { name: "Rib", stitch_count: 96 }, { name: "Yoke", stitch_count: 114 }].map(s => ({ ...s, row_count: 0, shaping_phases: [] })) as WorkingSection[];
+    const { result, at } = run(text, sections);
+    assert.ok(!result.leftAsPrinted.includes(at("114)")));
+    assert.ok(sections[2]!.new_stitch_count! > 114);
+});

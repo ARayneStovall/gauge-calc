@@ -13,14 +13,14 @@ const AFTER = "Now: front 48 (52, 56, 60) sts, sleeve 38 (39, 40, 41) sts, back 
 const PARTS = /(front|sleeve|back) (\d+) \(\d+, (\d+), \d+\) sts/dg;
 
 // Each change as "printed>new", in order, with the first list's counts as `left`.
-function changes(text: string, left: number[] = [27, 36, 57, 36, 27], ratio = { sts: 8 / 7, rows: 1.5 }) {
+function changes(text: string, left: number[] = [27, 36, 57, 36, 27], ratio = { sts: 8 / 7, rows: 1.5 }, settled?: Set<number>) {
     const context = { patternText: text, slots: findSizeListSlots(text), resolved: resolveSizePosition(text, "L") };
     const numbers = [...text.matchAll(PARTS)].map(m => ({ at: m.index, end: m.index + m[0].length, offset: m.indices![3]![0], value: Number(m[3]), parts: [m[1]!], weight: 1, fixed: false }));
     const second = text.indexOf("Now:", text.indexOf("Now:") + 1);
     const run = (own: typeof numbers) => ({ start: own[0]!.at, end: own.at(-1)!.end, numbers: own });
     const runs = [run(numbers.filter(n => n.at < second)), run(numbers.filter(n => n.at > second).slice(0, 4))];
     const stamped = new Map(runs[0]!.numbers.map((n, i) => [n.offset, left[i]!]));
-    return [...saidIncreaseFixes(context, runs, stamped, new Map(), ratio)].filter(([o]) => o > runs[0]!.end).sort(([a], [b]) => a - b).map(([o, to]) => `${/^\d+/.exec(text.slice(o))![0]}>${to}`);
+    return [...saidIncreaseFixes(context, runs, stamped, new Map(), ratio, settled)].filter(([o]) => o > runs[0]!.end).sort(([a], [b]) => a - b).map(([o, to]) => `${/^\d+/.exec(text.slice(o))![0]}>${to}`);
 }
 
 test("the rounds are as many as bring the parts to their new size, in whole repeats", () => {
@@ -60,4 +60,14 @@ test("never fewer rounds than are written out", () => {
 
 test("at the pattern's gauge nothing changes", () => {
     assert.deepEqual(changes(BEFORE + ROUNDS + AFTER, [24, 32, 50, 32, 24], { sts: 1, rows: 1 }), []);
+});
+
+test("a pattern with no row gauge changes nothing, and ends", () => {
+    assert.deepEqual(changes(BEFORE + ROUNDS + AFTER, [27, 36, 57, 36, 27], { sts: 8 / 7, rows: Infinity }), []);
+});
+
+test("numbers that are right as printed are still settled", () => {
+    const settled = new Set<number>();
+    assert.deepEqual(changes(BEFORE + ROUNDS + AFTER, [24, 32, 50, 32, 24], { sts: 1, rows: 1.3 }, settled), []);
+    assert.ok(settled.has((BEFORE + ROUNDS).lastIndexOf("8 rounds")));
 });

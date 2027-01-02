@@ -1,5 +1,6 @@
 import { fullSizeLists, isStitchCount, type SizeList } from "./links.js";
 import { isClaimed, type MatchContext } from "./matchRules.js";
+import { isRatio } from "./rescale.js";
 import type { PartsGiven } from "./saidIncreases.js";
 
 // Rows worked between two lists of the same parts, where some parts grow with
@@ -36,10 +37,10 @@ const falling = (from: number, to: number, cycle: number, phase: number) => Math
 
 // The new value for each number, by where the knitter's is printed. The
 // arguments are saidIncreaseFixes()'s.
-export function rowsBetweenFixes(context: MatchContext, runs: PartsGiven[], stamped: Map<number, number>, others: Map<number, number>, ratio: { sts: number; rows: number }): Map<number, number> {
+export function rowsBetweenFixes(context: MatchContext, runs: PartsGiven[], stamped: Map<number, number>, others: Map<number, number>, ratio: { sts: number; rows: number }, settled?: Set<number>): Map<number, number> {
     const fixes = new Map<number, number>();
     const { resolved, patternText: text } = context;
-    if (!resolved || resolved.totalSizes < FEWEST_SIZES) return fixes;
+    if (!resolved || resolved.totalSizes < FEWEST_SIZES || !isRatio(ratio.sts) || !isRatio(ratio.rows)) return fixes;
     const mine = resolved.position - 1;
     const all = fullSizeLists(context).filter(list => list.values.every(v => v !== null)) as Sizes[];
     const latest = (list: SizeList) => fixes.get(list.own) ?? others.get(list.own) ?? stamped.get(list.own) ?? list.values[mine]!;
@@ -116,6 +117,7 @@ export function rowsBetweenFixes(context: MatchContext, runs: PartsGiven[], stam
         }
         for (const [offset, to] of set) fixes.set(offset, to);
     }
+    for (const offset of fixes.keys()) settled?.add(offset);
     // Only what changes.
     for (const [offset, to] of fixes) {
         const printed = Number(/^\d+/.exec(text.slice(offset))![0]);

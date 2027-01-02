@@ -60,3 +60,12 @@ test("no note where the rows and the parts don't agree", () => {
 test("no note where the pattern goes on to a length", () => {
     assert.deepEqual(notes(FIRST + SECOND + THIRD + "Knit until the yoke measures 20 cm.", 25), []);
 });
+
+test("a pattern with no row gauge gets no note", () => {
+    const text = FIRST + SECOND;
+    const context = { patternText: text, slots: findSizeListSlots(text), resolved: resolveSizePosition(text, "L") };
+    const numbers = [...text.matchAll(PART)].map(m => ({ start: m.index, end: m.index + m[0].length, offset: m.indices![2]![0], value: Number(m[2]), parts: [m[1]!], weight: 1, fixed: false }));
+    const runs = [0, 2].map(k => ({ start: numbers[k]!.start, end: numbers[k + 1]!.end, numbers: numbers.slice(k, k + 2) }));
+    const latest = new Map([...text.matchAll(/\d+/g)].map(m => [m.index, Number(m[0])]));
+    assert.deepEqual(plainRowsNotes(context, runs, latest, new Set(), { rows: Infinity }, 25), []);
+});

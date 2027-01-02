@@ -15,12 +15,12 @@ const PART = /(front|shoulder|sleeve|back) \d+ \(\d+, (\d+), \d+\) sts/dg;
 
 // Each change as "printed>new", in order, with the first rows and list as
 // another rule left them.
-function changes(text: string, rows = 16, parts = [26, 13, 62, 13, 26], ratio = { sts: 8 / 7, rows: 1.5 }) {
+function changes(text: string, rows = 16, parts = [26, 13, 62, 13, 26], ratio = { sts: 8 / 7, rows: 1.5 }, settled?: Set<number>) {
     const context = { patternText: text, slots: findSizeListSlots(text), resolved: resolveSizePosition(text, "L") };
     const numbers = [...text.matchAll(PART)].map(m => ({ start: m.index, end: m.index + m[0].length, offset: m.indices![2]![0], value: Number(m[2]), parts: [m[1]!], weight: 1, fixed: false }));
     const runs = [numbers.slice(0, 5), numbers.slice(5)].map(own => ({ start: own[0]!.start, end: own.at(-1)!.end, numbers: own }));
     const stamped = new Map([[text.indexOf("14, 16) rows"), rows], ...runs[0]!.numbers.map((n, i) => [n.offset, parts[i]!] as [number, number])] as Array<[number, number]>);
-    return [...rowsBetweenFixes(context, runs, stamped, new Map(), ratio)].filter(([o]) => o > runs[0]!.end)
+    return [...rowsBetweenFixes(context, runs, stamped, new Map(), ratio, settled)].filter(([o]) => o > runs[0]!.end)
         .sort(([a], [b]) => a - b).map(([o, to]) => `${/^\d+/.exec(text.slice(o))![0]}>${to}`);
 }
 
@@ -53,4 +53,14 @@ test("nothing moves when a part's gain isn't the rows' in every size", () => {
 
 test("at the pattern's gauge nothing changes", () => {
     assert.deepEqual(changes(FIRST + ROWS + LIMIT + SECOND, 14, [23, 11, 56, 11, 23], { sts: 1, rows: 1 }), []);
+});
+
+test("a pattern with no row gauge changes nothing, and ends", () => {
+    assert.deepEqual(changes(FIRST + ROWS + LIMIT + SECOND, 16, [26, 13, 62, 13, 26], { sts: 8 / 7, rows: Infinity }), []);
+});
+
+test("numbers that are right as printed are still settled", () => {
+    const settled = new Set<number>();
+    assert.deepEqual(changes(FIRST + ROWS + LIMIT + SECOND, 14, [23, 11, 56, 11, 23], { sts: 1, rows: 1.2 }, settled), []);
+    assert.ok(settled.has((FIRST + ROWS).indexOf("20, 24) rows")));
 });
