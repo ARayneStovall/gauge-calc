@@ -10,9 +10,9 @@ const sums = findPartSums(context);
 const at = (words: string) => TEXT.indexOf(words);
 const [total, front, back, sleeve] = ["124 (", "40 (", "44 (49", "18 ("].map(at) as [number, number, number, number];
 const ratios = { sts: 1.25, rows: 1.25 };
-const verdict = (stamps: [number, number][], offset = total, from: Sum[] = sums) => {
+const verdict = (stamps: [number, number][], offset = total, from: Sum[] = sums, gauge = ratios) => {
     const stamped = new Map(stamps);
-    return checkSums(from, context.resolved!.position, ratios, offset, o => stamped.get(o));
+    return checkSums(from, context.resolved!.position, gauge, offset, o => stamped.get(o));
 };
 
 test("parts that make a total in every size are found", () => {
@@ -40,4 +40,12 @@ test("a constant that might be rescaled isn't proof either way", () => {
     assert.equal(verdict([[total, 134], [front, 50]], total, pair), "unknown");
     assert.equal(verdict([[total, 155], [front, 50]], total, pair), "unknown");
     assert.equal(verdict([[total, 145], [front, 50]], total, pair), "breaks");
+});
+
+test("with no row gauge, the size is judged by the stitch gauge", () => {
+    for (const rows of [Infinity, NaN, 0]) {
+        const gauge = { sts: 1.25, rows };
+        assert.equal(verdict([[total, 153], [front, 50], [back, 55], [sleeve, 22]], total, sums, gauge), "fits");
+        assert.equal(verdict([[total, 1240], [front, 400], [back, 440], [sleeve, 198]], total, sums, gauge), "unknown");
+    }
 });

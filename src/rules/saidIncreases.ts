@@ -30,7 +30,7 @@ export interface PartsGiven {
 interface Given { list: SizeList; part: string }
 
 // "59 (57) sts", "59 (57) sleeve stitches".
-const PART_STITCHES = /^[\s)\]]*(?:front|back|sleeve|shoulder)\s+(?:sts|stitches)\b/i;
+const PART_STITCHES = /^[\s)\]]*(front|back|sleeve|shoulder)\s+(?:sts|stitches)\b/i;
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
@@ -80,7 +80,7 @@ export function saidIncreaseFixes(context: MatchContext, runs: PartsGiven[], sta
             const from = before.length === after.length ? [before[after.findIndex(g => g.list === to)]!] : after.length === 1 ? before : [];
             // By size, what it gains each time the repeated rounds are worked.
             const gains = sizes.map(s => (to.values[s]! - sum(from.map(g => g.list.values[s]!))) * step / rounds[s]!);
-            return from.length && gains.every(g => g === gains[0]) && Number.isInteger(gains[0]) ? { to, from: from.map(g => g.list), gain: gains[0]! } : null;
+            return from.length && gains.every(g => g === gains[0]) && Number.isInteger(gains[0]) ? { to, part, from: from.map(g => g.list), gain: gains[0]! } : null;
         });
         const used = new Set(made.flatMap(m => m?.from ?? []));
         if (!made.every(m => m !== null) || used.size !== was.length) continue;
@@ -99,11 +99,17 @@ export function saidIncreaseFixes(context: MatchContext, runs: PartsGiven[], sta
         }
         if (best === null) continue;
         const set = new Map([[own, best]]);
-        for (const m of made) {
-            // And where the same count is given again further on.
-            for (const again of all) if (again.start >= m.to.start && again.start - m.to.end <= NAMED_AGAIN && (isStitchCount(text, again) || PART_STITCHES.test(text.slice(again.end, again.end + 30)))
-                && latest(again) === latest(m.to) && again.values.every((v, k) => v === m.to.values[k])) set.set(again.own, makes(m, best));
-            set.set(m.to.own, makes(m, best));
+        for (const m of made) set.set(m.to.own, makes(m, best));
+        // And where the same count is given again further on.
+        for (const again of all) {
+            const named = PART_STITCHES.exec(text.slice(again.end, again.end + 30))?.[1]?.toLowerCase();
+            if (set.has(again.own) || !named && !isStitchCount(text, again)) continue;
+            const same = made.filter(({ to }) => again.start >= to.start && again.start - to.end <= NAMED_AGAIN && again.values.every((v, k) => v === to.values[k]));
+            // Two parts can be printed with the same counts and get different
+            // ones: the part it names, or none if that doesn't settle it.
+            const own = same.filter(m => m.part === named);
+            const counts = new Set((own.length ? own : same).filter(m => latest(again) === latest(m.to)).map(m => makes(m, best)));
+            if (counts.size === 1) set.set(again.own, [...counts][0]!);
         }
         for (const [offset, to] of set) fixes.set(offset, to);
     }

@@ -71,3 +71,16 @@ test("numbers that are right as printed are still settled", () => {
     assert.deepEqual(changes(BEFORE + ROUNDS + AFTER, [24, 32, 50, 32, 24], { sts: 1, rows: 1.3 }, settled), []);
     assert.ok(settled.has((BEFORE + ROUNDS).lastIndexOf("8 rounds")));
 });
+
+test("a count given again follows the part it names, when two parts are printed the same", () => {
+    // The front and back gain 8 from 30, the sleeves 4 from 34: both end on 46
+    // in size L, and here on 55 and 54.
+    const text = "Sizes: S (M, L, XL) Now: front 30 (34, 38, 42) sts, sleeve 34 (38, 42, 46) sts, back 30 (34, 38, 42) sts, sleeve 34 (38, 42, 46) sts. "
+        + "Round 1: M1R. 6 sts increased. Round 2: M1R. 6 sts increased. Repeat the last 2 rounds until 4 rounds have been worked. "
+        + "Now: front 38 (42, 46, 50) sts, sleeve 38 (42, 46, 50) sts, back 38 (42, 46, 50) sts, sleeve 38 (42, 46, 50) sts. ";
+    const later = (words: string) => changes(text + words, [47, 50, 47, 50], { sts: 1.2, rows: 1.2 }).slice(4);
+    assert.deepEqual(later(""), []);
+    assert.deepEqual(later("Hold 38 (42, 46, 50) sleeve stitches. Work 38 (42, 46, 50) front stitches."), ["46>54", "46>55"]);
+    // No part named: it could be either.
+    assert.deepEqual(later("Work 38 (42, 46, 50) sts."), []);
+});

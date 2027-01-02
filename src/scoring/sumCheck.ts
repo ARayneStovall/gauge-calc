@@ -5,6 +5,7 @@
 
 import type { MatchContext } from "../rules/matchRules.js";
 import { collectSizeLists, FEWEST_SIZES, findRelations, type SizeList } from "../rules/relations.js";
+import { isRatio } from "../rules/rescale.js";
 
 // The sum of each number times its multiplier is the constant, in every size.
 export interface Sum {
@@ -91,6 +92,9 @@ export function checkSums(sums: Sum[], position: number, ratios: { sts: number; 
     const own = sums.flatMap(s => s.terms).find(({ list }) => list.offsets[k] === offset)!.list.values[k]!;
     const value = newValue(offset) ?? own;
     const slack = (size: number) => Math.max(ROUNDING, size * SIZE_SLACK);
-    const low = own * Math.min(ratios.sts, ratios.rows), high = own * Math.max(ratios.sts, ratios.rows);
+    // A pattern with no row gauge has no ratio for rows.
+    const usable = [ratios.sts, ratios.rows].filter(isRatio);
+    if (!usable.length) return "unknown";
+    const low = own * Math.min(...usable), high = own * Math.max(...usable);
     return value >= low - slack(low) && value <= high + slack(high) ? "fits" : "unknown";
 }
