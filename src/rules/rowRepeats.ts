@@ -36,8 +36,37 @@ const ROUNDS = /^[\s)\]]*(?:rounds?|rnds?)\b/i;
 // Something other than plain rib or plain knitting, with rows of its own to repeat.
 const STITCH_PATTERN_REGEX = /\b(?:charts?|lace|cables?|motifs?|garter|seed|moss|eyelets?|mesh|brioche|broken|slipped)\b/i;
 
+// Increases or decreases on every other round of a stretch worked "until 40 (42,
+// 44) rounds have been completed", said just before or after: two rounds to a
+// repeat. One round more or fewer would add or lose a shaping round.
+const UNTIL = /\b(?:until|till?|for)\s+(?:a\s+total\s+of\s+)?$/i;
+const WORKED = /^[\s)\]]*(?:rows?|rounds?|rnds?)\s+(?:have\s+been|are|were)\s+(?:worked|completed)\b/i;
+const EVERY_OTHER = String.raw`\b(?:every|each|all)\s+(?:odd|other|second|2nd|alternate)(?:[- ]numbered)?\s+(?:rows?|rounds?|rnds?)\b`;
+const SHAPES = String.raw`\b(?:increas|decreas|m1|raglan\s+shaping)`;
+const SHAPED_EVERY_OTHER = new RegExp(`${EVERY_OTHER}[^.]*${SHAPES}|${SHAPES}[^.]*${EVERY_OTHER}`, "i");
+const SAID_NEAR = 250;
+
+function isShapedEveryOther(rowCount: number, range: { start: number; end: number }, context: MatchContext): boolean {
+    const { patternText, slots } = context;
+    for (const match of patternText.slice(range.start, range.end).matchAll(/(?<!\d)\d+(?!\d)/g)) {
+        const at = range.start + match.index, slot = slots.get(at);
+        if (Number(match[0]) !== rowCount || !slot || !isAcceptableMatch(context, at, match[0], "rows")) continue;
+        const sizes = [...patternText.slice(slot.listStart, slot.listEnd).matchAll(/\d+/g)].map(m => Number(m[0]));
+        // A repeat can end on either round, but on the same one in every size.
+        if (sizes.length < 3 || sizes.some(size => (size - rowCount) % 2)) continue;
+        if (!UNTIL.test(patternText.slice(Math.max(range.start, slot.listStart - 30), slot.listStart)) || !WORKED.test(patternText.slice(slot.listEnd, slot.listEnd + 40))) continue;
+        if (SHAPED_EVERY_OTHER.test(patternText.slice(Math.max(range.start, slot.listStart - SAID_NEAR), Math.min(range.end, slot.listEnd + SAID_NEAR)))) return true;
+    }
+    return false;
+}
+
 // The rows in a repeat, given a section's row count and the LLM's answer.
 export function checkRowMultiple(rowCount: number, multiple: number, range: { start: number; end: number } | undefined, context: MatchContext): number {
+    const checked = checkPrintedMultiple(rowCount, multiple, range, context);
+    return checked % 2 && range && range.start >= 0 && rowCount > 1 && isShapedEveryOther(rowCount, range, context) ? 2 * checked : checked;
+}
+
+function checkPrintedMultiple(rowCount: number, multiple: number, range: { start: number; end: number } | undefined, context: MatchContext): number {
     if (!range || range.start < 0 || !(rowCount > 1 && multiple > 1)) return multiple;
     const { patternText, slots } = context;
     const numberText = String(rowCount);
