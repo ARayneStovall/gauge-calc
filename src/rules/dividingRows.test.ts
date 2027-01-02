@@ -12,8 +12,8 @@ const AFTER = "= 104 (114, 120, 130) sts.";
 
 // Each change as "printed>new", in order. `given` is what other rules stamped,
 // by the printed number's place among all of that number.
-function changes(text: string, given: Array<[RegExp, number]> = [], ratio = 1.2) {
-    const context = { patternText: text, slots: findSizeListSlots(text), resolved: resolveSizePosition(text, "L") };
+function changes(text: string, given: Array<[RegExp, number]> = [], ratio = 1.2, size = "L") {
+    const context = { patternText: text, slots: findSizeListSlots(text), resolved: resolveSizePosition(text, size) };
     const stamped = new Map(given.map(([at, to]): [number, number] => [at.exec(text)!.indices![1]![0], to]));
     return [...dividingRowFixes(context, stamped, new Map(), { sts: ratio })]
         .sort(([a], [b]) => a - b).map(([o, to]) => `${/^\d+/.exec(text.slice(o))![0]}>${to}`);
@@ -58,4 +58,26 @@ test("a stitch or two beside a piece is shared as part of it", () => {
     const given: Array<[RegExp, number]> = [[/160, (170)/d, 204]];
     const out = changes(text, given);
     assert.equal(Number(out[0]!.split(">")[1]) + 3, Number(out.at(-1)!.split(">")[1]));
+});
+
+test("a size that casts on none still casts on none", () => {
+    const none = YOKE + ROW.replaceAll("CO 6 (8, 8, 10)", "CO 0 (2, 4, 6)");
+    assert.deepEqual(changes(none, [], 1, "S"), []);
+});
+
+test("rounds and lengths after the row aren't stitches", () => {
+    const plain = changes(YOKE + ROW);
+    for (const next of ["Work 4 rounds.", "Knit 3 cm.", "Work 10 (11, 12, 13) rounds."]) assert.deepEqual(changes(YOKE + ROW + next), plain);
+});
+
+test("a numbered label starts a new row", () => {
+    const after = changes(YOKE + "Rnd 13: knit 20 sts. Rnd 14: " + ROW);
+    assert.deepEqual(after, changes(YOKE + ROW));
+});
+
+test("stitches between a knitted piece and a held one stay with the knitted one", () => {
+    const row = "K19 (20, 22, 24), K1, K2 tog, YO, place 34 (36, 38, 40) on holder, K40 (42, 44, 46), place 34 (36, 38, 40) on holder, K22 (23, 25, 27) sts. ";
+    const out = changes("Sizes: S (M, L, XL) You now have 152 (160, 170, 180) sts. " + row);
+    const to = (printed: string) => Number(out.find(c => c.startsWith(printed + ">"))!.split(">")[1]);
+    assert.equal(to("22") + 3, to("25"));
 });

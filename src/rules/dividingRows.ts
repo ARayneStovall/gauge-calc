@@ -31,15 +31,16 @@ const VERBS = {
     hold: new RegExp(String.raw`\b(?:place|put|slip|move|transfer)\s+(?:the\s+)?(?:(?:next|following)\s+)?${NUMBER}`, "gi"),
     cast: new RegExp(String.raw`(?:\bCO|\bC\/O|\bcast\s+on)\s+(?:another\s+|an?\s+additional\s+)?${NUMBER}`, "gi"),
 };
-// A new row: "... K22 sts Girl: K22, place ...".
-const NEW_ROW = /[a-z]:\s/i;
+// A new row: "... K22 sts Girl: K22, place ...", or "Rnd 14: knit ...".
+const NEW_ROW = /(?:\b(?:row|rnd|round|size|section)\s+\d+|[a-z]):\s/i;
 const CAST_AGAIN = /^[\s)\]]*new(?:ly)?\s+cast[\s-]+on\b/i;
 // A stitch or two worked beside a piece, in its part of the garment:
 // "K1, K2 tog, YO, K17". How many of the needle's stitches each uses.
 const STEP = String.raw`(?:k2\s*tog|p2\s*tog|ssk|yo|m1[lr]?|[kp][12](?!\d))\b`;
 const STEPS_BEFORE = new RegExp(String.raw`(?:\b${STEP}\s*,\s*)+$`, "i");
 const STEPS_AFTER = new RegExp(String.raw`^[\s)\]]*(?:(?:sts?|stitches)\b)?(?:\s*,\s*${STEP})+`, "i");
-const DECREASE = /^\s*tog/i;
+// After a number that isn't a piece: "k2 tog", "work 4 rounds", "knit 3 cm".
+const NOT_A_PIECE = /^[\s)\]]*(?:tog|(?:(?:more|additional)\s+)?(?:times?|rows?|rounds?|rnds?)\b|cm\b|mm\b|inch|in\.|["”])/i;
 const PICK_BEFORE = /\bpick\s*up(?:\s+and\s+(?:knit|k))?\s+$/i;
 
 interface Piece {
@@ -99,11 +100,11 @@ export function dividingRowFixes(context: MatchContext, stamped: Map<number, num
             const at = m.index + m[0].length;
             const list = all.find(l => l.start === at || l.start === at - 1);
             if (list) {
-                if (!DECREASE.test(text.slice(list.end, list.end + 6))) pieces.push({ kind, start: m.index, end: list.end, own: list.own, values: list.values, list: true });
+                if (!NOT_A_PIECE.test(text.slice(list.end, list.end + 30))) pieces.push({ kind, start: m.index, end: list.end, own: list.own, values: list.values, list: true });
                 continue;
             }
             const digits = /^\d+/.exec(text.slice(at))?.[0];
-            if (!digits || slots.has(at) || Number(digits) < FEWEST_ALONE || DECREASE.test(text.slice(at + digits.length, at + digits.length + 6))) continue;
+            if (!digits || slots.has(at) || Number(digits) < FEWEST_ALONE || NOT_A_PIECE.test(text.slice(at + digits.length, at + digits.length + 30))) continue;
             pieces.push({ kind, start: m.index, end: at + digits.length, own: at, values: Array(sizes).fill(Number(digits)), list: false });
         }
     }
@@ -145,9 +146,9 @@ export function dividingRowFixes(context: MatchContext, stamped: Map<number, num
 
         const casts = row.filter(p => p.kind === "cast");
         for (const p of casts) {
-            // One that's even in every size stays even.
+            // One that's even in every size stays even, and none stays none.
             const step = p.values.every(v => v % 2 === 0) ? 2 : 1;
-            newValue.set(p, stampedAt(p.own) ?? (isClaimed(context, p.own) ? p.values[mine]! : step * Math.max(1, Math.round(p.values[mine]! * ratio.sts / step))));
+            newValue.set(p, stampedAt(p.own) ?? (isClaimed(context, p.own) ? p.values[mine]! : p.values[mine] === 0 ? 0 : step * Math.max(1, Math.round(p.values[mine]! * ratio.sts / step))));
         }
 
         // Only what's worked out here: the rest is another rule's.
@@ -175,13 +176,13 @@ export function dividingRowFixes(context: MatchContext, stamped: Map<number, num
     return fixes;
 
     // The stitches worked beside a knitted piece. Ones between two pieces are
-    // counted with the second.
+    // counted with the second, if that's knitted.
     function besides(piece: Piece, row: Piece[]): number {
         if (piece.kind !== "knit") return 0;
         const before = STEPS_BEFORE.exec(text.slice(Math.max(0, piece.start - 60), piece.start))?.[0] ?? "";
         let after = STEPS_AFTER.exec(text.slice(piece.end, piece.end + 60))?.[0] ?? "";
         const next = row[row.indexOf(piece) + 1];
-        if (next && /^\s*,\s*$/.test(text.slice(piece.end + after.length, next.start))) after = "";
+        if (next?.kind === "knit" && /^\s*,\s*$/.test(text.slice(piece.end + after.length, next.start))) after = "";
         return stitchesIn(before) + stitchesIn(after);
     }
 
