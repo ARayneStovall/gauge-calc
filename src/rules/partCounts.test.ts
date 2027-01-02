@@ -558,6 +558,22 @@ test("in a list with no total, a part none of in this size stays none", () => {
     assert.deepEqual(changes(text, "XS"), ["44>48", "20>22"]);
 });
 
+test("a part none of in this size stays none, with or without a total, however the list is found", () => {
+    // Invented: front + shoulder + 2 sleeves + back make the total in every size.
+    const total = "100 (112, 126, 140, 154) sts";
+    const byLayout = "Now: front 30 (34, 38, 42, 46) sts, shoulder 0 (0, 2, 4, 6) sts, sleeve 20 (22, 24, 26, 28) sts, back 30 (34, 38, 42, 46) sts, sleeve 20 (22, 24, 26, 28) sts.";
+    const byWords = "30 (34, 38, 42, 46) sts for front, 0 (0, 2, 4, 6) sts for shoulder, 20 (22, 24, 26, 28) sts for each sleeve, and 30 (34, 38, 42, 46) sts for back]";
+    for (const text of [byLayout, `You have ${total}. ${byLayout}`, `[${byWords}`, `[${total}: ${byWords}`]) {
+        for (const sts of [20, 24, 26]) {
+            const lists = findPartLists(contextFor(SAMPLE_SIZES + text, "XS"), [], new Map(), pattern, { sts, rows: 28 });
+            assert.equal(lists.length, 1, text);
+            const { numbers, newValues, newTotal } = lists[0]!;
+            assert.equal(newValues.get(numbers.find(n => n.value === 0)!.offset), 0, text);
+            assert.equal(numbers.reduce((sum, n) => sum + n.weight * newValues.get(n.offset)!, 0), newTotal, text);
+        }
+    }
+});
+
 test("a list with no total and no section isn't the total of a count before it", () => {
     // The 244 before it is another step's count, with nothing saying it's the
     // list's: a repeat step fixing it mustn't set or stop the list.

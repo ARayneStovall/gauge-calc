@@ -31,7 +31,14 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 - `rescale.ts`: gauge rescaling and rounding to a whole repeat.
 - `matchRules.ts`: which places a number appears in the text count as a match (whole numbers, size-list slots, repeat sentences for shaping).
 - `resolveSize.ts`: finds the pattern's size list and where the knitter's size sits in it.
-- `rowRepeats.ts`: checks a stitch pattern's row repeat against what the pattern prints, and has a repeat count follow its total ("nineteen more times (20 rows total)") where the rows it repeats are written out and are plain knits and purls. Flat knitting keeps to the same side, and later mentions of the total follow. Where the repeat can't change, the total stays as printed, including where it's given as a row count earlier in the section.
+- `rowRepeats.ts`: checks a stitch pattern's row repeat against what the pattern prints, keeps a row count in whole pairs where the shaping is said to be on every other round, and has a repeat count follow its total ("nineteen more times (20 rows total)") where the rows it repeats are written out and are plain knits and purls. Flat knitting keeps to the same side, and later mentions of the total follow. Where the repeat can't change, the total stays as printed, including where it's given as a row count earlier in the section.
+- `setupRows.ts`: a row that places markers, spelled out between them: shares a changed total between its sides.
+- `writtenRows.ts`: the same for rows with increases and slipped stitches, carried on through the rows written out after it, and "until 16 (18, 20) rows have been worked" set so they make the counts given next. Also short rows in the round that stop before the front is done, which is kept as wide as the back, and rounds worked in repeats ("[k2, p2] 3 (3, 4) times"), where the cast-on and the yoke's rounds change only by what keeps every part in whole repeats. Reads them with `src/sim/`.
+- `rowsBetweenLists.ts`: rows worked between two lists of the same parts, where parts grow with every row or every so many, set so they make the second list.
+- `plainRows.ts`: a note to work more rows with no increases, where sections whose rows follow their stitch counts come out half an inch or more too short.
+- `saidIncreases.ts`: rounds that say what they add ("4 sts increased", "until 12 rounds have been worked") between two part lists, set so they make the second from the first.
+- `listTotals.ts`: a part list's printed total, once the rules above have set its parts from the rows before it: what the parts now make.
+- `underarmTotals.ts`: an underarm cast-on for both arms, chosen with the body and sleeve totals it makes from the part list before it. For the splits `underarm.ts` can't read. Raglan stitches printed in the part list stay as printed, and the body can take none, half or all of them, with the rest on the sleeves. It changes nothing when the yoke before it was missed.
 - `relations.ts`: finds the size lists that are tied to each other in every size (a fixed distance apart, or one is another plus a multiple of a third), and checks which still hold after stamping. Used by `relationSolver.ts` and `scripts/score_relations.mjs`.
 - `numberWords.ts`: reads and writes numbers spelled as words ("nineteen").
 - `partCounts.ts`: lists of how a total is split between parts ("Back: 102 sts, Sleeves: 68 sts each"), split again from the new total so they still add up.
@@ -48,6 +55,7 @@ The backend's TypeScript is in `src/`, with each unit test beside the file it te
 
 **`src/scoring/`: measuring accuracy**
 - `stampScore.ts`: compares what was stamped with a checked stamp key, for `npm run score`.
+- `sumCheck.ts`: says whether a stamp that differs from its key still fits sums the pattern prints, so the key isn't the only judge.
 - `savedParses.ts`: finds the parses saved in a `scoreRuns/` or `testRuns/` folder, by pattern and size.
 
 **Elsewhere**
@@ -172,7 +180,7 @@ Each parse is scored on a list of checks, one point each: the three gauge fields
 
 Live runs save each parse to `scoreRuns/<date>-<run number>/` (gitignored) with `score.txt`, `mistakes.txt` (every wrong answer, by file) and `report.json`. `--from` also accepts a `testRuns/` folder, skipping any file that was parsed at a different size than the answer key's, and writes `rescore-score.txt` and `rescore-mistakes.txt` beside the parses.
 
-**Stamps.** A parse can score well and still leave numbers unstamped, so the report also has a separate "Stamps right" figure for what ends up on the PDF. It stamps each pattern that has a key in `evalData/stamps/` at the key's size and gauge, then compares every changed number and note: right, wrong, missing, or extra (changed when it should have stayed; costs a point). If the key's size isn't the answer key's, live runs make extra parses at that size. The stamp figure isn't part of overall accuracy, so older scores stay comparable.
+**Stamps.** A parse can score well and still leave numbers unstamped, so the report also has a separate "Stamps right" figure for what ends up on the PDF. It stamps each pattern that has a key in `evalData/stamps/` at the key's size and gauge, then compares every changed number and note: right, wrong, missing, or extra (changed when it should have stayed; costs a point). A number that differs from the key but fits the pattern's own sums is counted separately and listed, not called wrong. If the key's size isn't the answer key's, live runs make extra parses at that size. The stamp figure isn't part of overall accuracy, so older scores stay comparable.
 
 To make a key, draft it from a saved parse and check it by hand:
 

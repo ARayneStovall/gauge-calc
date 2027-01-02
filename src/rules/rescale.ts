@@ -139,3 +139,7 @@ export function ordinal(n: number): string {
     const suffix = teen ? "th" : ["th", "st", "nd", "rd"][n % 10] ?? "th";
     return `${n}${suffix}`;
 }
+
+// A pattern can leave out its row gauge, and a ratio to 0 is Infinity: the
+// searches for a number of rows would never end.
+export const isRatio = (ratio: number) => Number.isFinite(ratio) && ratio > 0;

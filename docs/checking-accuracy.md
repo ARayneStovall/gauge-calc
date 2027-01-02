@@ -156,6 +156,14 @@ npm run score -- --from scoreRuns/2026-12-18-01
 extra: page 7, 54 should stay, got 60 ("[k8, k2tog] around [54 sts]")
 ```
 
+**When the stamp isn't what your key says.** More than one number can be knittable, and a key can be wrong. So a number that differs from the key is accepted if it fits the pattern's own sums: sums the scorer finds in the printed text that hold in every size, such as front + back + sleeves = total. It has to make at least one, break none, and be about the right size for the gauge. These are counted apart from "Stamps right", and listed for you to check:
+
+```
+fits the sums: page 3, 90, key says 107, got 106 ("for each sleeve, [90] for both")
+```
+
+Fitting isn't proof. The sums don't cover every step, so a total can match its parts and still be one the increases before it can't reach. Patterns with fewer than 5 sizes have too little to check a sum against, so there a difference always counts as wrong.
+
 A live run (`npm run score -- --repeat 3`, without `--from`) scores stamps too, on fresh parses.
 
 ## 6. Report what you found

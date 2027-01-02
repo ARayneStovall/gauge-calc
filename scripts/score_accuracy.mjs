@@ -3,6 +3,8 @@ import path from "path";
 import { fileURLToPath } from "url";
 import { readRuns, runsAtSize, savedSizes, stampPrefix } from "../dist/scoring/savedParses.js";
 import { formatStampMistakes, formatStampReport, parseStampKey, scoreStampRuns, shortError, stampPercent, staleEntries, summarizeStamps } from "../dist/scoring/stampScore.js";
+import { checkSums, findSums } from "../dist/scoring/sumCheck.js";
+import { buildMatchContext } from "../dist/pipeline/parse.js";
 import { findSamplePdf, hasSampleDir, missingMessage, sampleDir } from "./sampleDir.mjs";
 
 // Scores the parser against the hand-reviewed answer key in
@@ -353,6 +355,7 @@ function formatAggregateReport(fileResults, overall, source) {
     `Numbers right:     ${pct(overall.numbersRightRate)}`,
     `Runs scored: ${overall.runsScored}, failed: ${overall.runsFailed}, files skipped: ${overall.filesSkipped}`,
     `Stamps right:      ${stampPercent(overall.stamps)}  (${overall.stamps.right} of ${overall.stamps.expected})`,
+    `Stamps that differ from the key but fit the sums: ${overall.stamps.fits}`,
     `Stamps wrong: ${overall.stamps.wrong}, missing: ${overall.stamps.missing}, extra: ${overall.stamps.extra}`,
   ].join("\n");
 }
@@ -482,7 +485,13 @@ async function main() {
         continue;
       }
       const { sts, rows } = key.knitter;
-      results.push({ ...about, runs: await scoreStampRuns(key, runs, parse => stampPattern(pdf, sts, rows, 0, key.size, parse)) });
+      const context = buildMatchContext(patternText, key.size);
+      const sums = findSums(context);
+      const checkFor = parse => {
+        const ratios = { sts: sts / Number(parse.stitches_per_4in), rows: rows / Number(parse.rows_per_4in) };
+        return (offset, newValue) => checkSums(sums, context.resolved?.position, ratios, offset, newValue);
+      };
+      results.push({ ...about, runs: await scoreStampRuns(key, runs, parse => stampPattern(pdf, sts, rows, 0, key.size, parse), checkFor) });
     }
     return results;
   }

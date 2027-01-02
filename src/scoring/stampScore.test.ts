@@ -16,20 +16,30 @@ const counts = ({ mistakes, ...score }: ReturnType<typeof scoreStamps>) => score
 
 test("stamps that match the key are all right", () => {
     const score = scoreStamps(key, { stamps: [stamp(72, 92), stamp(25, 31), stamp(52, 66)], notes: [note] });
-    assert.deepEqual(score, { expected: 4, right: 4, wrong: 0, missing: 0, extra: 0, mistakes: [] });
+    assert.deepEqual(score, { expected: 4, right: 4, fits: 0, wrong: 0, missing: 0, extra: 0, mistakes: [] });
 });
 
 test("wrong, missing and extra stamps are told apart", () => {
     const score = scoreStamps(key, { stamps: [stamp(72, 90), stamp(25, 31), stamp(2, 3)], notes: [{ ...note, text: "+ 6 plain rounds before dividing" }] });
-    assert.deepEqual(counts(score), { expected: 4, right: 1, wrong: 2, missing: 1, extra: 1 });
+    assert.deepEqual(counts(score), { expected: 4, right: 1, fits: 0, wrong: 2, missing: 1, extra: 1 });
     assert.equal(score.mistakes.length, 4);
-    assert.deepEqual(counts(scoreStamps({ ...key, notes: [] }, { stamps: [], notes: [note] })), { expected: 3, right: 0, wrong: 0, missing: 3, extra: 1 });
-    assert.deepEqual(counts(scoreStamps({ ...key, stamps: [] }, { stamps: [], notes: [] })), { expected: 1, right: 0, wrong: 0, missing: 1, extra: 0 });
+    assert.deepEqual(counts(scoreStamps({ ...key, notes: [] }, { stamps: [], notes: [note] })), { expected: 3, right: 0, fits: 0, wrong: 0, missing: 3, extra: 1 });
+    assert.deepEqual(counts(scoreStamps({ ...key, stamps: [] }, { stamps: [], notes: [] })), { expected: 1, right: 0, fits: 0, wrong: 0, missing: 1, extra: 0 });
+});
+
+test("a stamp that differs from the key is accepted if the sums fit", () => {
+    const stamped = { stamps: [stamp(72, 90), stamp(25, 31), stamp(52, 64)], notes: [note] };
+    const score = scoreStamps(key, stamped, (offset, newValue) => offset === at("72") && newValue(offset) === 90 ? "fits" : "breaks");
+    assert.deepEqual(counts(score), { expected: 4, right: 2, fits: 1, wrong: 1, missing: 0, extra: 0 });
+    assert.match(score.mistakes[0]!, /^fits the sums: page 1, 72, key says 92, got 90/);
+    assert.match(score.mistakes[1]!, /^wrong: .*doesn't add up/);
+    // A number left alone is still missing, whatever the sums say.
+    assert.equal(scoreStamps(key, { stamps: [], notes: [note] }, () => "fits").missing, 3);
 });
 
 test("stamping a number with its own value is the same as leaving it", () => {
     const score = scoreStamps({ ...key, stamps: [entry(25, 31), entry(52, 52)], notes: [] }, { stamps: [stamp(72, 72), stamp(25, 25)], notes: [] });
-    assert.deepEqual(counts(score), { expected: 2, right: 1, wrong: 0, missing: 1, extra: 0 });
+    assert.deepEqual(counts(score), { expected: 2, right: 1, fits: 0, wrong: 0, missing: 1, extra: 0 });
     // One that was checked and should stay is wrong if it changes.
     assert.equal(scoreStamps({ ...key, stamps: [entry(52, 52)], notes: [] }, { stamps: [stamp(52, 60)], notes: [] }).wrong, 1);
 });
@@ -37,7 +47,7 @@ test("stamping a number with its own value is the same as leaving it", () => {
 test("entries nobody has checked don't count either way", () => {
     const unchecked = { ...key, stamps: [entry(72, 92), entry(25, 31, false)], notes: [{ ...key.notes[0]!, approved: false }] };
     for (const stamps of [[stamp(72, 92)], [stamp(72, 92), stamp(25, 40)]]) {
-        assert.deepEqual(counts(scoreStamps(unchecked, { stamps, notes: [] })), { expected: 1, right: 1, wrong: 0, missing: 0, extra: 0 });
+        assert.deepEqual(counts(scoreStamps(unchecked, { stamps, notes: [] })), { expected: 1, right: 1, fits: 0, wrong: 0, missing: 0, extra: 0 });
     }
 });
 
@@ -78,12 +88,12 @@ test("two notes about the same number are each scored", () => {
     const [stop, extra] = [{ page: 1, offset: at("25"), text: "stop after row 7" }, { page: 1, offset: at("25"), text: "every 5th wrong-side row" }];
     const both = { ...key, stamps: [], notes: [stop, extra].map(n => ({ ...key.notes[0]!, ...n })) };
     const score = (notes: typeof stop[], k: StampKey = both) => counts(scoreStamps(k, { stamps: [], notes }));
-    assert.deepEqual(score([stop, extra]), { expected: 2, right: 2, wrong: 0, missing: 0, extra: 0 });
-    assert.deepEqual(score([extra, stop]), { expected: 2, right: 2, wrong: 0, missing: 0, extra: 0 });
-    assert.deepEqual(score([extra]), { expected: 2, right: 1, wrong: 0, missing: 1, extra: 0 });
-    assert.deepEqual(score([stop, { ...extra, text: "every 4th wrong-side row" }]), { expected: 2, right: 1, wrong: 1, missing: 0, extra: 0 });
+    assert.deepEqual(score([stop, extra]), { expected: 2, right: 2, fits: 0, wrong: 0, missing: 0, extra: 0 });
+    assert.deepEqual(score([extra, stop]), { expected: 2, right: 2, fits: 0, wrong: 0, missing: 0, extra: 0 });
+    assert.deepEqual(score([extra]), { expected: 2, right: 1, fits: 0, wrong: 0, missing: 1, extra: 0 });
+    assert.deepEqual(score([stop, { ...extra, text: "every 4th wrong-side row" }]), { expected: 2, right: 1, fits: 0, wrong: 1, missing: 0, extra: 0 });
     const one = { ...both, notes: [both.notes[0]!] };
-    assert.deepEqual(score([stop, extra], one), { expected: 1, right: 1, wrong: 0, missing: 0, extra: 1 });
+    assert.deepEqual(score([stop, extra], one), { expected: 1, right: 1, fits: 0, wrong: 0, missing: 0, extra: 1 });
     // Drafting again adds the second note without losing the first.
     assert.deepEqual(draftStampKey(key, { stamps: [], notes: [stop, extra] }, TEXT, one).notes.map(n => [n.text, n.approved]), [[stop.text, true], [extra.text, false]]);
 });
@@ -184,7 +194,7 @@ test("a number that should stay is marked so, and drafting again doesn't hide th
     const bad = { stamps: [stamp(72, 92), stamp(25, 31)], notes: [note] };
     for (const k of [stays, draftStampKey(key, bad, TEXT, stays)]) {
         const score = scoreStamps(k, bad);
-        assert.deepEqual(counts(score), { expected: 3, right: 1, wrong: 2, missing: 0, extra: 0 });
+        assert.deepEqual(counts(score), { expected: 3, right: 1, fits: 0, wrong: 2, missing: 0, extra: 0 });
         assert.match(score.mistakes[1]!, /should be no note, got/);
         assert.equal(scoreStamps(k, { stamps: [stamp(72, 92)], notes: [] }).right, 3);
     }

@@ -19,6 +19,13 @@ import { findRepeatSteps, findSaidRows, findSaidTotals, settleSaidRows, settleSa
 import { pageLinks, unbalancedTotals } from "./pageCheck.js";
 import { settleLinks, settleSplits } from "../rules/links.js";
 import { settleTotalledRepeats } from "../rules/rowRepeats.js";
+import { setupRowFixes } from "../rules/setupRows.js";
+import { listTotalFixes } from "../rules/listTotals.js";
+import { plainRowsNotes } from "../rules/plainRows.js";
+import { rowsBetweenFixes } from "../rules/rowsBetweenLists.js";
+import { saidIncreaseFixes } from "../rules/saidIncreases.js";
+import { underarmTotalFixes } from "../rules/underarmTotals.js";
+import { writtenRowFixes } from "../rules/writtenRows.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
 export { describeResults } from "./results.js";
@@ -47,7 +54,7 @@ interface Candidate {
 // says to leave some out. `stepFixes`: numbers that make a count, its repeats
 // and their total add up, worked out from an earlier pass (see
 // repeatSteps.ts), which win over anything else at their place.
-export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput, keepAllRows: boolean = false, stepFixes: Map<number, number> = new Map(), stepPass: number = 0, workedRounds?: SettledRounds, held: Set<number> = new Set()): Promise<StampedPattern> {
+export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, knitterGaugeRow: number, stampDx: number = 0, preferredSize: string = "3", parsed?: ParseInput, keepAllRows: boolean = false, stepFixes: Map<number, number> = new Map(), stepPass: number = 0, workedRounds?: SettledRounds, held: Set<number> = new Set(), setupSet: Set<number> = new Set(), settledBefore: Set<number> = new Set()): Promise<StampedPattern> {
     const pdfDoc = await PDFDocument.load(pdfBuffer);
     const font = await pdfDoc.embedFont(StandardFonts.Helvetica);
     const measureChar = (fontSize: number) => fallbackWidth(text => font.widthOfTextAtSize(text, fontSize));
@@ -346,6 +353,9 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     // here: it was left because nothing settled it, not because it clashes.
     // A step holds exactly in every size, so a misprint is never in one.
     const steps = findRepeatSteps(matchContext, new Map(fullRanges), skip);
+    // Numbers the rules below settled, also the ones that stay as printed. The
+    // last pass doesn't run them, so it has what the one before settled.
+    const workedOut = new Set<number>(stepPass < MOST_STEP_PASSES ? [] : settledBefore);
     if (stepPass < MOST_STEP_PASSES) {
         const stamped = new Map(stamps.map(stamp => [stamp.numberOffset, Number(stamp.rescaledNumber)]));
         // Part lists' numbers are set by the lists, not by a step. A list read
@@ -372,14 +382,37 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const totals = settleSaidTotals(findSaidTotals(matchContext, new Map(fullRanges), skip), stamped, new Map([...totalled, ...rounds.fixes]));
         // Last, so the rows follow the repeat counts as everything above left them.
         const { fixes, held: holding } = settleSaidRows(findSaidRows(matchContext), stamped, totals, held);
-        if ([...fixes].some(([offset, to]) => stepFixes.get(offset) !== to) || [...holding].some(offset => !held.has(offset))) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds, holding);
+        // Rows spelled out between markers, shared out from their total as stamped.
+        // What it set last pass is worked out afresh, unless another rule has since.
+        const carried = [...setupSet].filter(offset => fixes.get(offset) === stepFixes.get(offset));
+        for (const offset of carried) fixes.delete(offset);
+        const shared = setupRowFixes(matchContext, stamped, setupSet, fixes);
+        // And the ones that shape as they go, each from the row before.
+        const ratio = { sts: knitterGaugeSts / Number(patternResults.stitches_per_4in), rows: knitterGaugeRow / Number(patternResults.rows_per_4in) };
+        for (const [offset, to] of writtenRowFixes(matchContext, stamped, setupSet, new Map([...fixes, ...shared]), ratio, workedOut)) shared.set(offset, to);
+        // Rows that take the parts they left to the next list of them.
+        for (const [offset, to] of rowsBetweenFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio, workedOut)) shared.set(offset, to);
+        // Rounds that say what they add, from the counts those left.
+        for (const [offset, to] of saidIncreaseFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio, workedOut)) shared.set(offset, to);
+        // And the totals printed with the parts all those set.
+        for (const [offset, to] of listTotalFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), shared, workedOut)) shared.set(offset, to);
+        // The body and sleeves, from the parts as those left them.
+        for (const [offset, to] of underarmTotalFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio, workedOut)) shared.set(offset, to);
+        // One set back to what's printed stays set: without it, whatever changed
+        // it in the first place would do so again in the next pass.
+        for (const offset of carried) if (!shared.has(offset) && !fixes.has(offset) && workedOut.has(offset)) shared.set(offset, Number(numberAt(patternText, offset)));
+        for (const [offset, to] of shared) fixes.set(offset, to);
+        // Notes are drawn with the numbers, so a new one takes another pass.
+        rounds.notes.push(...plainRowsNotes(matchContext, aligned.partRuns, new Map([...stamped, ...fixes]), workedOut, ratio, knitterGaugeRow));
+        const isNoted = rounds.notes.length === (workedRounds?.notes.length ?? 0) && rounds.notes.every((note, i) => note.offset === workedRounds!.notes[i]!.offset && note.text === workedRounds!.notes[i]!.text);
+        if (!isNoted || [...fixes].some(([offset, to]) => stepFixes.get(offset) !== to) || carried.some(offset => !fixes.has(offset)) || [...holding].some(offset => !held.has(offset))) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, parse ?? patternResults, keepAllRows, fixes, stepPass + 1, rounds, holding, new Set(shared.keys()), workedOut);
     }
     const isMissingNote = notes.some(note => note.needed && !note.noRetry && !stampedNotes.some(stamped => stamped.offset === note.offset && stamped.text === note.text));
-    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, patternResults, true, stepFixes, MOST_STEP_PASSES, workedRounds, held);
+    if (isMissingNote && !keepAllRows) return stampPattern(pdfBuffer, knitterGaugeSts, knitterGaugeRow, stampDx, preferredSize, patternResults, true, stepFixes, MOST_STEP_PASSES, workedRounds, held, setupSet, workedOut);
     // In a stretch that was worked out as a whole, a number that isn't placed was
     // left alone on purpose, unless it didn't add up. One that was placed should
     // have been stamped.
-    const isKept = (offset: number) => !placedOffsets.has(offset) && !held.has(offset) && !leftAsPrinted.includes(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
+    const isKept = (offset: number) => workedOut.has(offset) || !placedOffsets.has(offset) && !held.has(offset) && !leftAsPrinted.includes(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
     const patternGauge = { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) };
     const knitterGauge = { sts: knitterGaugeSts, rows: knitterGaugeRow };
     const stampedOffsets = new Set(stamps.map(stamp => stamp.numberOffset));

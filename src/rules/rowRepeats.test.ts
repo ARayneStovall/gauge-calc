@@ -85,3 +85,17 @@ test("a repeat count is left alone where its total doesn't change or doesn't agr
     assert.equal(settleTotalledRepeats(repeats, new Map([[repeats[0]!.total.offset, 6]]), new Map()).size, 0);
     assert.equal(settleTotalledRepeats(repeats, new Map(), new Map()).size, 0);
 });
+
+test("shaping on every other round is a two-round repeat", () => {
+    const said = (words: string, list = "30 (32) 34 (36) 38 (40)") => `Work the yoke until ${list} rounds have been completed. ${words}`;
+    assert.equal(check(said("In every odd round, work M1R and M1L at the raglans."), 34, 1), 2);
+    assert.equal(check("Increase at each raglan every other round, until 30 (32) 34 (36) 38 (40) rounds have been worked.", 34, 1), 2);
+    // Ending on the increase round in every size.
+    assert.equal(check(said("In every odd round, work M1R and M1L at the raglans.", "31 (33) 35 (37) 39 (41)"), 35, 1), 2);
+    // Not shaped, shaped every round, or ending on different rounds.
+    assert.equal(check(said("In every odd round, knit all stitches."), 34, 1), 1);
+    assert.equal(check(said("Increase at each raglan on every round."), 34, 1), 1);
+    assert.equal(check(said("Increase every other round.", "30 (31) 34 (35) 38 (39)"), 34, 1), 1);
+    // A repeat the rounds already keep.
+    assert.equal(check(said("Increase every other round.", "28 (32) 36 (40) 44 (48)"), 36, 4), 4);
+});
