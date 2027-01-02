@@ -352,6 +352,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     // here: it was left because nothing settled it, not because it clashes.
     // A step holds exactly in every size, so a misprint is never in one.
     const steps = findRepeatSteps(matchContext, new Map(fullRanges), skip);
+    // Numbers the rules below settled, also the ones that stay as printed.
+    const workedOut = new Set<number>();
     if (stepPass < MOST_STEP_PASSES) {
         const stamped = new Map(stamps.map(stamp => [stamp.numberOffset, Number(stamp.rescaledNumber)]));
         // Part lists' numbers are set by the lists, not by a step. A list read
@@ -385,14 +387,13 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         const shared = setupRowFixes(matchContext, stamped, setupSet, fixes);
         // And the ones that shape as they go, each from the row before.
         const ratio = { sts: knitterGaugeSts / Number(patternResults.stitches_per_4in), rows: knitterGaugeRow / Number(patternResults.rows_per_4in) };
-        const workedOut = new Set<number>();
         for (const [offset, to] of writtenRowFixes(matchContext, stamped, setupSet, new Map([...fixes, ...shared]), ratio, workedOut)) shared.set(offset, to);
         // Rows that take the parts they left to the next list of them.
         for (const [offset, to] of rowsBetweenFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
         // Rounds that say what they add, from the counts those left.
         for (const [offset, to] of saidIncreaseFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
         // The body and sleeves, from the parts as those left them.
-        for (const [offset, to] of underarmTotalFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio)) shared.set(offset, to);
+        for (const [offset, to] of underarmTotalFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio, workedOut)) shared.set(offset, to);
         for (const [offset, to] of shared) fixes.set(offset, to);
         // Notes are drawn with the numbers, so a new one takes another pass.
         rounds.notes.push(...plainRowsNotes(matchContext, aligned.partRuns, new Map([...stamped, ...fixes]), workedOut, ratio, knitterGaugeRow));
@@ -404,7 +405,7 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
     // In a stretch that was worked out as a whole, a number that isn't placed was
     // left alone on purpose, unless it didn't add up. One that was placed should
     // have been stamped.
-    const isKept = (offset: number) => !placedOffsets.has(offset) && !held.has(offset) && !leftAsPrinted.includes(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
+    const isKept = (offset: number) => workedOut.has(offset) || !placedOffsets.has(offset) && !held.has(offset) && !leftAsPrinted.includes(offset) && settled.some(({ start, end }) => offset >= start && offset < end);
     const patternGauge = { sts: Number(patternResults.stitches_per_4in), rows: Number(patternResults.rows_per_4in) };
     const knitterGauge = { sts: knitterGaugeSts, rows: knitterGaugeRow };
     const stampedOffsets = new Set(stamps.map(stamp => stamp.numberOffset));

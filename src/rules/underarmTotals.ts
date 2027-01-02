@@ -10,6 +10,9 @@ import type { PartsGiven } from "./saidIncreases.js";
 // The body is the front and back and two underarms, and the sleeve its own
 // stitches and one. Where that holds in every size, the underarm is the one
 // that brings them nearest to their new size, and they follow from it.
+// Raglan stitches in the part list ("2 raglan sts") stay as they are: the body
+// takes all of them, or half with a share for each sleeve, or none. In a rib,
+// totals that are whole repeats in every size stay whole repeats.
 // underarm.ts works out the splits it can read before the part lists are
 // settled, and claims their numbers. These are the ones it can't.
 
@@ -19,16 +22,21 @@ const BODY_REACH = 2500;
 const SLEEVE_REACH = 5000;
 // The rest of a list cut in two by the foot of a page.
 const PAGE_FOOT = 300;
+// Stitches a part can be from its new size and still be right as printed.
+const MISSED_BY = 2;
 const CAST_ON_BEFORE = /(?:\bCO|\bcast\s+on)\s+(?:another\s+)?$/i;
-const PICK_BEFORE = /\bpick\s*up(?:\s+and\s+(?:knit|k))?\s+$/i;
+const PICK_BEFORE = /\bpick\s*up(?:\s+and\s+(?:knit|k))?(?:\s+the(?:\s+same)?)?\s+$/i;
 const TOTAL_BEFORE = /\btotal\s+of\s+$/i;
+const RIB = /\bk(\d+)\s*,\s*p(\d+)\b/gi;
+const HALF_COUNT = /^[\s)\]]*(?:(?:front|back|body)\s+)?(?:sts|stitches)\b/i;
 const DECREASED = /\b(\d+)\s+(?:sts|stitches)\s+decreased\b/gi;
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
 
 // The new value for each number, by where the knitter's is printed. The
-// arguments are saidIncreaseFixes()'s.
-export function underarmTotalFixes(context: MatchContext, runs: PartsGiven[], stamped: Map<number, number>, others: Map<number, number>, ratio: { sts: number }): Map<number, number> {
+// arguments are saidIncreaseFixes()'s, and `settled` gets every number worked
+// out, also those that stay the same.
+export function underarmTotalFixes(context: MatchContext, runs: PartsGiven[], stamped: Map<number, number>, others: Map<number, number>, ratio: { sts: number }, settled?: Set<number>): Map<number, number> {
     const fixes = new Map<number, number>();
     const { resolved, patternText: text, slots } = context;
     if (!resolved || resolved.totalSizes < FEWEST_SIZES) return fixes;
@@ -42,7 +50,8 @@ export function underarmTotalFixes(context: MatchContext, runs: PartsGiven[], st
 
     const inOrder = [...runs].sort((a, b) => a.start - b.start);
     for (const [i, run] of inOrder.entries()) {
-        const parts = run.numbers.map(n => {
+        const raglan = run.numbers.filter(n => n.fixed && n.parts.join() === "raglan").reduce((total, n) => total + n.value * n.weight, 0);
+        const parts = run.numbers.filter(n => !(n.fixed && n.parts.join() === "raglan")).map(n => {
             const list = all.find(l => l.own === n.offset);
             return list && n.parts.length === 1 && n.weight === 1 && !n.fixed ? { list, part: n.parts[0]! } : null;
         });
@@ -52,28 +61,47 @@ export function underarmTotalFixes(context: MatchContext, runs: PartsGiven[], st
         if (sleeves.length !== 2 || !across.length || sleeves.length + across.length !== parts.length) continue;
         if (sleeves[0]!.values.join() !== sleeves[1]!.values.join() || latest(sleeves[0]!) !== latest(sleeves[1]!)) continue;
 
+        // Parts still as printed that should have moved were missed: the underarm
+        // can't make up for them.
+        const isMissed = (list: SizeList) => !others.has(list.own) && !stamped.has(list.own) && Math.abs(scaled(list) - list.values[mine]!) > MISSED_BY;
+        if ([...across, ...sleeves].some(isMissed)) continue;
+
         // Up to the next part list.
         const until = Math.min(run.end + BODY_REACH, inOrder[i + 1]?.start ?? Infinity);
         const after = all.filter(list => list.start > run.end && list.start < until && free(list) && varies(list) && isStitchCount(text, list));
         const castOns = after.filter(list => CAST_ON_BEFORE.test(before(list.start)));
         const castOn = castOns[0];
         if (castOns.length !== 1 || !castOn) continue;
-        const bodies = after.filter(list => list.start > castOn.end && list.values.every((v, s) => v === sum(across.map(a => a.values[s]!)) + 2 * castOn.values[s]!));
-        const body = bodies[0];
-        if (!body) continue;
+        // The raglan stitches the body takes.
+        const bodiesWith = (taken: number) => after.filter(list => list.start > castOn.end && list.values.every((v, s) => v === sum(across.map(a => a.values[s]!)) + taken + 2 * castOn.values[s]!));
+        const taken = [...new Set([0, raglan / 2, raglan])].find(n => bodiesWith(n).length);
+        if (taken === undefined) continue;
+        const bodies = bodiesWith(taken), body = bodies[0]!, perSleeve = (raglan - taken) / 2;
         const later = all.filter(list => list.start > body.end && list.start - run.end <= SLEEVE_REACH && free(list) && isStitchCount(text, list));
-        const sleeve = later.find(list => list.values.every((v, s) => v === sleeves[0]!.values[s]! + castOn.values[s]!));
+        const sleeve = later.find(list => list.values.every((v, s) => v === sleeves[0]!.values[s]! + perSleeve + castOn.values[s]!));
 
-        const bodyOf = (underarm: number) => sum(across.map(latest)) + 2 * underarm;
-        const sleeveOf = (underarm: number) => latest(sleeves[0]!) + underarm;
+        const bodyOf = (underarm: number) => sum(across.map(latest)) + taken + 2 * underarm;
+        const sleeveOf = (underarm: number) => latest(sleeves[0]!) + perSleeve + underarm;
         const off = (underarm: number) => 2 * (underarm - scaled(castOn)) ** 2 + (bodyOf(underarm) - scaled(body)) ** 2 + (sleeve ? (sleeveOf(underarm) - scaled(sleeve)) ** 2 : 0);
         // One that's even in every size has a middle, and keeps it.
         const step = castOn.values.every(v => v % 2 === 0) ? 2 : 1;
-        let best = step;
-        for (let underarm = step; underarm <= 2 * scaled(castOn) + step; underarm += step) if (off(underarm) < off(best)) best = underarm;
+        const ribs = new Set([...text.slice(run.end, (sleeve ?? body).end).matchAll(RIB)].map(m => Number(m[1]) + Number(m[2])));
+        const rib = ribs.size === 1 ? [...ribs][0]! : 1;
+        const inRib = (list: SizeList | undefined, make: (underarm: number) => number) => (underarm: number) =>
+            rib < 2 || !list || list.values.some(v => v! % rib !== 0) || make(underarm) % rib === 0;
+        const ribbed = [inRib(body, bodyOf), inRib(sleeve, sleeveOf)];
+        const choices: number[] = [];
+        for (let underarm = step; underarm <= 2 * scaled(castOn) + step; underarm += step) choices.push(underarm);
+        const whole = choices.filter(underarm => ribbed.every(fits => fits(underarm)));
+        // With the parts as they are, there may be none.
+        const best = (whole.length ? whole : choices).reduce((a, b) => off(b) < off(a) ? b : a);
 
         fixes.set(castOn.own, best);
         for (const list of bodies) fixes.set(list.own, bodyOf(best));
+        // "Divide the stitches in half and place 79 (84) front stitches ...".
+        const halves = all.filter(list => list.start > body.end && list.start - run.end <= SLEEVE_REACH && free(list) && HALF_COUNT.test(text.slice(list.end, list.end + 30))
+            && /\bhalf\b/i.test(text.slice(body.end, list.start)) && list.values.every((v, s) => 2 * v === body.values[s]!));
+        if (bodyOf(best) % 2 === 0) for (const list of halves) fixes.set(list.own, bodyOf(best) / 2);
         for (const at of pickedUp(castOn)) fixes.set(at, best);
         if (!sleeve) continue;
         fixes.set(sleeve.own, sleeveOf(best));
@@ -88,6 +116,7 @@ export function underarmTotalFixes(context: MatchContext, runs: PartsGiven[], st
         const times = Math.ceil((sleeveOf(best) - scaled(end)) / each - 0.5);
         if (times > 0 && sleeveOf(best) - each * times > 0) fixes.set(end.own, sleeveOf(best) - each * times);
     }
+    for (const offset of fixes.keys()) settled?.add(offset);
     // Only what changes.
     for (const [offset, to] of fixes) {
         const printed = Number(/^\d+/.exec(text.slice(offset))![0]);
