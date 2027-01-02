@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writtenRowFixes } from "./writtenRows.js";
+import { wholeRepeats, writtenRowFixes } from "./writtenRows.js";
 import { findSizeListSlots } from "./matchRules.js";
 import { resolveSizePosition } from "./resolveSize.js";
 
@@ -137,4 +137,35 @@ test("a cast-on that stays still moves a stitch between the parts if the yoke's 
     assert.deepEqual(changes(ROUND + SHORT_1 + yoke, 100, now(53, 33)), ["12>13", "34>33", "12>13"]);
     assert.deepEqual(changes(ROUND + SHORT_1 + yoke, 100, now(54, 32)), []);
     assert.deepEqual(changes(ROUND + SHORT_1 + yoke, 100, now(53, 34)), []);
+});
+
+// Size L of 4: a back and front of "[k2, p2] 6 times" and 2 more, sleeves of 3
+// and 2 more, and four raglans of 2 are the cast-on of 88.
+const RIBBED = "Sizes: S (M, L, XL) Cast on 72 (72, 88, 88) sts. ";
+const RIB_1 = "Round 1 (increase round): M1R, PM to mark the beginning of the round, SM, k2, PM, M1L, p2, [k2, p2] 2 (2, 3, 3) times, M1R, PM, k2, PM, M1L, p2, [k2, p2] 5 (5, 6, 6) times, M1R, PM, k2, PM, M1L, p2, [k2, p2] 2 (2, 3, 3) times, M1R, PM, k2, PM, M1L, p2, [k2, p2] 5 (5, 6, 6) times, k1. 8 sts increased. ";
+const RIB_2 = "Round 2: SM, k2, SM, k1, p2, [k2, p2] 2 (2, 3, 3) times, k1, SM, k2, SM, k1, p2, [k2, p2] 5 (5, 6, 6) times, k1, SM, k2, SM, k1, p2, [k2, p2] 2 (2, 3, 3) times, k1, SM, k2, SM, k1, p2, [k2, p2] 5 (5, 6, 6) times, k1. ";
+const RIB_YOKE = "Work until 40 (48, 48, 56) rounds have been completed. You have: front - 62 (70, 74, 82) sts, left sleeve - 50 (58, 62, 70) sts. ";
+const ribbed = (text: string) => wholeRepeats({ patternText: text, slots: findSizeListSlots(text), resolved: resolveSizePosition(text, "L") })
+    .map(({ castOn, stitches, rounds, every }) => [castOn.values[2], stitches, rounds?.values[2], every]);
+
+test("the repeats take the change, and the next round works them", () => {
+    // 96 is 8 + 2 x 30 + 2 x 14.
+    assert.deepEqual(changes(RIBBED + RIB_1 + RIB_2, 96), ["6>7", "6>7", "6>7", "6>7"]);
+    // 92 doesn't come to whole ribs.
+    assert.deepEqual(changes(RIBBED + RIB_1 + RIB_2, 92), []);
+});
+
+test("the repeats are what the yoke's rounds grow to its counts", () => {
+    const now: Array<[RegExp, number]> = [[/until \d+ \(\d+, (\d+)/, 60], [/front - \d+ \(\d+, (\d+)/, 86], [/left sleeve - \d+ \(\d+, (\d+)/, 78]];
+    // A front of 86 began as 26, and sleeves of 78 as 18.
+    assert.deepEqual(changes(RIBBED + RIB_1 + RIB_YOKE, 96, now), ["3>4", "3>4"]);
+});
+
+test("whole ribs in every part say what the cast-on and the rounds go by", () => {
+    assert.deepEqual(ribbed(RIBBED + RIB_1 + RIB_YOKE), [[88, 8, 48, 4]]);
+    // No yoke counts, or not at the same point of the rib in every size.
+    assert.deepEqual(ribbed(RIBBED + RIB_1), [[88, 8, undefined, 1]]);
+    assert.deepEqual(ribbed(RIBBED + RIB_1 + RIB_YOKE.replace("40 (48, 48, 56)", "40 (46, 48, 56)").replace("62 (70", "62 (68").replace("50 (58", "50 (56")), [[88, 8, 48, 1]]);
+    // Counts that aren't what the round works.
+    assert.deepEqual(ribbed(RIBBED.replace("88, 88", "88, 92") + RIB_1), []);
 });

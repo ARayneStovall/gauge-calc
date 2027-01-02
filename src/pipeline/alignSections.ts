@@ -12,7 +12,8 @@ import { claim, claimRanges, isClaimed } from "../rules/matchRules.js";
 import { checkRowMultiple, findEarlierCounts, findTotalledRepeats, findTotalMentions, type TotalledRepeat } from "../rules/rowRepeats.js";
 import { findSplits } from "../rules/countRuns.js";
 import type { SettledRounds } from "./evenRounds.js";
-import { splitMultiple, type SplitLink } from "../rules/links.js";
+import { splitMultiple, type SizeList, type SplitLink } from "../rules/links.js";
+import { wholeRepeats } from "../rules/writtenRows.js";
 import { alignShaping, alignShapingEnds, fitSectionShaping } from "./shaping.js";
 import { alignSock } from "./sockTargets.js";
 import { alignLoneTotals } from "./loneTotals.js";
@@ -83,7 +84,20 @@ export function alignSections(patternResults: ParseInput, knitterGaugeSts: numbe
         claim(context, [total.offset, ...mentions, ...earlier]);
         return false;
     });
+    const whole = wholeRepeats(context);
     const sections = patternResults.sections.sections.map((s: WorkingSection, i: number) => ({ ...s, row_repeat_multiple: checkRowMultiple(Number(s.row_count), Number(s.row_repeat_multiple ?? 1) || 1, ranges.get(i), context) }))
+        // A cast-on its first round shares out in repeats, and the rounds the
+        // parts grow over, keep each part's repeats whole.
+        .map((s: WorkingSection, i: number): WorkingSection => {
+            const range = ranges.get(i), mine = (context.resolved?.position ?? 1) - 1;
+            const isIn = (list: SizeList, count: unknown) => range && list.own >= range.start && list.own < range.end && list.values[mine] === Number(count);
+            const castOn = whole.find(w => isIn(w.castOn, s.stitch_count)), yoke = whole.find(w => w.rounds && isIn(w.rounds, s.row_count));
+            return {
+                ...s,
+                ...(castOn && { repeat_multiple: lcm(Number(s.repeat_multiple ?? 1) || 1, castOn.stitches) }),
+                ...(yoke && { row_repeat_multiple: lcm(Number(s.row_repeat_multiple ?? 1) || 1, yoke.every) }),
+            };
+        })
         // A section that ends on a total worked out from its rounds has that
         // count already: the body's is worked out from the yoke's. A count the
         // section reaches twice is the one it ends on, the last.
