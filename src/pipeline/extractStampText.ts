@@ -25,6 +25,7 @@ import { plainRowsNotes } from "../rules/plainRows.js";
 import { rowsBetweenFixes } from "../rules/rowsBetweenLists.js";
 import { saidIncreaseFixes } from "../rules/saidIncreases.js";
 import { underarmTotalFixes } from "../rules/underarmTotals.js";
+import { dividingRowFixes } from "../rules/dividingRows.js";
 import { writtenRowFixes } from "../rules/writtenRows.js";
 export { extractPatternText } from "./pdfText.js";
 export { InsufficientPatternTextError, UnknownSizeError, checkPreferredSize, keepOnlyPrintedRowCounts, parsePattern, readPatternSizes } from "./parse.js";
@@ -398,6 +399,8 @@ export async function stampPattern(pdfBuffer: Buffer, knitterGaugeSts: number, k
         for (const [offset, to] of listTotalFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), shared, workedOut)) shared.set(offset, to);
         // The body and sleeves, from the parts as those left them.
         for (const [offset, to] of underarmTotalFixes(matchContext, aligned.partRuns, stamped, new Map([...fixes, ...shared]), ratio, workedOut)) shared.set(offset, to);
+        // A row that divides them, from the total and the parts all those set.
+        for (const [offset, to] of dividingRowFixes(matchContext, stamped, new Map([...fixes, ...shared]), ratio, setupSet, workedOut)) shared.set(offset, to);
         // One set back to what's printed stays set: without it, whatever changed
         // it in the first place would do so again in the next pass.
         for (const offset of carried) if (!shared.has(offset) && !fixes.has(offset) && workedOut.has(offset)) shared.set(offset, Number(numberAt(patternText, offset)));
