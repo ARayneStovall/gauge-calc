@@ -78,3 +78,10 @@ test("working in pattern is assumed to keep the count", () => {
     const plain = parseRow("k to end");
     assert.ok(plain.ok && !plain.assumed);
 });
+
+test("double stitches written out in full", () => {
+    assert.deepEqual(nodes("Slip first stitch and create Double stitch, p1, turn"), [{ type: "doubleStitch" }, { type: "stitch", op: "p", count: [1] }, { type: "turn" }]);
+    assert.deepEqual(nodes("K1, knit through both legs of Double stitch, sl 1, k1"), [
+        { type: "stitch", op: "k", count: [1] }, { type: "doubleStitch" }, { type: "stitch", op: "sl", count: [1] }, { type: "stitch", op: "k", count: [1] },
+    ]);
+});

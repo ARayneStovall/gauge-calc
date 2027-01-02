@@ -145,7 +145,11 @@ function readOne(reader: Reader): Node | null {
     const edge = reader.eat(String.raw`(bind[- ]?\s?off|cast[- ]off|BO|cast[- ]on|CO)\b\s*(?:the\s+)?(?:next\s+)?(${COUNT})(?:${STS})?`);
     if (edge) return { type: /^(?:ca.*on|co)$/i.test(edge[1]!) ? "castOn" : "bindOff", count: toCount(edge[2]!) };
     if (reader.eat(String.raw`(?:wrap\s*(?:and|&)\s*turn|w\s*&\s*t|turn(?:\s+(?:the\s+)?work)?|tw)\b`)) return { type: "turn" };
-    if (reader.eat(String.raw`(?:make\s+(?:a\s+)?)?(?:MDS|DS)\b`)) return { type: "doubleStitch" };
+    // Making one, in short or in full ("slip first stitch and create double
+    // stitch"), or working one, which is a single stitch ("knit through both
+    // legs of double stitch").
+    if (reader.eat(String.raw`(?:(?:slip|sl)\s+(?:the\s+)?(?:first|next|1st|1)\s+(?:st|stitch)\s*(?:,|and|then)\s*)?(?:(?:make|create|work)\s+(?:a\s+)?)?(?:MDS\b|DS\b|double\s+stitch\b)`)) return { type: "doubleStitch" };
+    if (reader.eat(String.raw`(?:knit|purl|k|p)\s+through\s+both\s+legs\s+of\s+(?:the\s+)?(?:DS|double\s+stitch)\b`)) return { type: "doubleStitch" };
     const stitch = reader.eat(String.raw`(knit|purl|slip|sl|k|p)(?![a-z])`);
     if (!stitch) return null;
     const word = stitch[1]!.toLowerCase();

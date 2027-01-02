@@ -18,6 +18,12 @@ import { isClaimed, type MatchContext } from "./matchRules.js";
 // counts set the width, so the rows are the number that gives: as many as come
 // nearest to them. A cast-on that's even in every size is kept even then, or the
 // stretches couldn't come to those counts.
+// In the round, a short row can stop before the part it started in is done:
+//   "Short row 1: M1R, PM, k3, PM, M1L, k10 (12, 14), M1R, PM, k3, PM, M1L,
+//    k30 (34, 38), ..., PM, M1L, k1, turn"
+// What it leaves, with its own stitches at either end, has to be as many as one
+// of its size lists in every size: the front, as wide as the back. The next row
+// works the same stretches the other way, and only the ends reach further.
 
 // Fewer sizes than this and a row could add up by chance.
 const FEWEST_SIZES = 3;
@@ -47,6 +53,8 @@ interface Row {
     end: number;
     stretches: Stretch[];
     places: boolean;
+    // A short row: it stops before the end.
+    turned: boolean;
     // "Row 3", or null for a heading that covers more than one.
     number: number | null;
 }
@@ -68,11 +76,12 @@ function cycleOf(changes: number[][]): number[][] | null {
 const varies = (values: Array<number | null>) => new Set(values).size > 1;
 
 // Null for anything that can't be counted stretch by stretch.
-function stretchesOf(nodes: Node[], lists: SizeList[], sizes: number): Pick<Row, "stretches" | "places"> | null {
+function stretchesOf(nodes: Node[], lists: SizeList[], sizes: number): Pick<Row, "stretches" | "places" | "turned"> | null {
     const empty = (): Stretch => ({ uses: Array(sizes).fill(0), change: Array(sizes).fill(0), sides: [], rest: false });
     const stretches = [empty()];
     const actions = new Set<string>();
     const left = [...lists];
+    let turned = false, last: Node | null = null;
     const valuesOf = (count: Count): number[] | null => {
         const values = Array.from({ length: sizes }, (_, index) => valueFor(count, { index, sizes }));
         return values.some(v => v === null) || count.includes(null) ? null : values as number[];
@@ -84,6 +93,9 @@ function stretchesOf(nodes: Node[], lists: SizeList[], sizes: number): Pick<Row,
     };
     const add = (nodes: Node[], times: number[], inGroup: boolean): boolean => nodes.every(node => {
         const now = stretches.at(-1)!;
+        if (turned) return false;
+        const before = last;
+        last = node;
         // Nothing can be counted past "knit to marker" but the next marker.
         if (now.rest && node.type !== "marker" && node.type !== "fixed") return false;
         const work = (uses: number[], leaves: number[]) => uses.forEach((u, i) => {
@@ -93,9 +105,13 @@ function stretchesOf(nodes: Node[], lists: SizeList[], sizes: number): Pick<Row,
         switch (node.type) {
             case "marker":
                 if (inGroup || node.action === "remove") return false;
+                // "PM to mark the beginning of the round, SM": the one just placed.
+                if (node.action === "slip" && before?.type === "marker" && before.action === "place") return true;
                 actions.add(node.action);
                 stretches.push(empty());
                 return true;
+            case "turn":
+                return !inGroup && (turned = true);
             case "fixed": {
                 const { uses, leaves } = OPS[node.op]!;
                 work(Array(sizes).fill(uses), Array(sizes).fill(leaves));
@@ -131,7 +147,9 @@ function stretchesOf(nodes: Node[], lists: SizeList[], sizes: number): Pick<Row,
         return node.times!.length === 1 || listOf(node.times!) !== null;
     });
     if (!flat(nodes) || left.length || actions.size > 1) return null;
-    return { stretches, places: actions.has("place") };
+    // A short row's ends are part of something wider.
+    if (turned && (stretches.length < 3 || [stretches[0]!, stretches.at(-1)!].some(end => end.rest || end.sides.length || varies(end.uses)))) return null;
+    return { stretches, places: actions.has("place"), turned };
 }
 
 // The new value for each number in these rows, by where the knitter's is
@@ -197,11 +215,20 @@ export function writtenRowFixes(context: MatchContext, stamped: Map<number, numb
         if (!row?.places || row.stretches.some(s => s.rest)) continue;
         const sides = row.stretches.flatMap(s => s.sides);
         const total = row.stretches[0]!.uses.map((_, i) => row.stretches.reduce((sum, s) => sum + s.uses[i]!, 0));
-        const from = all.findLast(list => list.end <= row.start && row.start - list.end <= TOTAL_BEFORE && list.values.every((v, i) => v === total[i]) && isStitchCount(text, list));
-        if (!sides.length || !from || latest(from) === total[mine] && !ours.has(from.own)) continue;
+        // The size list that the part a short row stops in matches.
+        const matches = (list: SizeList) => {
+            const ends = row.stretches[0]!.uses.map((u, i) => u + row.stretches.at(-1)!.uses[i]!);
+            return sides.find(side => side.values.every((v, i) => list.values[i]! > total[i]! && v === list.values[i]! - total[i]! + ends[i]!));
+        };
+        const from = all.findLast(list => list.end <= row.start && row.start - list.end <= TOTAL_BEFORE && isStitchCount(text, list)
+            && (row.turned ? matches(list) !== undefined : list.values.every((v, i) => v === total[i])));
+        if (!sides.length || !from) continue;
+        const isSame = latest(from) === from.values[mine] && !ours.has(from.own);
+        if (isSame && !row.turned) continue;
+        const matched = row.turned ? matches(from) : undefined;
 
-        const parts: SplitPart[] = sides.map(side => ({ offset: side.own, value: side.values[mine]!, parts: [side.values.join()], weight: 1, fixed: false }));
-        const kept = total[mine]! - parts.reduce((sum, part) => sum + part.value, 0);
+        const parts: SplitPart[] = sides.map(side => ({ offset: side.own, value: side.values[mine]!, parts: [side.values.join()], weight: side === matched ? 2 : 1, fixed: false }));
+        const kept = from.values[mine]! - parts.reduce((sum, part) => sum + part.weight * part.value, 0);
         if (kept > 0) parts.push({ offset: -1, value: kept, parts: ["kept"], weight: 1, fixed: true });
         // A part whose count is given again further on already has its new one,
         // which can be the printed one if the counts beside it have changed.
@@ -211,11 +238,34 @@ export function writtenRowFixes(context: MatchContext, stamped: Map<number, numb
             const side = sides.find(s => s.own === part.offset);
             const news = new Set(all.filter(list => side && list.start > row.end && list.start - row.end <= NAMED_AGAIN && isStitchCount(text, list)
                 && list.values.every((v, i) => v === side.values[i])).flatMap(list => settled(list) ?? []));
-            return news.size === 1 ? [...news][0] : undefined;
+            return news.size === 1 ? [...news][0] : side && row.turned ? grownFrom(side) : undefined;
         };
+        // Or its count once the yoke is worked, less what the rounds add to it:
+        // "until 40 (42, 44) rounds have been completed ... front - 67 (70, 73) sts".
+        const grownFrom = (side: SizeList) => {
+            const news = new Set<number>();
+            for (const rounds of all) {
+                if (rounds.start < row.end || rounds.start - row.end > NAMED_AGAIN || !varies(rounds.values) || !ROWS_WORKED.test(text.slice(rounds.end, rounds.end + 40))) continue;
+                for (const list of all) {
+                    if (list.start < rounds.end || list.start - rounds.end > COUNTS_AFTER || !isStitchCount(text, list)) continue;
+                    const each = (list.values[0]! - side.values[0]!) / rounds.values[0]!;
+                    if (!(each > 0) || !list.values.every((v, i) => v === side.values[i]! + each * rounds.values[i]!)) continue;
+                    news.add(latest(list) - each * latest(rounds));
+                }
+            }
+            const [only] = news;
+            return news.size === 1 && Number.isInteger(only) && only! > 0 ? only : undefined;
+        };
+        // Every part has its count already, and they make the total.
+        const allGiven = (newTotal: number) => {
+            const given = parts.map(part => [part.offset, part.fixed ? part.value : again(part)] as const);
+            return given.every((g): g is [number, number] => g[1] !== undefined) && given.reduce((sum, [, to], i) => sum + parts[i]!.weight * to!, 0) === newTotal ? new Map(given) : null;
+        };
+        // The cast-on can stay while the yoke's counts move a stitch between the parts.
+        if (isSame && ![...allGiven(latest(from)) ?? []].some(([offset, to]) => offset >= 0 && to !== printed(offset))) continue;
         const shareOut = (newTotal: number): { set: Map<number, number>; carried: boolean } | null => {
             const set = new Map<number, number>();
-            const split = splitHolding(parts, newTotal, again) ?? solveSplit(parts, newTotal);
+            const split = allGiven(newTotal) ?? splitHolding(parts, newTotal, again) ?? solveSplit(parts, newTotal);
             if (!split) return null;
             for (const side of sides) set.set(side.own, split.get(side.own)!);
 
@@ -233,7 +283,14 @@ export function writtenRowFixes(context: MatchContext, stamped: Map<number, numb
                     last = next!;
                     continue;
                 }
-                if (!next || next.places || next.stretches.length !== was.length) break;
+                if (!next || next.places || next.turned !== row.turned || next.stretches.length !== was.length) break;
+                if (row.turned) {
+                    was.reverse();
+                    now.reverse();
+                    // The far end goes further than the row before started.
+                    was[was.length - 1] = next.stretches.at(-1)!.uses;
+                    now[now.length - 1] = was.at(-1)![mine]!;
+                }
                 const fits = next.stretches.every((s, k) => {
                     if (s.rest) return s.sides.length === 0 && s.uses.every((u, i) => u <= was[k]![i]!);
                     return s.uses.every((u, i) => u === was[k]![i]) && (now[k] === was[k]![mine] || s.sides.length === 1);
@@ -247,7 +304,7 @@ export function writtenRowFixes(context: MatchContext, stamped: Map<number, numb
                 changes.push(next.stretches.map(s => s.change));
                 last = next;
             }
-            const carried = carriedOn(row, last, changes, startWas, startNow);
+            const carried = row.turned ? new Map<number, number>() : carriedOn(row, last, changes, startWas, startNow);
             for (const [offset, to] of carried) set.set(offset, to);
             return { set, carried: carried.size > 0 };
         };

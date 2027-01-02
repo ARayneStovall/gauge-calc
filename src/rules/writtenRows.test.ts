@@ -97,3 +97,44 @@ test("a cast-on that's even in every size is kept even when the counts need it",
     assert.equal(changes(text + UNTIL + COUNTS, 71, [], WIDER)[0], "62>72");
     assert.ok(!changes(text, 71, [], WIDER).some(c => c.startsWith("62>")));
 });
+
+// In the round, size L of 4: a back and front of 34, sleeves of 12 and four
+// raglans of 2 are the cast-on of 100.
+const ROUND = "Sizes: S (M, L, XL) Cast on 88 (94, 100, 106) sts. ";
+const SHORT_1 = "Short row 1 (increase row): M1R, PM to mark the beginning of the round, SM, k2, PM, M1L, k10 (11, 12, 13), M1R, PM, k2, PM, M1L, k30 (32, 34, 36), M1R, PM, k2, PM, M1L, k10 (11, 12, 13), M1R, PM, k2, PM, M1L, k1, turn. 8 sts increased. ";
+const SHORT_2 = "Short row 2: Slip first stitch and create Double stitch, p1, SM, p2, SM, p12 (13, 14, 15), SM, p2, SM, p32 (34, 36, 38), SM, p2, SM, p12 (13, 14, 15), SM, p2, SM, p2, turn. ";
+const SHORT_3 = "Short row 3 (increase row): Slip first stitch and create Double stitch, k1, M1R, SM, k2, SM, M1L, k12 (13, 14, 15), M1R, SM, k2, SM, M1L, k32 (34, 36, 38), M1R, SM, k2, SM, M1L, k12 (13, 14, 15), M1R, SM, k2, SM, M1L, k1, knit through both legs of Double stitch, k1, turn. ";
+const SHORT_4 = "Short row 4: Slip first stitch and create Double stitch, p3, SM, p2, SM, p14 (15, 16, 17), SM, p2, SM, p34 (36, 38, 40), SM, p2, SM, p14 (15, 16, 17), SM, p2, SM, p5, turn. ";
+
+test("a short row that stops in the front leaves it as wide as the back", () => {
+    // 120 is 8 + 2 x 41 + 2 x 15.
+    assert.deepEqual(changes(ROUND + SHORT_1 + SHORT_2 + SHORT_3 + SHORT_4, 120),
+        ["12>15", "34>41", "12>15", "14>17", "36>43", "14>17", "14>17", "36>43", "14>17", "16>19", "38>45", "16>19"]);
+});
+
+test("the parts are what the yoke's rounds grow to its counts", () => {
+    // 30 rounds add 30: a front of 69 began as 39, and sleeves of 47 as 17.
+    const yoke = "Work until 20 (22, 24, 26) rounds have been completed. You have: front - 50 (54, 58, 62) sts, left sleeve - 30 (33, 36, 39) sts, back - 50 (54, 58, 62) sts, right sleeve - 30 (33, 36, 39) sts. ";
+    const now: Array<[RegExp, number]> = [[/until \d+ \(\d+, (\d+)/, 30], [/front - \d+ \(\d+, (\d+)/, 69], [/left sleeve - \d+ \(\d+, (\d+)/, 47], [/back - \d+ \(\d+, (\d+)/, 69], [/right sleeve - \d+ \(\d+, (\d+)/, 47]];
+    assert.deepEqual(changes(ROUND + SHORT_1 + yoke, 120, now), ["12>17", "34>39", "12>17"]);
+    // Counts that don't make the cast-on aren't followed.
+    assert.deepEqual(changes(ROUND + SHORT_1 + yoke, 126, now), ["12>15", "34>44", "12>15"]);
+});
+
+test("a short row that leaves something else is left alone", () => {
+    // 41 isn't the back's 34 with the stitch already worked.
+    assert.deepEqual(changes(ROUND.replace("94, 100", "94, 107") + SHORT_1, 130), []);
+});
+
+test("rows after one that doesn't turn stop there", () => {
+    assert.equal(changes(ROUND + SHORT_1 + SHORT_2.replace(", turn", ""), 120).length, 3);
+});
+
+test("a cast-on that stays still moves a stitch between the parts if the yoke's counts do", () => {
+    const yoke = "Work until 20 (22, 24, 26) rounds have been completed. You have: front - 50 (54, 58, 62) sts, left sleeve - 30 (33, 36, 39) sts. ";
+    const now = (front: number, sleeve: number): Array<[RegExp, number]> => [[/until \d+ \(\d+, (\d+)/, 20], [/front - \d+ \(\d+, (\d+)/, front], [/left sleeve - \d+ \(\d+, (\d+)/, sleeve]];
+    // 8 + 2 x 33 + 2 x 13 is still 100.
+    assert.deepEqual(changes(ROUND + SHORT_1 + yoke, 100, now(53, 33)), ["12>13", "34>33", "12>13"]);
+    assert.deepEqual(changes(ROUND + SHORT_1 + yoke, 100, now(54, 32)), []);
+    assert.deepEqual(changes(ROUND + SHORT_1 + yoke, 100, now(53, 34)), []);
+});
